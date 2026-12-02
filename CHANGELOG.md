@@ -16,6 +16,7 @@ _Targeting 0.5.24. Add entries under the relevant heading as work lands._
 ### Fixed
 
 - **A `400` that states a request-body byte limit now gets the same recovery as a bare `413`.** OpenCode Go rejects a body over 48 MiB with HTTP 400 and `Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes`. Nothing matched it, so the turn failed with `llm_error`, history was never compacted, and every later turn failed the same way. A real `400` whose text says `decoded body exceeds <N> bytes` now gets one full compaction and one retry (`reason=api_overflow`), with no minimal-history rung and no image removal on that error alone. The byte count is not read as the model's window. (`context_manager.py::is_request_too_large_error`)
+- **Cloudflare's 520 and 524 are now retried.** A provider behind Cloudflare answers 520 for an unknown error from its origin and 524 when the origin took too long, and both are usually brief. They now get the same retries as a 502 or 503. Cloudflare's 525 (the TLS handshake with the origin failed) is still not retried, because it can be a lasting origin misconfiguration that every retry would only wait out. (`llm/_retry.py::RETRYABLE_STATUS_CODES`)
 
 ## [0.5.23] — 2026-11-23
 

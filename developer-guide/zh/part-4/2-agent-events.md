@@ -213,7 +213,7 @@ if event.type == EventType.TOOL_COMPLETE:
 | `data` | `{"retry": 1, "max_retries": 4, "delay_s": 1.62, "reason": "status=503"}` —— `retry` 从 1 起算（首次请求不算重试）；`reason` 是 `status=<code>` 或异常类名（`RemoteProtocolError`、`ReadTimeout`、`StreamEndedEarlyError` 等），从不含 provider 的报错原文 |
 | 典型用法 | 告诉用户屏幕为什么停住了 —— CLI 打印 `⟳ Reconnecting… 1/4`，ACP 服务端发送 `agent_thought_chunk` `[retry 1/4: …]`（0.5.23 起）。自 0.5.4 起 |
 
-重试按次数限制（共 5 次尝试，即 4 次重试），不按墙钟预算。没有 `Retry-After` 时，等待从 7.5 秒起翻倍——7.5、15、30、60 秒，各自再加至多 30% 的抖动，但都不超过 60 秒；`Retry-After` 同样按 60 秒封顶。重试范围：408/409/425/429/5xx/529（表示**额度耗尽**的 429 除外）、响应到达前的连接或超时失败，以及自 0.5.4 起的**读取响应体期间**连接断开，和 `anthropic-messages` / `openai-responses` 上在终止事件之前就结束的流。
+重试按次数限制（共 5 次尝试，即 4 次重试），不按墙钟预算。没有 `Retry-After` 时，等待从 7.5 秒起翻倍——7.5、15、30、60 秒，各自再加至多 30% 的抖动，但都不超过 60 秒；`Retry-After` 同样按 60 秒封顶。重试范围：408/409/425/429、500/502/503/504、Cloudflare 的 520/524（自 0.5.24 起）和 529（表示**额度耗尽**的 429 除外；Cloudflare 的 525 也不重试，因为与源站的 TLS 握手失败可能是持续的配置问题）、响应到达前的连接或超时失败，以及自 0.5.4 起的**读取响应体期间**连接断开，和 `anthropic-messages` / `openai-responses` 上在终止事件之前就结束的流。
 
 ### `LLM_CALL_DELTA`
 

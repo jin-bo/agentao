@@ -844,7 +844,7 @@ parts；同一持久化和清洗契约适用，原生载荷须区分线路，不
 | `runtime/model.py::purge_thinking_artifacts` | 必须清洗所有适配器携带键的并集（§5.3），且仍在**每次**切换时运行。Gemini 的逐 part 签名携带物是实测证据：签名不能跨端点，gemini-cli 换 auth 时就得 `stripThoughtsFromHistory()`（附录 B.3），所以清洗必须按模型**或**端点触发，不能只看模型名 |
 | `runtime/model.py::set_model` / `set_provider` | api 变更就是一次切换：清 latch、编码、token 锚点、observed limit —— 同一族 |
 | `context_manager.parse_observed_context_limit` | 溢出错误形状因协议而异；它明确是「provider 断言、不确定就不采纳」，每个适配器都要保持这个姿态 |
-| `llm/_retry.py::_classify_retry` | 状态码（`RETRYABLE_STATUS_CODES`，`:26`）**外加** #283 起 429 分支上的一次精确字符串匹配：`_is_quota_exhausted`（`:111-123`）拿 `exc.code` / `exc.type` 去比 `QUOTA_EXHAUSTED_CODES`（`:40-46`）—— 那是 **OpenAI 的错误码**。两半都与 api 绑定：Anthropic SDK 抛自己的异常类型，那套码会永远静默匹配不上，于是配额耗尽的 429 又退回重试四次。分类归适配器所有，不能共用一张表。另：`RETRYABLE_STATUS_CODES` 至今仍无 520/524（pi-mono `e5d18382a`）—— 与本设计独立 |
+| `llm/_retry.py::_classify_retry` | 状态码（`RETRYABLE_STATUS_CODES`，`:26`）**外加** #283 起 429 分支上的一次精确字符串匹配：`_is_quota_exhausted`（`:111-123`）拿 `exc.code` / `exc.type` 去比 `QUOTA_EXHAUSTED_CODES`（`:40-46`）—— 那是 **OpenAI 的错误码**。两半都与 api 绑定：Anthropic SDK 抛自己的异常类型，那套码会永远静默匹配不上，于是配额耗尽的 429 又退回重试四次。分类归适配器所有，不能共用一张表。另：Cloudflare 的 520/524 已于 0.5.24 加入 `RETRYABLE_STATUS_CODES`（pi-mono `e5d18382a`）；525 有意不加 —— 与本设计独立 |
 | `/model`、`/provider`、ACP `session/set_model` | 必须能指名 api；api 切换要发 `MODEL_CHANGED` |
 | `llm/client.py::_is_gemini`（`515-527`） | **留在原地。** 精神上它是本设计的祖先，但这里的 Gemini 说的是走 OpenAI 兼容端点的 Chat Completions —— 这是既有线路上的 *provider* 怪癖（pi-mono 叫它 `compat`），不是一种线路协议。把它提升成适配器，恰好会把 §3 特意分开的 `api`/`provider` 两条轴重新搅在一起 |
 
