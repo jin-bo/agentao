@@ -53,6 +53,26 @@ _STREAM_ERROR_STATUS = {
     "rate_limit_exceeded": 429,
 }
 
+class ProviderFinishedWithError(Exception):
+    """A response that ended with ``finish_reason: "error"``.
+
+    OpenRouter, GitHub Copilot and Mistral end a response this way when the
+    provider fails part-way. The SDK raises nothing. What came before it is a
+    fragment: partial text would pass as a whole answer, and a tool call
+    would go on to run. So the failure is raised, and the turn fails.
+
+    Never retried for now (it is in no retry table): the frame carries no
+    sign of whether the failure is transient. A frame that also carries an
+    ``error`` object is raised by the SDK before this is reached.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            'The provider ended the response with finish_reason "error"; '
+            "the partial response was discarded"
+        )
+
+
 #: OpenAI's Chat Completions refuses a ``tool_calls[*].id`` longer than this.
 #: Observed on api.openai.com, 2026-09-19: ``string_above_max_length``,
 #: "Expected a string with maximum length 64, but got a string with length 83"
@@ -284,7 +304,21 @@ class OpenAICompletionsAdapter:
         error = _body_error(response)
         if error is not None:
             raise _api_error(error, raw.http_response.request)
+        if any(getattr(c, "finish_reason", None) == "error" for c in response.choices):
+            self._log_discarded(response)
+            raise ProviderFinishedWithError()
         return response
+
+    def _log_discarded(self, response: Any) -> None:
+        """Log a fragment before it is raised as :class:`ProviderFinishedWithError`.
+
+        ``LLMClient`` logs a response only when the attempt returns, and
+        ``agentao.log`` records every response in full. The id is the one the
+        client gave the request (``request_count`` moves once per request,
+        not per attempt).
+        """
+        owner = self._owner
+        owner._log_response(f"req_{owner.request_count}", response)
 
     def new_accumulator(self) -> _StreamAccumulator:
         return _StreamAccumulator(self._owner.model)
@@ -368,6 +402,12 @@ class OpenAICompletionsAdapter:
                     acc.response_model = chunk.model
         finally:
             stream.close()
+
+        if acc.finish_reason == "error" and not (
+            cancellation_token and cancellation_token.is_cancelled
+        ):
+            self._log_discarded(acc.build())
+            raise ProviderFinishedWithError()
 
         # Build a duck-type response that agent.py can consume like a ChatCompletion
         return acc.build()
