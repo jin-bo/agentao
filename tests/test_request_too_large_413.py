@@ -73,6 +73,13 @@ def _overflow_400():
     return _openai_status(400, body, cls=openai.BadRequestError)
 
 
+def _opencode_go_400():
+    """OpenCode Go's request-body limit, as pi-mono e2e8a4fb2 recorded it."""
+    msg = ("Upstream request failed: [invalid_request_error] decoded body exceeds "
+           "50331648 bytes (request_id: abc)")
+    return _openai_status(400, {"message": msg}, cls=openai.BadRequestError)
+
+
 # ---------------------------------------------------------------------------
 # The classifier
 # ---------------------------------------------------------------------------
@@ -99,6 +106,28 @@ def test_the_status_must_be_a_real_int(status):
 @pytest.mark.parametrize("status", [400, 422, 500])
 def test_a_body_that_only_mentions_413_is_not_one(status):
     e = _openai_status(status, {"message": "upstream said 413 request entity too large"})
+    assert not is_request_too_large_error(e)
+
+
+def test_a_400_that_states_a_body_byte_limit_is_a_request_too_large_error():
+    e = _opencode_go_400()
+    assert not is_context_too_long_error(e)  # bytes, not tokens: no window to learn
+    assert is_request_too_large_error(e)
+
+
+@pytest.mark.parametrize("status", [422, 500, "400", True, None])
+def test_the_byte_limit_text_counts_only_on_a_real_int_400(status):
+    e = Exception("decoded body exceeds 50331648 bytes")
+    e.status_code = status
+    assert not is_request_too_large_error(e)
+
+
+@pytest.mark.parametrize("message", [
+    "decoded body exceeds the limit",  # no byte count
+    "invalid request: body field 'bytes' is required",
+])
+def test_a_400_without_the_byte_limit_is_not_one(message):
+    e = _openai_status(400, {"message": message}, cls=openai.BadRequestError)
     assert not is_request_too_large_error(e)
 
 
@@ -184,6 +213,27 @@ def test_a_413_on_a_request_without_images_compacts_once_and_retries():
     assert agent.chat("hello") == "ok"
     assert len(sent) == 2
     assert [(r.kind, r.reason) for r in runs] == [("full", "api_overflow")]
+
+
+def test_a_400_body_byte_limit_compacts_once_and_retries():
+    agent = _make_agent()
+    sent = _sends(agent, _opencode_go_400(), _ok())
+    runs = _compactions(agent, "success")
+
+    assert agent.chat("hello") == "ok"
+    assert len(sent) == 2
+    assert [(r.kind, r.reason) for r in runs] == [("full", "api_overflow")]
+
+
+def test_a_400_body_byte_limit_that_persists_returns_the_error():
+    agent = _make_agent()
+    sent = _sends(agent, _opencode_go_400(), _opencode_go_400())
+    runs = _compactions(agent, "success")
+
+    out = agent.chat("hello")
+    assert out.startswith("[LLM API error:") and "decoded body exceeds" in out
+    assert len(sent) == 2
+    assert [r.kind for r in runs] == ["full"]  # no minimal-history rung
 
 
 def test_a_413_with_images_and_no_image_evidence_compacts_and_keeps_them():

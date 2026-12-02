@@ -1718,8 +1718,8 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         of each, even though the model has not read them. A summarizer failure
         gets the clip as well: it keeps more history than the last rung would.
 
-        Not on a 413, which does not say that tokens are the problem
-        (:meth:`_recover_request_too_large`).
+        Not on a 413 or a byte-limit 400, which do not say that tokens are the
+        problem (:meth:`_recover_request_too_large`).
 
         Through the coordinator, so the hooks and the host can refuse it. A host's
         cancel of the full compaction stands, and no clip runs after it. With
@@ -1744,6 +1744,9 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
     ) -> "ChatLoopRunner._LlmOutcome":
         """One full compaction and one retry for an uninformative 413 (#572).
 
+        Also for a 400 that states a request-body byte limit (OpenCode Go's
+        "decoded body exceeds N bytes"): see ``is_request_too_large_error``.
+
         The body cannot say whether the whole request or one image is too
         large, so this is the bounded half of the overflow ladder: no minimal
         history, no second compaction, and no image removal on the strength of
@@ -1756,7 +1759,10 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         breaker: the summary was made, so the compactor did not fail.
         """
         agent = self._agent
-        agent.llm.logger.warning(f"Request too large (413), compacting once and retrying: {e}")
+        agent.llm.logger.warning(
+            f"Request too large ({getattr(e, 'status_code', None)}), "
+            f"compacting once and retrying: {e}"
+        )
         # ``api_overflow`` means "the API refused an input too large", which
         # covers request bytes as well as the token window, so this entry
         # shares that reason's half-open probe, hook payload and breaker rules.
@@ -1769,7 +1775,7 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         )
         if run.outcome.status != "success":
             agent.llm.logger.warning(
-                f"Compaction on a 413 did not shrink history ({run.outcome.status}); "
+                f"Compaction on a request-too-large error did not shrink history ({run.outcome.status}); "
                 "returning the provider's error"
             )
             return self._llm_error_outcome(e, None)

@@ -3123,8 +3123,20 @@ def is_context_too_long_error(exc: Exception) -> bool:
     return any(pat.search(msg) for pat in _OVERFLOW_PATTERNS)
 
 
+#: A request-body byte limit stated in an HTTP 400. OpenCode Go: "Upstream
+#: request failed: [invalid_request_error] decoded body exceeds 50331648 bytes"
+#: (pi-mono e2e8a4fb2). It names bytes, not tokens, so it is a request-size
+#: error, not a window overflow: no observed limit is read from it.
+_REQUEST_BODY_LIMIT_400 = re.compile(r"decoded body exceeds \d+ bytes", re.IGNORECASE)
+
+
 def is_request_too_large_error(exc: Exception) -> bool:
-    """Return True for an HTTP 413 that is not a recognised context overflow.
+    """Return True for a request-size error that is not a recognised context overflow.
+
+    That is an HTTP 413, or an HTTP 400 that states a request-body byte limit
+    (:data:`_REQUEST_BODY_LIMIT_400`). The 400 says the request is too large
+    and says nothing more, the same as Copilot's 413, so it gets the same
+    bounded recovery. Only a real ``int`` 400 with that text counts.
 
     A request-size overflow, not a token-window one (#572): GitHub Copilot
     answers an oversized request with a bare 413 whose body says nothing
@@ -3137,10 +3149,13 @@ def is_request_too_large_error(exc: Exception) -> bool:
     that :func:`is_context_too_long_error` already recognises (Anthropic's
     ``request_too_large``) stays on the overflow ladder.
     """
+    from .llm._retry import api_error_text
+
     status = getattr(exc, "status_code", None)
-    return (
-        isinstance(status, int)
-        and not isinstance(status, bool)
-        and status == 413
-        and not is_context_too_long_error(exc)
-    )
+    if not isinstance(status, int) or isinstance(status, bool):
+        return False
+    if status == 400:
+        return bool(_REQUEST_BODY_LIMIT_400.search(api_error_text(exc))) and not (
+            is_context_too_long_error(exc)
+        )
+    return status == 413 and not is_context_too_long_error(exc)
