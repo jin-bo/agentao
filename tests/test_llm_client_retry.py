@@ -185,6 +185,21 @@ class TestClassifyRetry:
         assert retryable is True
         assert status == 529
 
+    # Cloudflare answers with an HTML page, not JSON: the body must not matter.
+    _CLOUDFLARE_PAGE = "<html><head><title>{status}: example.test</title></head></html>"
+
+    @pytest.mark.parametrize("status", [520, 524])
+    def test_cloudflare_520_and_524_are_retryable(self, status):
+        err = _sdk_error(status, self._CLOUDFLARE_PAGE.format(status=status))
+        retryable, got, _ = _classify_retry(err)
+        assert (retryable, got) == (True, status)
+
+    def test_cloudflare_525_is_not_retryable(self):
+        # A failed TLS handshake with the origin can be a lasting misconfiguration.
+        err = _sdk_error(525, self._CLOUDFLARE_PAGE.format(status=525))
+        retryable, got, _ = _classify_retry(err)
+        assert (retryable, got) == (False, 525)
+
     def test_400_is_not_retryable(self):
         retryable, status, _ = _classify_retry(_make_status_error(400))
         assert retryable is False

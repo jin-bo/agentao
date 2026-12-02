@@ -32,7 +32,13 @@ from typing import Any, Iterable, Optional, Tuple
 # OpenAI SDK's built-in retry is disabled (max_retries=0) so this layer owns
 # the policy end-to-end. Two layers of retry would otherwise compound (SDK
 # default is 2) and ignore Retry-After the way our caller expects.
-RETRYABLE_STATUS_CODES = frozenset({408, 409, 425, 429, 500, 502, 503, 504, 529})
+#
+# 520 and 524 are Cloudflare's, sent when a provider sits behind it: an unknown
+# error from the origin, and an origin that took too long to answer. Both are
+# usually brief. 525 (the TLS handshake with the origin failed) is left out on
+# purpose: it can also be a lasting origin TLS misconfiguration, which every
+# retry would only wait out (pi-mono retries it, fb62c069b).
+RETRYABLE_STATUS_CODES = frozenset({408, 409, 425, 429, 500, 502, 503, 504, 520, 524, 529})
 MAX_RETRY_ATTEMPTS = 5            # total attempts including the first (≤ 4 retries)
 # 7.5 → 15 → 30 → 60: the fourth and last retry waits the full ceiling, so
 # the four waits span ~2 minutes (~112 s before jitter) — long enough to ride
