@@ -317,7 +317,7 @@ host 摘要在提交前会被校验（非空、是 `str`、不超过 `ctx.max_su
 | 阈值压缩 | 本轮不再问；若 API 随后真的溢出，会**再问一次**，`reason=api_overflow`——那是另一个问题 |
 | 溢出且完整压缩未成功（0.5.20+） | 完整压缩找不到切点或失败时（被取消时不会），以 `kind=microcompact`、`reason=api_overflow` 询问。`tool_results_to_clip` 可能包含模型还没读过的结果。取消后返回 provider 的错误 |
 | API 溢出（两级都是） | 把 provider 自己的 context-length 错误返回给调用方，**不会**悄悄落到 `messages[-2:]` |
-| 无信息的 `413`（0.5.17+） | 把 provider 的 `413` 返回给调用方。正文既不说 token 溢出、也不提图片的 `413` 同样以 `reason=api_overflow` 询问，但只压缩一次、重试一次：不进入最小历史裁剪，也不单凭这个错误删除图片 |
+| 无信息的 `413`（0.5.17+） | 把 provider 的 `413` 返回给调用方。正文既不说 token 溢出、也不提图片的 `413` 同样以 `reason=api_overflow` 询问，但只压缩一次、重试一次：不进入最小历史裁剪，也不单凭这个错误删除图片。自 0.5.24 起，说明请求体字节上限的 `400`（`decoded body exceeds N bytes`，OpenCode Go）也这样处理 |
 | 手动 `/compact` | 报 cancelled；紧接着重试会照常分发（它从不进闩锁） |
 
 **不接受任意替换消息列表**：agentao 的历史是扁平列表，`tool_calls[*].id`
