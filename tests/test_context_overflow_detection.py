@@ -45,6 +45,12 @@ OVERFLOW_CASES = [
     ("text_bytes", "too many total text bytes"),
     ("anthropic_window", "Input length exceeds context window"),
     ("anthropic_in_out", "input and output tokens exceed your context limit"),
+    # LiteLLM's pre-call check, HTTP 400 (pi-mono d3398f826, #11494).
+    ("litellm_pre_call", '400: {"message":"litellm.ContextWindowExceededError: litellm.BadRequestError: litellm._pre_call_checks: Context Window exceeded for given call. No models have context window large enough for this call.\nModel=Qwen3.8-Flash-Next, Max Input Tokens=262144, Got=265262\nmodel=Qwen3.8-Flash-Next. context_window_fallbacks=None. fallbacks=[]."}'),
+    # The error code standing alone, or JSON-quoted, still counts.
+    ("request_too_large_bare", "request_too_large"),
+    ("request_too_large_400_json", '400 {"error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}'),
+    ("request_too_large_upper", "REQUEST_TOO_LARGE"),
 ]
 
 # (label, error_message) — transient/non-overflow errors that must classify False.
@@ -68,6 +74,16 @@ NON_OVERFLOW_CASES = [
     # An output-limit setting, which compaction cannot fix.
     ("max_tokens_over_model_max", "max_tokens (100000) exceeds model maximum (64000)"),
     ("bedrock_max_tokens_after_input", "Malformed input request: max_tokens (200000) exceeds model maximum (64000)"),
+    # ``request_too_large`` inside a longer identifier is not Anthropic's error
+    # code (pi-mono 32c7f6d7b). A false overflow compacts history for nothing.
+    ("request_too_large_prefixed", '400 {"code":"plugin_request_too_large","message":"plugin input rejected"}'),
+    ("request_too_large_in_flag", "400 invalid_request_error: my_plugin_request_too_large_flag was set"),
+    ("request_too_large_letter_before", "Unknown error code xrequest_too_large"),
+    ("request_too_large_digit_after", "Unknown error code request_too_large2"),
+    ("request_too_large_suffixed", "Unknown error code request_too_large_flag"),
+    # LiteLLM's phrase counts only as its pre-call check says it: a bare
+    # "context window exceeded" can be an output-limit error.
+    ("context_window_exceeded_by_max_tokens", "max_tokens (300000): context window exceeded"),
 ]
 
 
