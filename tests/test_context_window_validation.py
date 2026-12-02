@@ -93,6 +93,11 @@ UNPARSEABLE = [
                   "length should be [1, 983616]"),
     ("anthropic_413", '413 {"error":{"type":"request_too_large"}}'),
     ("zai_glm", "tokens in request more than max tokens allowed"),
+    # LiteLLM's pre-call check: "Max Input Tokens" is the router's input
+    # bound, not a window this parser reads (pi-mono d3398f826).
+    ("litellm_pre_call", "litellm.ContextWindowExceededError: litellm._pre_call_checks: "
+                         "Context Window exceeded for given call. Model=Qwen3.8-Flash-Next, "
+                         "Max Input Tokens=262144, Got=265262"),
 ]
 
 
