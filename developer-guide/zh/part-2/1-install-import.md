@@ -17,7 +17,7 @@ pip install 'agentao>=0.5.0'
 # 用 web_fetch 工具 —— 加上 beautifulsoup4（web_search 只需要一个搜索 key）
 pip install 'agentao[web]>=0.5.0'
 
-# 用中文记忆召回 —— 加上 jieba
+# 按词做中文记忆召回 —— 加上 rjieba
 pip install 'agentao[i18n]>=0.5.0'
 
 # CLI 用户 —— 加上 rich/prompt-toolkit/readchar/pygments
@@ -55,7 +55,7 @@ from agentao.cancellation import AgentCancelledError  # 不从 agentao.host 导�
 
 ## 懒加载优化
 
-`agentao/__init__.py` 使用 **PEP 562 `__getattr__`** 做了懒加载——`from agentao import Agentao` 不会拉入 OpenAI SDK、BeautifulSoup、jieba、filelock、rich、prompt_toolkit、readchar、click、pygments、starlette、uvicorn。
+`agentao/__init__.py` 使用 **PEP 562 `__getattr__`** 做了懒加载——`from agentao import Agentao` 不会拉入 OpenAI SDK、BeautifulSoup、rjieba / jieba、filelock、rich、prompt_toolkit、readchar、click、pygments、starlette、uvicorn。
 
 当前还会被 lazy 的依赖（首次运行时再加载）：
 
@@ -63,7 +63,7 @@ from agentao.cancellation import AgentCancelledError  # 不从 agentao.host 导�
 |---|---|
 | `openai` | `LLMClient(...)` 构造（仅默认 LLM 客户端会用到——宿主自己注入 `llm_client=` 永远不加载） |
 | `bs4` | `WebFetchTool.execute()` —— 注：0.4.0 起若 `bs4` 缺失，该工具在注册阶段就被跳过（`[web]` extra 是显式 opt-in），LLM 看不到一个会执行失败的工具。0.5.21 起 `WebSearchTool` 只需要 `httpx`（核心依赖），有搜索 key 时注册 |
-| `jieba` | 含 CJK 字符的查询触发 `MemoryRetriever`——纯 Latin 查询完全跳过 jieba；若 `[i18n]` 缺失，CJK 召回会一次性 warning 并降级为空 |
+| `rjieba`（否则 `jieba`） | 含 CJK 字符的查询触发 `MemoryRetriever`——纯 Latin 查询完全跳过分词器；两者都没装时，CJK 召回按相邻两字切分，并一次性 warning。假名和韩文始终按相邻两字切分，不加载分词器 |
 | `filelock` | `SkillRegistry.save()`（CLI / `agentao plugin install`） |
 | `mcp` SDK（`McpClientManager`、`McpTool`） | 首次接入 MCP server（`init_mcp` 或宿主传 `mcp_manager=`） |
 | `rich`、`prompt_toolkit`、`readchar`、`click`、`pygments` | 只有 `agentao/cli/*` 会加载——嵌入路径完全不碰 |
@@ -83,7 +83,7 @@ from agentao.cancellation import AgentCancelledError  # 不从 agentao.host 导�
 import agentao  # 轻量，没有实际副作用
 
 def get_agent():
-    from agentao import Agentao  # 加载 agent 模块；openai / bs4 / jieba 仍不会被拉
+    from agentao import Agentao  # 加载 agent 模块；openai / bs4 / rjieba 仍不会被拉
     return Agentao(...)
 ```
 
@@ -133,7 +133,7 @@ def on_event_is_text(ev) -> bool:
 
 - `pip install 'agentao>=0.5.0'` 是嵌入最小集——按需加 `[web]` / `[i18n]` / `[cli]` / `[full]` 等 extras。
 - 永远要用的两个 import：`from agentao import Agentao` + `from agentao.transport import SdkTransport`。
-- `import agentao` 是**便宜**的——重依赖（`openai` / `bs4` / `jieba` / `mcp` / `rich` …）都被延迟到首次运行时才加载。
+- `import agentao` 是**便宜**的——重依赖（`openai` / `bs4` / `rjieba` / `mcp` / `rich` …）都被延迟到首次运行时才加载。
 - 生产环境锁定版本范围：`agentao>=0.5.0,<0.6`。
 
 ::: info 版本说明

@@ -123,7 +123,7 @@ CLI 手册：**[agentao.cn/zh/cli/](https://agentao.cn/zh/cli/)** —— 13 章�
 |---|---|---|
 | **治理** | 工具确认、四种权限模式、plan 模式、macOS 沙箱 | [CLI 第 3 章](developer-guide/zh/cli/3-permissions-modes.md) · [第 4 章](developer-guide/zh/cli/4-plan-mode.md) |
 | **上下文** | token 跟踪、LLM 摘要式压缩、溢出恢复、文件重注入 | [CLI 第 7 章](developer-guide/zh/cli/7-context-status.md) |
-| **记忆** | SQLite 持久记忆、两个作用域（user / project）、自动召回、jieba 中文分词 | [CLI 第 6 章](developer-guide/zh/cli/6-memory.md) |
+| **记忆** | SQLite 持久记忆、两个作用域（user / project）、自动召回、中文分词（rjieba） | [CLI 第 6 章](developer-guide/zh/cli/6-memory.md) |
 | **Skills** | `skills/` 自动发现、GitHub 安装（`agentao skill install owner/repo[:path][@ref]`）、`/crystallize` 工作流 | [CLI 第 5 章](developer-guide/zh/cli/5-skills-crystallize.md) |
 | **协议** | MCP（stdio / Streamable HTTP / SSE）接工具 · ACP（stdio JSON-RPC）接整个 agent · 插件生命周期 | [CLI 第 8 章](developer-guide/zh/cli/8-mcp-acp-plugins.md) |
 | **会话** | 每轮结束自动保存 · `/sessions` 恢复、改名、克隆 · `agentao --resume` | [CLI 第 11 章](developer-guide/zh/cli/11-sessions-agents.md) |

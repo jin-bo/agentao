@@ -2,6 +2,8 @@
 
 import logging
 import sys
+import threading
+import types
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -10,12 +12,16 @@ import pytest
 
 from agentao.memory.manager import MemoryManager
 from agentao.memory.models import MemoryRecord, RecallCandidate
+import agentao.memory.retriever as retriever_mod
 from agentao.memory.retriever import (
     MemoryRetriever,
+    _bigram_segmenter,
     _ensure_jieba_ready,
+    _get_segmenter,
     _initialize_jieba_with_logging,
     _normalize_token,
     _cjk_segment,
+    _read_userdict,
 )
 
 
@@ -324,15 +330,41 @@ def test_normalize_no_op():
 
 
 # ---------------------------------------------------------------------------
-# _cjk_segment (jieba-backed CJK word segmentation)
+# CJK segmenter backends: rjieba, else jieba, else character bigrams
 # ---------------------------------------------------------------------------
 
-def test_initialize_jieba_redirects_stderr_to_logger(monkeypatch, caplog, capsys):
+@pytest.fixture(autouse=True)
+def fresh_segmenter(monkeypatch, tmp_path):
+    """Unbuilt segmenter state and no user dictionary; restored afterwards.
+
+    Autouse: every test in this module, the segmentation and recall tests
+    included, must not see the developer's own ``~/.agentao/userdict.txt``
+    or a segmenter another module built from it.
+    """
+    monkeypatch.setattr(retriever_mod, "_SEGMENTER", None)
+    monkeypatch.setattr(retriever_mod, "_SEGMENTER_BACKEND", None)
+    monkeypatch.setattr(retriever_mod, "_JIEBA_INITIALIZED", False)
+    monkeypatch.setattr(retriever_mod, "_JIEBA_MODULE", None)
+    monkeypatch.setattr(retriever_mod, "_USERDICT_PATH", tmp_path / "userdict.txt")
+    return tmp_path / "userdict.txt"
+
+
+def _fake_jieba(cut=None, initialize=None):
+    """A stand-in ``jieba`` module: jieba is not a dependency any more."""
+    mod = types.ModuleType("jieba")
+    mod.initialize = initialize or (lambda: None)
+    mod.lcut = cut or (lambda text, cut_all=False: [text])
+    mod.loaded = []
+    mod.load_userdict = lambda path: mod.loaded.append(path)
+    return mod
+
+
+def test_initialize_jieba_redirects_stderr_to_logger(monkeypatch, caplog, capsys, fresh_segmenter):
     def fake_initialize():
         print("Building prefix dict from the default dictionary ...", file=sys.stderr)
         print("Prefix dict has been built successfully.", file=sys.stderr)
 
-    monkeypatch.setattr("agentao.memory.retriever.jieba.initialize", fake_initialize)
+    monkeypatch.setattr(retriever_mod, "_JIEBA_MODULE", _fake_jieba(initialize=fake_initialize))
 
     with caplog.at_level(logging.DEBUG, logger="agentao.memory.retriever"):
         _initialize_jieba_with_logging()
@@ -343,14 +375,11 @@ def test_initialize_jieba_redirects_stderr_to_logger(monkeypatch, caplog, capsys
     assert any("jieba: Prefix dict has been built successfully." in r.message for r in caplog.records)
 
 
-def test_ensure_jieba_ready_logs_progress_without_terminal_output(monkeypatch, caplog, capsys):
-    monkeypatch.setattr("agentao.memory.retriever._JIEBA_INITIALIZED", False)
-    monkeypatch.setattr("agentao.memory.retriever._USERDICT_PATH", Path("/definitely/missing/userdict.txt"))
-
+def test_ensure_jieba_ready_logs_progress_without_terminal_output(monkeypatch, caplog, capsys, fresh_segmenter):
     def fake_initialize():
         print("Loading model from cache /tmp/jieba.cache", file=sys.stderr)
 
-    monkeypatch.setattr("agentao.memory.retriever.jieba.initialize", fake_initialize)
+    monkeypatch.setattr(retriever_mod, "_JIEBA_MODULE", _fake_jieba(initialize=fake_initialize))
 
     with caplog.at_level(logging.DEBUG, logger="agentao.memory.retriever"):
         _ensure_jieba_ready()
@@ -360,11 +389,11 @@ def test_ensure_jieba_ready_logs_progress_without_terminal_output(monkeypatch, c
     assert any("jieba: Loading model from cache /tmp/jieba.cache" in r.message for r in caplog.records)
 
 
-def test_initialize_jieba_redirects_jieba_logger_without_terminal_output(monkeypatch, caplog, capsys):
+def test_initialize_jieba_redirects_jieba_logger_without_terminal_output(monkeypatch, caplog, capsys, fresh_segmenter):
     def fake_initialize():
         logging.getLogger("jieba").info("Loading model cost 0.258 seconds.")
 
-    monkeypatch.setattr("agentao.memory.retriever.jieba.initialize", fake_initialize)
+    monkeypatch.setattr(retriever_mod, "_JIEBA_MODULE", _fake_jieba(initialize=fake_initialize))
 
     with caplog.at_level(logging.DEBUG, logger="agentao.memory.retriever"):
         _initialize_jieba_with_logging()
@@ -374,8 +403,267 @@ def test_initialize_jieba_redirects_jieba_logger_without_terminal_output(monkeyp
     assert any("jieba: Loading model cost 0.258 seconds." in r.message for r in caplog.records)
 
 
+def test_segmenter_prefers_rjieba(fresh_segmenter):
+    """With the ``[i18n]`` extra installed, rjieba is the backend."""
+    pytest.importorskip("rjieba")
+    _get_segmenter()
+    assert retriever_mod._SEGMENTER_BACKEND == "rjieba"
+
+
+def test_segmenter_falls_back_to_jieba(monkeypatch, fresh_segmenter):
+    """A host with jieba but not rjieba keeps jieba, user dictionary included."""
+    fresh_segmenter.write_text("观澜知识库\n", encoding="utf-8")
+    fake = _fake_jieba(cut=lambda text, cut_all=False: ["jieba", text])
+    monkeypatch.setitem(sys.modules, "rjieba", None)  # import raises ImportError
+    monkeypatch.setitem(sys.modules, "jieba", fake)
+
+    assert _get_segmenter()("版本") == ["jieba", "版本"]
+    assert retriever_mod._SEGMENTER_BACKEND == "jieba"
+    assert fake.loaded == [str(fresh_segmenter)]
+
+
+class _UnreadablePath:
+    """A userdict path whose ``exists()`` fails as on an EACCES home directory."""
+
+    def exists(self):
+        raise PermissionError(13, "Permission denied")
+
+    def __str__(self):
+        return "/unreadable/.agentao/userdict.txt"
+
+
+@pytest.mark.parametrize("backend", ["rjieba", "jieba"])
+def test_unreadable_userdict_dir_warns_and_still_segments(monkeypatch, caplog, backend):
+    """A home directory the process cannot read must not break CJK recall."""
+    if backend == "rjieba":
+        pytest.importorskip("rjieba")
+    else:
+        monkeypatch.setitem(sys.modules, "rjieba", None)
+        monkeypatch.setitem(sys.modules, "jieba", _fake_jieba(cut=lambda text, cut_all=False: [text]))
+    monkeypatch.setattr(retriever_mod, "_USERDICT_PATH", _UnreadablePath())
+
+    with caplog.at_level(logging.WARNING, logger="agentao.memory.retriever"):
+        segs = _cjk_segment("版本管理")
+
+    assert retriever_mod._SEGMENTER_BACKEND == backend
+    assert segs  # segmented, not raised
+    assert any("Failed to load userdict" in r.message for r in caplog.records)
+
+
+def test_segmenter_falls_back_to_bigrams_and_warns_once(monkeypatch, caplog, fresh_segmenter):
+    """With no segmenter installed, CJK recall uses bigrams instead of nothing."""
+    monkeypatch.setitem(sys.modules, "rjieba", None)
+    monkeypatch.setitem(sys.modules, "jieba", None)
+
+    with caplog.at_level(logging.WARNING, logger="agentao.memory.retriever"):
+        first = _cjk_segment("版本管理")
+        second = _cjk_segment("我学习中文")
+
+    assert retriever_mod._SEGMENTER_BACKEND == "bigram"
+    assert first == {"版本", "本管", "管理"}
+    assert second == {"我学", "学习", "习中", "中文"}
+    warnings = [r for r in caplog.records if "No Chinese word segmenter" in r.message]
+    assert len(warnings) == 1
+
+
+@pytest.mark.parametrize("text, expected", [
+    pytest.param("こんにちは", {"こん", "んに", "にち", "ちは"}, id="hiragana"),
+    pytest.param("カタカナ", {"カタ", "タカ", "カナ"}, id="katakana"),
+    pytest.param("안녕하세요", {"안녕", "녕하", "하세", "세요"}, id="hangul"),
+    # Kanji go to the segmenter, the kana run "きます" to bigrams.
+    pytest.param("東京に行きます", {"東京", "きま", "ます"}, id="kanji-segmented-kana-bigrams"),
+])
+@pytest.mark.parametrize("bare", [False, True], ids=["installed", "bigram"])
+def test_kana_and_hangul_become_bigrams_on_every_backend(monkeypatch, text, expected, bare):
+    """The segmenters' dictionary is Chinese: kana and hangul always get bigrams.
+
+    The expected sets hold on rjieba, jieba and bigrams alike ("東京" is one
+    word, and one bigram). ``bare`` hides both segmenters; ``installed`` uses
+    whichever this environment has.
+    """
+    if bare:
+        monkeypatch.setitem(sys.modules, "rjieba", None)
+        monkeypatch.setitem(sys.modules, "jieba", None)
+    segs = _cjk_segment(text)
+    assert expected <= segs
+
+
+def test_kana_and_hangul_runs_do_not_share_a_bigram():
+    """No bigram straddles a kana/hangul boundary."""
+    assert _cjk_segment("カナ한글") == {"カナ", "한글"}
+
+
+def test_broken_rjieba_falls_back(monkeypatch, caplog):
+    """An rjieba that fails with more than ImportError still yields a segmenter."""
+    def broken():
+        raise OSError("bad native library")
+
+    monkeypatch.setattr(retriever_mod, "_build_rjieba_segmenter", broken)
+    monkeypatch.setitem(sys.modules, "jieba", None)
+    with caplog.at_level(logging.WARNING, logger="agentao.memory.retriever"):
+        assert _cjk_segment("版本管理") == {"版本", "本管", "管理"}
+    assert retriever_mod._SEGMENTER_BACKEND == "bigram"
+    assert any("rjieba failed to load" in r.message for r in caplog.records)
+    assert not any("is installed" in r.message for r in caplog.records)
+
+
+def test_broken_jieba_falls_back_once(monkeypatch, caplog):
+    """A jieba that fails to initialize latches the bigram backend, not a retry per recall."""
+    calls = []
+
+    def broken_initialize():
+        calls.append(1)
+        raise RuntimeError("corrupt dictionary")
+
+    monkeypatch.setitem(sys.modules, "rjieba", None)
+    monkeypatch.setitem(sys.modules, "jieba", _fake_jieba(initialize=broken_initialize))
+    with caplog.at_level(logging.WARNING, logger="agentao.memory.retriever"):
+        assert _cjk_segment("版本管理") == {"版本", "本管", "管理"}
+        assert _cjk_segment("版本管理") == {"版本", "本管", "管理"}
+    assert retriever_mod._SEGMENTER_BACKEND == "bigram"
+    assert len(calls) == 1
+    assert any("jieba failed to load" in r.message for r in caplog.records)
+
+
+def test_katakana_middle_dot_splits_runs():
+    """U+30FB separates words: no bigram straddles it."""
+    assert _cjk_segment("ジョン・スミス") == {"ジョ", "ョン", "スミ", "ミス"}
+
+
+def test_kana_only_text_loads_no_segmenter(monkeypatch, caplog):
+    """Text without a Han character never builds a segmenter or warns."""
+    monkeypatch.setitem(sys.modules, "rjieba", None)
+    monkeypatch.setitem(sys.modules, "jieba", None)
+    with caplog.at_level(logging.WARNING, logger="agentao.memory.retriever"):
+        assert _cjk_segment("こんにちは 안녕") == {"こん", "んに", "にち", "ちは", "안녕"}
+    assert retriever_mod._SEGMENTER is None
+    assert not [r for r in caplog.records if "No Chinese word segmenter" in r.message]
+
+
+def test_recall_japanese_with_segmenter_installed(tmp_path):
+    """With [i18n] installed, a kana query still recalls a kana record."""
+    pytest.importorskip("rjieba")
+    ret, mgr = _make_retriever(tmp_path)
+    r = _make_record(title="greeting", tags=[], keywords=[], content="挨拶はこんにちはです")
+    mgr.project_store.upsert_memory(r)
+
+    hits = ret.recall_candidates("こんにちは")
+    assert hits and hits[0].memory_id == r.id
+
+
+@pytest.mark.parametrize("run, expected", [
+    pytest.param("版本管理", ["版本", "本管", "管理"], id="four-chars"),
+    pytest.param("中文", ["中文"], id="two-chars"),
+    pytest.param("你", [], id="one-char-yields-nothing"),
+])
+def test_bigram_segmenter(run, expected):
+    assert _bigram_segmenter(run) == expected
+
+
+def test_recall_cjk_without_segmenter(monkeypatch, tmp_path, fresh_segmenter):
+    """Bare install: a Chinese query still recalls a Chinese record."""
+    monkeypatch.setitem(sys.modules, "rjieba", None)
+    monkeypatch.setitem(sys.modules, "jieba", None)
+    ret, mgr = _make_retriever(tmp_path)
+    r = _make_record(title="project note", tags=[], keywords=[], content="本项目使用版本管理工具")
+    mgr.project_store.upsert_memory(r)
+
+    hits = ret.recall_candidates("版本管理")
+    assert hits and hits[0].memory_id == r.id
+
+
+def test_read_userdict_parses_jieba_format(fresh_segmenter):
+    fresh_segmenter.write_text(
+        "\ufeff观澜知识库\n茶话室 10\n压缩协调器 5 nz\n\n带 空格的词 3 n\n",
+        encoding="utf-8",
+    )
+    assert _read_userdict(fresh_segmenter) == [
+        ("观澜知识库", None, None),
+        ("茶话室", 10, None),
+        ("压缩协调器", 5, "nz"),
+        ("带 空格的词", 3, "n"),
+    ]
+
+
+def test_rjieba_applies_userdict(fresh_segmenter):
+    """A user-dictionary word comes out whole, as it does with jieba."""
+    pytest.importorskip("rjieba")
+    assert "观澜知识库" not in _cjk_segment("观澜知识库很好用")
+
+    fresh_segmenter.write_text("观澜知识库 10 nz\n", encoding="utf-8")
+    retriever_mod._SEGMENTER = None
+    assert "观澜知识库" in _cjk_segment("观澜知识库很好用")
+
+
+def test_rjieba_without_userdict_reuses_default_instance(fresh_segmenter):
+    """No user dictionary: one dictionary in memory, rjieba's own default."""
+    rjieba = pytest.importorskip("rjieba")
+    assert _get_segmenter() is rjieba.cut
+
+    retriever_mod._SEGMENTER = None
+    fresh_segmenter.write_text("\n\n", encoding="utf-8")  # blank file: nothing to add
+    assert _get_segmenter() is rjieba.cut
+
+
+def test_rjieba_userdict_never_touches_default_instance(fresh_segmenter):
+    """User words go into a private instance, never rjieba's shared default."""
+    rjieba = pytest.importorskip("rjieba")
+    fresh_segmenter.write_text("观澜知识库 10 nz\n", encoding="utf-8")
+
+    segment = _get_segmenter()
+    assert segment is not rjieba.cut
+    assert "观澜知识库" in segment("观澜知识库很好用")
+    assert not rjieba.has_word("观澜知识库")
+
+
+def test_rjieba_unreadable_userdict_warns_and_segments(fresh_segmenter, caplog):
+    pytest.importorskip("rjieba")
+    fresh_segmenter.write_bytes(b"\xff\xfe\x00broken")
+    with caplog.at_level(logging.WARNING, logger="agentao.memory.retriever"):
+        segs = _cjk_segment("版本管理")
+    assert {"版本", "管理"} <= segs
+    assert any("Failed to load userdict" in r.message for r in caplog.records)
+
+
+def test_rjieba_bad_userdict_entry_skips_only_that_entry(fresh_segmenter, caplog):
+    """A frequency rjieba cannot hold drops that line, not the lines after it."""
+    pytest.importorskip("rjieba")
+    fresh_segmenter.write_text(
+        "坏词条 " + "9" * 30 + "\n观澜知识库 10 nz\n", encoding="utf-8"
+    )
+    with caplog.at_level(logging.WARNING, logger="agentao.memory.retriever"):
+        segs = _cjk_segment("观澜知识库很好用")
+    assert "观澜知识库" in segs
+    assert any("Skipped userdict entry" in r.message for r in caplog.records)
+
+
+def test_get_segmenter_builds_once_across_threads(monkeypatch, fresh_segmenter):
+    """Concurrent first calls build one segmenter (rjieba's add_word must not race a cut)."""
+    builds = []
+
+    def build():
+        builds.append(1)
+        return lambda run: [run]
+
+    monkeypatch.setattr(retriever_mod, "_build_rjieba_segmenter", build)
+    barrier = threading.Barrier(8)
+    seen = []
+
+    def worker():
+        barrier.wait()
+        seen.append(_get_segmenter())
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(builds) == 1
+    assert len({id(s) for s in seen}) == 1
+
+
 def test_cjk_segment_basic():
-    # jieba should split "版本管理" into ["版本", "管理"] — no noise like "本管"
+    # A word segmenter splits "版本管理" into ["版本", "管理"] — no bigram noise like "本管"
     segs = _cjk_segment("版本管理")
     assert "版本" in segs
     assert "管理" in segs
@@ -385,7 +673,7 @@ def test_cjk_segment_drops_single_char():
     """Single CJK characters are filtered out (mirrors Latin len>1 rule)."""
     assert _cjk_segment("你") == set()
     # Single chars in a sentence should also be dropped while multi-char words stay.
-    segs = _cjk_segment("我学习中文")  # jieba: ["我", "学习", "中文"]
+    segs = _cjk_segment("我学习中文")  # segmented: ["我", "学习", "中文"]
     assert "我" not in segs
     assert "学习" in segs
     assert "中文" in segs
@@ -397,7 +685,7 @@ def test_cjk_segment_skips_latin_runs():
     """_cjk_segment only processes CJK character runs; Latin tokens are ignored here."""
     segs = _cjk_segment("Python 开发工具")
     assert "python" not in segs
-    # jieba may keep "开发工具" as one compound word OR split it into "开发"+"工具";
+    # The segmenter may keep "开发工具" as one compound word OR split it into "开发"+"工具";
     # accept either as long as some CJK content was extracted.
     assert any("开发" in s or "工具" in s for s in segs)
 
@@ -411,7 +699,7 @@ def test_cjk_segment_skips_latin_runs():
     pytest.param("keywords libraries", {"keyword", "keywords"}, id="plural-normalization"),
     pytest.param("python v3", {"3", "v3"}, id="version-prefix"),
     pytest.param("Python版本", {"python", "版本"}, id="cjk-with-latin"),
-    # jieba recognizes "使用" as a word.
+    # The segmenter recognizes "使用" as a word.
     pytest.param("使用 Python 开发", {"python", "使用"}, id="mixed-cjk-latin"),
 ])
 def test_tokenize_normalizes(tmp_path, text, expected):
@@ -497,7 +785,7 @@ def test_score_short_query_dampens_single_tag_recall(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_recall_cjk_query_matches_cjk_content(tmp_path):
-    """A Chinese query recalls a record whose content shares jieba-segmented words."""
+    """A Chinese query recalls a record whose content shares segmented words."""
     ret, mgr = _make_retriever(tmp_path)
     r = _make_record(
         title="project note",

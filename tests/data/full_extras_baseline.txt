@@ -28,7 +28,6 @@ httpcore2
 httpx
 httpx2
 idna
-jieba
 jinja2
 jiter
 jsonschema
@@ -55,6 +54,7 @@ referencing
 regex
 requests
 rich
+rjieba
 rpds-py
 sniffio
 soupsieve
