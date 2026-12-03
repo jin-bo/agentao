@@ -6,6 +6,11 @@ import re
 from typing import List, Optional
 
 from ..security.secret_scan import SECRET_PATTERNS as _SHARED_SECRET_PATTERNS
+from ._cjk import KEY_CJK_CHARS
+
+# What a memory key keeps: lowercase Latin letters, digits, ``_`` and every
+# CJK character recall counts (``_cjk.py``). Anything else becomes ``_``.
+_KEY_DISALLOWED_RE = re.compile(f'[^a-z0-9_{KEY_CJK_CHARS}]+')
 
 
 class SensitiveMemoryError(ValueError):
@@ -46,11 +51,15 @@ class MemoryGuard:
     def normalize_key(self, key: str) -> str:
         """Normalize a memory key to snake_case for deduplication.
 
+        CJK characters are kept: before, they were dropped, so 用户偏好 raised
+        and every all-CJK proposal of one type was stored under the bare type
+        (``decision``), each approval overwriting the last.
+
         Raises ValueError if the result is empty.
         """
         key = key.strip().lower()
         key = re.sub(r"\s+", "_", key)
-        key = re.sub(r"[^a-z0-9_]+", "_", key)
+        key = _KEY_DISALLOWED_RE.sub("_", key)
         key = re.sub(r"_+", "_", key).strip("_")
         if not key:
             raise ValueError("Memory key is empty after normalization")

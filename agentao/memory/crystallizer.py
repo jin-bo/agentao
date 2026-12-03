@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 from ..paths import user_root
+from ._cjk import KEY_CJK_CHARS
 from .models import (
     CrystallizationProposal,
     MemoryRecord,
@@ -50,9 +51,17 @@ def _now_iso() -> str:
     return datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 
 
+# Latin letters plus every CJK character recall counts (Han, including 々 and
+# Extension B+, kana and hangul). A character outside the class splits the
+# phrase, so one left out merges distinct phrases into one key: 人々 and 人,
+# or every all-hangul phrase into ``<type>_unknown``. ``MemoryGuard.normalize_key``
+# keeps the same class, so the stored key keeps them apart too.
+_KEY_TOKEN_RE = re.compile(f'[A-Za-z{KEY_CJK_CHARS}]+')
+
+
 def _proposal_key(captured: str, type_: str) -> str:
     """Build a stable normalized key from the captured phrase + type prefix."""
-    tokens = re.findall(r"[A-Za-z\u4e00-\u9fff]+", captured.lower())[:4]
+    tokens = _KEY_TOKEN_RE.findall(captured.lower())[:4]
     if not tokens:
         return f"{type_}_unknown"
     return f"{type_}_" + "_".join(tokens)

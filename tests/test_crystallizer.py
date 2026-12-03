@@ -347,6 +347,28 @@ class TestExtractFromSummary:
         assert out[0].type == "preference"
         assert out[0].scope == "user"
 
+    @pytest.mark.parametrize("a, b", [
+        pytest.param("人々の意見", "人の意見", id="iteration-mark"),
+        pytest.param("한국어 문서", "영어 문서", id="hangul"),
+        pytest.param("ポストグレスを使う", "マイエスキューエルを使う", id="katakana"),
+        pytest.param("\U00020bb7野家", "野家", id="extension-b"),
+    ])
+    def test_proposal_key_keeps_every_cjk_character(self, a, b):
+        """Phrases that differ only in these characters must not share a key.
+
+        Before, 々, Extension B+, kana and hangul split or vanished from the
+        key, and an all-hangul phrase became ``decision_unknown``.
+        """
+        from agentao.memory.crystallizer import _proposal_key
+        ka, kb = _proposal_key(a, "decision"), _proposal_key(b, "decision")
+        assert ka != kb
+        assert not ka.endswith("_unknown")
+
+    def test_proposal_key_unchanged_for_latin_and_basic_han(self):
+        """Keys of phrases that were already fully covered do not change."""
+        from agentao.memory.crystallizer import _proposal_key
+        assert _proposal_key("PostgreSQL 数据库 v2", "decision") == "decision_postgresql_数据库_v"
+
     def test_extract_no_patterns_returns_empty(self):
         c = MemoryCrystallizer()
         out = c.extract_from_summary("Today we discussed the weather and lunch plans.")
@@ -524,6 +546,26 @@ class TestReviewLifecycle:
         record = c.promote(items[0], mgr)
         assert record is not None
         assert record.source == "crystallized"
+
+    @pytest.mark.parametrize("a, b", [
+        pytest.param("我们决定采用微服务架构", "我们决定采用单体架构", id="chinese"),
+        pytest.param("决定采用ポストグレス", "决定采用マイエスキューエル", id="katakana"),
+        pytest.param("决定改用한국어 문서", "决定改用영어 문서", id="hangul"),
+    ])
+    def test_promoting_two_cjk_proposals_keeps_both_memories(self, tmp_path, a, b):
+        """The stored key keeps CJK, so one approval does not overwrite the other.
+
+        Before, ``normalize_key`` dropped every CJK character and both were
+        stored under the bare type ``decision``.
+        """
+        mgr = _make_manager(tmp_path)
+        c = MemoryCrystallizer()
+        for summary in (a, b):
+            items = c.submit_to_review(c.extract_from_summary(summary), mgr)
+            assert c.promote(items[0], mgr) is not None
+
+        live = mgr.get_all_entries()
+        assert len({r.key_normalized for r in live}) == len(live) == 2
 
     def test_promote_marks_queue_item_approved(self, tmp_path):
         mgr = _make_manager(tmp_path)
