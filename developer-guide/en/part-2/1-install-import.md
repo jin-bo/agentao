@@ -18,7 +18,7 @@ pip install 'agentao>=0.5.0'
 # Need the web_fetch tool — adds beautifulsoup4 (web_search needs only a search key)
 pip install 'agentao[web]>=0.5.0'
 
-# Need Chinese-text memory recall — adds jieba
+# Need word-level Chinese memory recall — adds rjieba
 pip install 'agentao[i18n]>=0.5.0'
 
 # CLI users only — adds rich/prompt-toolkit/readchar/pygments
@@ -56,7 +56,7 @@ from agentao.cancellation import AgentCancelledError  # not exported from agenta
 
 ## Lazy loading
 
-`agentao/__init__.py` uses **PEP 562 `__getattr__`** to defer heavy imports — `from agentao import Agentao` does not pull the OpenAI SDK, BeautifulSoup, jieba, filelock, rich, prompt_toolkit, readchar, click, pygments, starlette, or uvicorn.
+`agentao/__init__.py` uses **PEP 562 `__getattr__`** to defer heavy imports — `from agentao import Agentao` does not pull the OpenAI SDK, BeautifulSoup, rjieba / jieba, filelock, rich, prompt_toolkit, readchar, click, pygments, starlette, or uvicorn.
 
 What stays lazy now (load on first runtime use):
 
@@ -64,7 +64,7 @@ What stays lazy now (load on first runtime use):
 |---|---|
 | `openai` | `LLMClient(...)` construction (default LLM client only — hosts that inject `llm_client=` never load it) |
 | `bs4` | `WebFetchTool.execute()` — note: post-0.4.0 the tool is skipped at registration if `bs4` is absent (the `[web]` extra is opt-in), so the model never sees a tool whose execute would fail. `WebSearchTool` needs only `httpx` (core) since 0.5.21, and registers when a search key resolves |
-| `jieba` | CJK-bearing query through `MemoryRetriever` — pure-Latin queries skip jieba entirely; if `[i18n]` is absent, CJK recall degrades to empty with a one-time warning |
+| `rjieba` (else `jieba`) | CJK-bearing query through `MemoryRetriever` — pure-Latin queries skip the segmenter entirely; if neither is installed, CJK recall uses character bigrams with a one-time warning. Kana and hangul always use bigrams and never load the segmenter |
 | `filelock` | `SkillRegistry.save()` (CLI / `agentao plugin install`) |
 | `mcp` SDK (`McpClientManager`, `McpTool`) | first MCP server attach (`init_mcp` or hosts that pass `mcp_manager=`) |
 | `rich`, `prompt_toolkit`, `readchar`, `click`, `pygments` | only loaded by `agentao/cli/*` — never on the embed path |
@@ -84,7 +84,7 @@ You can treat Agentao as a "conditional dependency": import cost only when you a
 import agentao  # lightweight, no side effects
 
 def get_agent():
-    from agentao import Agentao  # agent module loads, but openai/bs4/jieba do not
+    from agentao import Agentao  # agent module loads, but openai/bs4/rjieba do not
     return Agentao(...)
 ```
 
@@ -134,7 +134,7 @@ Parameter meanings are covered next.
 
 - `pip install 'agentao>=0.5.0'` is the embedding-only minimum — add `[web]` / `[i18n]` / `[cli]` / `[full]` etc. as needed.
 - Two imports you'll always need: `from agentao import Agentao` + `from agentao.transport import SdkTransport`.
-- `import agentao` is cheap — heavy libs (`openai`, `bs4`, `jieba`, `mcp`, `rich` …) are deferred to first runtime use.
+- `import agentao` is cheap — heavy libs (`openai`, `bs4`, `rjieba`, `mcp`, `rich` …) are deferred to first runtime use.
 - Pin in production: `agentao>=0.5.0,<0.6`.
 
 ::: info Version note

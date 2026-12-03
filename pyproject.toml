@@ -65,8 +65,24 @@ dependencies = [
 cli       = ["rich>=13.0.0", "prompt-toolkit>=3.0.52", "readchar>=4.2.1", "pygments>=2.16.0"]
 # Web fetch tool — HTML parsing
 web       = ["beautifulsoup4>=4.12.0"]
-# Chinese-text tokenization for memory keyword retrieval
-i18n      = ["jieba>=0.42.1"]
+# Chinese-text tokenization for memory keyword retrieval. rjieba (jieba-rs
+# bindings) replaced jieba in 0.5.24: same dictionary and segmentation, but
+# prebuilt abi3 wheels for every CI platform, a ~5 MB install against jieba's
+# ~37 MB, and a maintained upstream (jieba's last release is from 2020).
+# 0.2.2 is the release it was verified against. A host that still has jieba
+# installed keeps using it as a fallback (agentao/memory/retriever.py).
+# rjieba 0.2.2 ships only CPython wheels (abi3, plus 3.14t), and only for
+# Linux x86_64/aarch64/armv7l/ppc64le/s390x/i686, macOS x86_64/arm64 and
+# Windows AMD64/x86. Building it anywhere else needs Rust, so PyPy and every
+# other platform (Windows on ARM64, FreeBSD, Linux riscv64, ...) get jieba
+# (pure Python) instead. The two markers below are exact complements. Free-
+# threaded 3.13t has no wheel either, but no environment marker can name it:
+# it builds from source (docs say so). Nor can a marker tell musl from glibc:
+# musl ppc64le/s390x (Alpine) has no wheel and builds from source too.
+i18n      = [
+    "rjieba>=0.2.2; platform_python_implementation == 'CPython' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64' or platform_machine == 'armv7l' or platform_machine == 'ppc64le' or platform_machine == 's390x' or platform_machine == 'i686')) or (sys_platform == 'darwin' and (platform_machine == 'x86_64' or platform_machine == 'arm64')) or (sys_platform == 'win32' and (platform_machine == 'AMD64' or platform_machine == 'x86')))",
+    "jieba>=0.42.1; platform_python_implementation != 'CPython' or ((sys_platform != 'linux' or (platform_machine != 'x86_64' and platform_machine != 'aarch64' and platform_machine != 'armv7l' and platform_machine != 'ppc64le' and platform_machine != 's390x' and platform_machine != 'i686')) and (sys_platform != 'darwin' or (platform_machine != 'x86_64' and platform_machine != 'arm64')) and (sys_platform != 'win32' or (platform_machine != 'AMD64' and platform_machine != 'x86')))",
+]
 # Local headless-browser fallback for `web_fetch` (JS-rendered pages).
 # Playwright directly, not crawl4ai: agentao only ever used ~9 lines of it as
 # a "render page → markdown" wrapper, and it dragged in 51 transitive packages

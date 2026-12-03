@@ -35,7 +35,7 @@ All four also have sub-agents and saved, resumable sessions.
 - **Provider-neutral as a design point, not an adapter.** Three wire protocols are implemented natively, and history stays in one format across them, so `/provider` or a host call can switch model or vendor mid-session.
 - **The audit trail is a file you own.** Every turn can be recorded as JSONL under `.agentao/replays/`; the host also gets a typed event stream (`agentao.host`). Nothing depends on a hosted tracing backend.
 - **One runtime, three surfaces.** The same package is a Python library, the `agentao` CLI and an ACP server, so a non-Python host or an ACP editor drives exactly what a Python host embeds ([1.3 Integration Modes](./3-integration-modes)).
-- **Chinese-language support.** Bilingual documentation, and memory recall that segments Chinese text (jieba).
+- **Chinese-language support.** Bilingual documentation, and memory recall that segments Chinese text (rjieba, the Rust port of jieba).
 
 ## Where another choice is stronger
 

@@ -6,7 +6,7 @@ names:
 
 - ``test_no_cli_deps_in_core.py`` — static: no top-level ``rich`` /
   ``prompt_toolkit`` / ``readchar`` / ``filelock`` outside ``agentao/cli/``.
-- ``test_import_cost.py`` — runtime: none of ``bs4`` / ``jieba`` /
+- ``test_import_cost.py`` — runtime: none of ``bs4`` / ``rjieba`` / ``jieba`` /
   ``openai`` / … appear in the import graph of bare ``import agentao``.
 
 Neither says anything about ``agentao`` importing ``agentao``. The proof

@@ -26,7 +26,7 @@ pip install agentao
 # 用 web_fetch 工具 —— 加 beautifulsoup4（web_search 只需要一个搜索 key）
 pip install 'agentao[web]'
 
-# 用中文记忆召回 —— 加 jieba
+# 按词做中文记忆召回 —— 加 rjieba
 pip install 'agentao[i18n]'
 
 # CLI 用户（`agentao` 命令行）—— 加 rich/prompt-toolkit/readchar/pygments
@@ -97,7 +97,7 @@ Agentao 通过 OpenAI 兼容接口调用 LLM。你至少需要**一组凭据**�
 # CLI / 交互 UI（P0.9 把这些从默认核心里拆出来）
 pip install 'agentao[cli]'       # rich + prompt-toolkit + readchar + pygments
 pip install 'agentao[web]'       # beautifulsoup4 —— web_fetch 必需
-pip install 'agentao[i18n]'      # jieba —— 中文记忆召回
+pip install 'agentao[i18n]'      # rjieba —— 按词的中文记忆召回
 
 # 较重的可选能力
 pip install 'agentao[playwright]'  # 本地无头 Chromium —— web_fetch 的 JS 渲染
@@ -117,7 +117,10 @@ pip install 'agentao[full]'        # cli + web + i18n + playwright + tokenizer
 > 避免 model 调一个会失败的工具。`web_search` 不需要 `[web]`，但需要一个搜索
 > key（`TAVILY_API_KEY`、`JINA_API_KEY`，或 `DEEPSEEK_API_KEY` 加指向
 > `api.deepseek.com` 的 `DEEPSEEK_BASE_URL`），没有 key 时跳过。不装 `[i18n]` 时 CJK 记忆
-> 召回会一次性 warning 并降级（Latin 查询完全跳过 jieba，零成本）。`[cli]` 是
+> 召回改为按相邻两字切分（一次性 warning）：仍能召回，只是多一些误匹配；装了 `jieba`
+> 则用 jieba。PyPy、Windows on ARM64 以及其他没有 `rjieba` wheel 的平台（FreeBSD、Linux riscv64 等）上，`[i18n]` 改装 `jieba`。
+> free-threaded CPython 3.13t 上 `rjieba` 要从源码编译、需要 Rust；没有 Rust 就改装 `jieba`。musl Linux（Alpine）的 ppc64le 和 s390x 也一样。日文假名和
+> 韩文始终按相邻两字切分。Latin 查询完全跳过分词器，零成本。`[cli]` 是
 > 跑 `agentao` 命令行的必需 extras——裸装运行 `agentao` 会输出友好提示
 > `pip install agentao[cli]` 并 exit 2。0.5.9 起有两个例外：`agentao --acp` 和
 > `agentao --login` 裸装即可运行（没有 `rich` 时登录用纯终端提示），ACP Registry

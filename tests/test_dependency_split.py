@@ -5,7 +5,7 @@ Three slow-marked tests against a built wheel:
 - ``[full]`` pulls exactly the distributions in
   ``tests/data/full_extras_baseline.txt``.
 - bare ``pip install agentao`` constructs an ``Agentao()`` offline.
-- bare install does NOT pull rich/bs4/jieba/prompt-toolkit/readchar/pygments
+- bare install does NOT pull rich/bs4/rjieba/jieba/prompt-toolkit/readchar/pygments
   — they live in ``[cli]`` / ``[web]`` / ``[i18n]``.
 
 **The closure is compared by name, not by version.** ``pyproject.toml`` declares
@@ -133,7 +133,7 @@ def test_core_install_constructs_agentao(tmp_path: Path) -> None:
 
 
 def test_core_install_omits_cli_web_i18n(tmp_path: Path) -> None:
-    """Bare install must not pull rich / bs4 / jieba / prompt-toolkit / readchar / pygments."""
+    """Bare install must not pull rich / bs4 / rjieba / jieba / prompt-toolkit / readchar / pygments."""
     wheel = require_wheel()
     venv = make_venv(tmp_path)
     venv.pip_install(str(wheel))
@@ -144,7 +144,7 @@ def test_core_install_omits_cli_web_i18n(tmp_path: Path) -> None:
     )
     installed = _distribution_names(proc.stdout.splitlines())
     forbidden = {canonicalize_name(p) for p in (
-        "rich", "beautifulsoup4", "jieba",
+        "rich", "beautifulsoup4", "jieba", "rjieba",
         "prompt-toolkit", "readchar", "pygments",
     )}
     leaked = forbidden & installed

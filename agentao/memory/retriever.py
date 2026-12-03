@@ -2,16 +2,26 @@
 
 import logging
 import re
+import threading
 import traceback
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Set, TYPE_CHECKING
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
-# `jieba` is deferred (P0.5): importing this module is on the path of
-# constructing ``Agentao(...)``, but jieba's ~30 ms dict-init cost (and the
-# wheel itself) only materializes on the recall scoring hot path. Embedded
+# The CJK word segmenter is deferred (P0.5): importing this module is on the
+# path of constructing ``Agentao(...)``, but a segmenter's dict-load cost (and
+# the wheel itself) only materializes on the recall scoring hot path. Embedded
 # hosts that swap MemoryStore typically never reach it.
+#
+# Backends, first that imports wins (``_get_segmenter``):
+#   1. ``rjieba`` — the ``[i18n]`` extra. jieba-rs bindings: same dictionary
+#      and segmentation as jieba, prebuilt abi3 wheels, no compile warnings.
+#   2. ``jieba`` — kept as a fallback so a host that installed it (pre-0.5.24
+#      ``[i18n]``, or directly) keeps word-level recall unchanged.
+#   3. character bigrams — no dependency; recall still works, with some extra
+#      false matches. Logged once.
 #
 # A PEP 562 ``__getattr__`` exposes ``agentao.memory.retriever.jieba`` for
 # tests / patching without loading the module at import time.
@@ -38,8 +48,8 @@ def _import_jieba():
     runs only on the genuine first import, not on every recall. Subsequent
     calls return the cached module without touching the global filter state.
 
-    Raises ``ImportError`` (unchanged) if jieba is not installed, so the
-    ``[i18n]``-extra-missing degradation path still works.
+    Raises ``ImportError`` (unchanged) if jieba is not installed, so
+    ``_get_segmenter`` falls through to the bigram backend.
     """
     global _JIEBA_MODULE
     if _JIEBA_MODULE is not None:
@@ -53,7 +63,17 @@ def _import_jieba():
 
 def __getattr__(name: str):
     if name == "jieba":
-        return _import_jieba()
+        # jieba is optional (``[i18n]`` installs it only where rjieba has no
+        # wheel: PyPy, Windows on ARM64 and other uncommon platforms).
+        # Report a missing one as a missing attribute, so ``hasattr`` /
+        # ``getattr(..., None)`` work.
+        try:
+            return _import_jieba()
+        except ImportError as exc:
+            raise AttributeError(
+                f"module 'agentao.memory.retriever' has no attribute {name!r} "
+                "(jieba is not installed)"
+            ) from exc
     raise AttributeError(f"module 'agentao.memory.retriever' has no attribute {name!r}")
 
 
@@ -102,11 +122,13 @@ def _ensure_jieba_ready() -> None:
     if _JIEBA_INITIALIZED:
         return
     _initialize_jieba_with_logging()
-    if _USERDICT_PATH.exists():
-        try:
+    try:
+        # ``Path.exists`` raises on EACCES: keep it inside the try, or every
+        # CJK recall fails on a home directory the process cannot read.
+        if _USERDICT_PATH.exists():
             jieba.load_userdict(str(_USERDICT_PATH))
-        except Exception as exc:
-            logger.warning("Failed to load jieba userdict at %s: %s", _USERDICT_PATH, exc)
+    except Exception as exc:
+        logger.warning("Failed to load userdict at %s: %s", _USERDICT_PATH, exc)
     _JIEBA_INITIALIZED = True
 
 # ---------------------------------------------------------------------------
@@ -138,9 +160,24 @@ _CJK_BOUNDARY_RE = re.compile(
 _CONTENT_SNIPPET_LEN = 500
 
 
-# Module-level latch so the jieba-missing warning fires once per process,
-# not once per recall. Guarded by reads inside ``_cjk_segment``.
-_jieba_missing_warned = False
+# A run of Han characters goes to the word segmenter. A run of kana or hangul
+# goes to character bigrams on every backend: jieba's dictionary is Chinese, so
+# rjieba and jieba split kana and hangul into single characters, which the
+# length filter then drops.
+_HAN_RUN_RE = re.compile(r'[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]+')
+# U+30FB (katakana middle dot, a word separator) ends a run, so it never
+# lands inside a bigram. Kana and hangul are separate runs, so no bigram
+# straddles the two scripts.
+_KANA_HANGUL_RUN_RE = re.compile(r'[\u3040-\u30fa\u30fc-\u30ff]+|[\uac00-\ud7af]+')
+
+# jieba's user-dictionary line grammar: ``word [freq] [tag]``.
+_USERDICT_LINE_RE = re.compile(r'^(.+?)( [0-9]+)?( [a-z]+)?$')
+
+# The process-wide CJK segmenter, built once under the lock (``_get_segmenter``).
+# ``_SEGMENTER_BACKEND`` names it: "rjieba", "jieba" or "bigram".
+_SEGMENTER: Optional[Callable[[str], List[str]]] = None
+_SEGMENTER_BACKEND: Optional[str] = None
+_SEGMENTER_LOCK = threading.Lock()
 
 
 # ---------------------------------------------------------------------------
@@ -171,40 +208,156 @@ def _normalize_token(token: str) -> str:
     return token
 
 
-def _cjk_segment(text: str) -> set:
-    """Segment CJK substrings with jieba; return set of multi-char CJK words.
+def _read_userdict(path: Path) -> List[Tuple[str, Optional[int], Optional[str]]]:
+    """Parse a jieba-format user dictionary: one ``word [freq] [tag]`` per line.
 
-    Runs jieba only on CJK character runs (skipping Latin/ASCII regions which
-    are handled by the Latin path). A word is kept if its first character is
-    CJK AND its length >= 2 -- single CJK characters are intentionally dropped
-    (mirrors the Latin path's len > 1 filter, since single Chinese chars are
-    too ambiguous to carry useful retrieval signal and would flood the inverted
-    index with high-frequency function words like "的"/"了").
-
-    Degrades to an empty set with a one-time warning if ``jieba`` is not
-    installed (the ``[i18n]`` extra is opt-in post-0.4.0).
+    Mirrors jieba's own line grammar (``^(.+?)( [0-9]+)?( [a-z]+)?$``) so
+    one ``userdict.txt`` works with either backend. Blank lines are skipped
+    and a UTF-8 BOM is tolerated.
     """
-    try:
-        jieba = _import_jieba()
-    except ImportError:
-        global _jieba_missing_warned
-        if not _jieba_missing_warned:
-            logger.warning(
-                "jieba is not installed; CJK memory retrieval is degraded. "
-                "Run `pip install 'agentao[i18n]'` to enable Chinese-text recall."
-            )
-            _jieba_missing_warned = True
-        return set()
+    entries: List[Tuple[str, Optional[int], Optional[str]]] = []
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        m = _USERDICT_LINE_RE.match(line)
+        if m is None:  # pragma: no cover — the word group matches any non-empty line
+            continue
+        word, freq, tag = m.groups()
+        entries.append((
+            word.strip(),
+            int(freq) if freq is not None else None,
+            tag.strip() if tag is not None else None,
+        ))
+    return entries
 
+
+def _build_rjieba_segmenter() -> Callable[[str], List[str]]:
+    """Build the rjieba segmenter, with ``~/.agentao/userdict.txt`` applied.
+
+    ``import rjieba`` already builds a default instance (``rjieba.cut``) with
+    the whole dictionary, about 25 MB. With no user dictionary, that instance
+    is used as is, so the process holds one copy. Agentao never calls
+    ``add_word`` on it. The user-dictionary words go into a private instance
+    instead, never into the default one that other code in the process shares.
+
+    Every ``add_word`` happens here, before the instance is published: an
+    ``add_word`` that overlaps a ``cut`` on another thread raises
+    ``RuntimeError: Already borrowed``. Concurrent ``cut`` calls are safe.
+    Raises ``ImportError`` if rjieba is not installed.
+    """
+    import rjieba
+
+    try:
+        # ``Path.exists`` raises on EACCES; a raise here would escape
+        # ``_get_segmenter`` and fail every CJK recall.
+        if not _USERDICT_PATH.exists():
+            return rjieba.cut
+        entries = _read_userdict(_USERDICT_PATH)
+    except Exception as exc:
+        logger.warning("Failed to load userdict at %s: %s", _USERDICT_PATH, exc)
+        return rjieba.cut
+    if not entries:
+        return rjieba.cut
+    instance = rjieba.Jieba()
+    # One entry rjieba refuses (a frequency too big for its integer type)
+    # skips that entry only, not the rest of the file.
+    for word, freq, tag in entries:
+        try:
+            instance.add_word(word, freq, tag)
+        except Exception as exc:
+            logger.warning(
+                "Skipped userdict entry %r at %s: %s", word, _USERDICT_PATH, exc
+            )
+    return instance.cut
+
+
+def _build_jieba_segmenter() -> Callable[[str], List[str]]:
+    """Build the jieba segmenter. Raises ``ImportError`` if jieba is not installed."""
+    jieba = _import_jieba()
     _ensure_jieba_ready()
+    return lambda run: jieba.lcut(run, cut_all=False)
+
+
+def _bigram_segmenter(run: str) -> List[str]:
+    """Split a CJK run into overlapping character pairs (no dependency).
+
+    ``"版本管理"`` → ``["版本", "本管", "管理"]``. A query and a record that
+    share a word share its bigrams, so recall still works without a
+    segmenter. The cost is extra matches on pairs that straddle two words.
+    A one-character run yields nothing, like the single-character filter.
+    """
+    return [run[i:i + 2] for i in range(len(run) - 1)]
+
+
+def _get_segmenter() -> Callable[[str], List[str]]:
+    """Return the process-wide CJK segmenter, building it on first use."""
+    global _SEGMENTER, _SEGMENTER_BACKEND
+    if _SEGMENTER is not None:
+        return _SEGMENTER
+    with _SEGMENTER_LOCK:
+        if _SEGMENTER is not None:
+            return _SEGMENTER
+        try:
+            segmenter, backend = _build_rjieba_segmenter(), "rjieba"
+        except Exception as exc:
+            # A native extension can fail to load with more than ImportError
+            # (OSError, RuntimeError). Fall through instead of failing, and
+            # retrying, every CJK recall.
+            rjieba_broken = not isinstance(exc, ImportError)
+            if rjieba_broken:
+                logger.warning("rjieba failed to load (%s); falling back", exc)
+            try:
+                segmenter, backend = _build_jieba_segmenter(), "jieba"
+            except Exception as jieba_exc:
+                # Same latch for jieba: a jieba that is installed but fails to
+                # initialize must not re-run (and re-fail) on every recall.
+                segmenter, backend = _bigram_segmenter, "bigram"
+                if rjieba_broken or not isinstance(jieba_exc, ImportError):
+                    if not isinstance(jieba_exc, ImportError):
+                        logger.warning(
+                            "jieba failed to load (%s); falling back", jieba_exc
+                        )
+                    logger.warning(
+                        "No Chinese word segmenter could be loaded; CJK memory "
+                        "recall uses character bigrams."
+                    )
+                else:
+                    logger.warning(
+                        "No Chinese word segmenter is installed; CJK memory recall "
+                        "uses character bigrams. Run `pip install 'agentao[i18n]'` "
+                        "for word-level recall."
+                    )
+        _SEGMENTER_BACKEND = backend
+        _SEGMENTER = segmenter
+    return segmenter
+
+
+def _cjk_segment(text: str) -> set:
+    """Segment CJK substrings; return the set of multi-char CJK words.
+
+    Runs the segmenter only on CJK character runs (skipping Latin/ASCII regions
+    which are handled by the Latin path). A word is kept if its first character
+    is CJK AND its length >= 2 -- single CJK characters are intentionally
+    dropped (mirrors the Latin path's len > 1 filter, since single Chinese
+    chars are too ambiguous to carry useful retrieval signal and would flood
+    the inverted index with high-frequency function words like "的"/"了").
+
+    Han runs go to the word segmenter: rjieba, else jieba, else character
+    bigrams (``_get_segmenter``). Kana and hangul runs always become character
+    bigrams, because the segmenters' dictionary is Chinese. Text with no Han
+    character never loads a segmenter.
+    """
     result: set = set()
-    for match in re.finditer(
-        r'[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]+',
-        text,
-    ):
-        for word in jieba.lcut(match.group(), cut_all=False):
-            if len(word) >= 2 and _CJK_RE.match(word):
-                result.add(word)
+    han_runs = _HAN_RUN_RE.findall(text)
+    if han_runs:
+        segment = _get_segmenter()
+        for run in han_runs:
+            for word in segment(run):
+                if len(word) >= 2 and _CJK_RE.match(word):
+                    result.add(word)
+    for run in _KANA_HANGUL_RUN_RE.findall(text):
+        result.update(_bigram_segmenter(run))
     return result
 
 
@@ -346,7 +499,7 @@ class MemoryRetriever:
         self._index_built = not read_failed
 
     def tokenize(self, text: str) -> set:
-        """Tokenize *text* with jieba CJK segmentation and light normalization.
+        """Tokenize *text* with CJK word segmentation and light normalization.
 
         Latin/ASCII path
         ~~~~~~~~~~~~~~~~
@@ -357,7 +510,9 @@ class MemoryRetriever:
 
         CJK path
         ~~~~~~~~
-        Run jieba word segmentation on each run of consecutive CJK characters.
+        Segment each run of Han characters into words (rjieba, else jieba,
+        else character bigrams — see ``_get_segmenter``). Kana and hangul
+        runs become character bigrams on every backend.
         Single-character CJK words are filtered out (same len > 1 rule as the
         Latin path) to avoid flooding the index with high-frequency function
         words.  Custom domain terms can be added via ``~/.agentao/userdict.txt``.
@@ -381,11 +536,10 @@ class MemoryRetriever:
             if norm != raw:
                 tokens.add(norm)
 
-        # --- CJK path (jieba segmentation on CJK runs in the original text) ---
-        # Skip the import + lazy-init entirely for pure-Latin text so that
-        # an embedded host without `[i18n]` installed pays no cost on the
-        # common case AND never trips the jieba-missing branch unless the
-        # query actually contains CJK characters.
+        # --- CJK path (segmentation of CJK runs in the original text) ---
+        # Skip the segmenter import + lazy-init entirely for pure-Latin text,
+        # so the common case pays no cost and the no-segmenter warning fires
+        # only when some text actually contains CJK characters.
         if _CJK_RE.search(text):
             tokens.update(_cjk_segment(text))
 
