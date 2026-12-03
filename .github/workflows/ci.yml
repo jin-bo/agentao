@@ -192,6 +192,16 @@ jobs:
       - name: Run tests
         run: uv run --locked --python ${{ matrix.python-version }} python -m pytest tests/ -m "not slow and not mypy" -v --tb=short ${{ matrix.python-version == '3.12' && '--durations=20' || '' }} ${{ github.event_name == 'pull_request' && '-n logical' || '' }}
 
+      # `[i18n]` installs rjieba on every CI platform, so the tests that need
+      # the real jieba (the fallback backend on PyPy, Windows on ARM64, ...)
+      # skip above. Run them once more with jieba added, and fail if any
+      # still skips for want of it.
+      - name: Run the memory-recall tests on the jieba backend
+        if: matrix.python-version == '3.12'
+        run: |
+          uv run --locked --python 3.12 --with jieba==0.42.1 python -m pytest tests/test_retriever.py -v --tb=short -rs | tee jieba-tests.log
+          ! grep -E "SKIPPED.*jieba" jieba-tests.log
+
   # ─────────────────────────────────────────────────────────────
   # Job 1a · Windows
   # ─────────────────────────────────────────────────────────────
