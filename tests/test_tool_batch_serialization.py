@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 import time
 from typing import Any, Dict, List
 from unittest.mock import MagicMock
@@ -29,10 +30,17 @@ from tests.support.host_events import NullTransport, make_plan
 class _Probe(Tool):
     """Records when it starts and ends, so a test can see overlap and order."""
 
-    def __init__(self, name: str, log: List[str], read_only: Any = False) -> None:
+    def __init__(
+        self,
+        name: str,
+        log: List[str],
+        read_only: Any = False,
+        barrier: "threading.Barrier | None" = None,
+    ) -> None:
         self._name = name
         self._log = log
         self._read_only = read_only
+        self._barrier = barrier
 
     @property
     def name(self) -> str:
@@ -54,6 +62,16 @@ class _Probe(Tool):
 
     def execute(self, **_kwargs) -> str:
         self._log.append(f"start {self._name}")
+        if self._barrier is not None:
+            # Both probes must be inside execute() at once to pass the
+            # barrier. Run one after the other, the first waits out the
+            # timeout alone and the barrier breaks.
+            try:
+                self._barrier.wait(timeout=10)
+                self._log.append(f"met {self._name}")
+            except threading.BrokenBarrierError:
+                self._log.append(f"alone {self._name}")
+            return self._name
         time.sleep(0.15)
         self._log.append(f"end {self._name}")
         return self._name
@@ -74,10 +92,19 @@ def test_a_batch_with_a_write_runs_serially_in_order():
 
 
 def test_an_all_read_only_batch_still_runs_in_parallel():
-    log: List[str] = []
-    _run(_Probe("a", log, read_only=True), _Probe("b", log, read_only=True))
+    """Both read-only calls are running at the same moment.
 
-    assert log[:2] == ["start a", "start b"] or log[:2] == ["start b", "start a"]
+    A barrier, not timing: a 150 ms sleep failed on a loaded Windows runner
+    when the second thread had not started before the first one finished.
+    """
+    log: List[str] = []
+    barrier = threading.Barrier(2)
+    _run(
+        _Probe("a", log, read_only=True, barrier=barrier),
+        _Probe("b", log, read_only=True, barrier=barrier),
+    )
+
+    assert sorted(e for e in log if e.startswith(("met", "alone"))) == ["met a", "met b"]
 
 
 @pytest.mark.parametrize(
