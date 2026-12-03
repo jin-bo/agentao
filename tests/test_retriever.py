@@ -493,6 +493,70 @@ def test_kana_and_hangul_runs_do_not_share_a_bigram():
     assert _cjk_segment("カナ한글") == {"カナ", "한글"}
 
 
+@pytest.mark.parametrize("text, expected", [
+    # The segmenters cut 々 off as a single character: 人, 々.
+    pytest.param("人々の意見", {"人々", "意見"}, id="iteration-mark"),
+    pytest.param("様々な問題", {"様々", "問題"}, id="iteration-mark-before-kana"),
+    pytest.param("二〇二四年", {"二〇", "〇二"}, id="ideographic-zero"),
+    # U+20BB7 and U+282E2 are Extension B; before, they ended the Han run.
+    pytest.param("𠮷野家で食事", {"𠮷野", "食事"}, id="extension-b-leading"),
+    pytest.param("坐𨋢上樓", {"坐𨋢", "𨋢上"}, id="extension-b-inner"),
+])
+@pytest.mark.parametrize("bare", [False, True], ids=["installed", "bigram"])
+def test_iteration_marks_and_supplementary_ideographs_kept(monkeypatch, text, expected, bare):
+    """々, 〇 and Extension B+ ideographs are Han and survive in a pair."""
+    if bare:
+        monkeypatch.setitem(sys.modules, "rjieba", None)
+        monkeypatch.setitem(sys.modules, "jieba", None)
+    assert expected <= _cjk_segment(text)
+
+
+@pytest.mark.parametrize("text, expected", [
+    pytest.param("\u3400\u3401问题", {"\u3400\u3401", "问题"}, id="extension-a"),
+    pytest.param("\u9fe0\u9fe1测试", {"\u9fe0\u9fe1", "测试"}, id="basic-block-past-9fd5"),
+    pytest.param("\uf900\uf901问题", {"\uf900\uf901", "问题"}, id="compatibility-ideographs"),
+])
+@pytest.mark.parametrize("backend", ["rjieba", "jieba"])
+def test_han_outside_jieba_range_kept_on_real_segmenters(monkeypatch, text, expected, backend):
+    """jieba cuts these to single characters (its Han range ends at U+9FD5); pairs keep them.
+
+    Escaped on purpose: U+F900 looks like the ordinary U+8C48.
+    """
+    pytest.importorskip(backend)
+    if backend == "jieba":
+        monkeypatch.setitem(sys.modules, "rjieba", None)
+    _get_segmenter()
+    assert retriever_mod._SEGMENTER_BACKEND == backend
+    assert expected <= _cjk_segment(text)
+
+
+def test_iteration_mark_pairs_only_with_the_character_before(monkeypatch):
+    """々 never starts a word: 時々刻々 gives 時々 and 刻々, not 々刻."""
+    pytest.importorskip("rjieba")
+    _get_segmenter()
+    assert retriever_mod._SEGMENTER_BACKEND == "rjieba"
+    assert _cjk_segment("時々刻々") == {"時々", "刻々"}
+
+
+def test_supplementary_ideograph_splits_from_latin():
+    """A Latin↔Extension B boundary splits like any other Latin↔CJK boundary."""
+    assert retriever_mod._CJK_BOUNDARY_RE.sub(" ", "abc𠮷野家x") == "abc 𠮷野家 x"
+
+
+@pytest.mark.parametrize("bare", [False, True], ids=["installed", "bigram"])
+def test_recall_word_with_iteration_mark(monkeypatch, tmp_path, bare):
+    """A query of 人々 recalls a record that contains it."""
+    if bare:
+        monkeypatch.setitem(sys.modules, "rjieba", None)
+        monkeypatch.setitem(sys.modules, "jieba", None)
+    ret, mgr = _make_retriever(tmp_path)
+    r = _make_record(title="survey", tags=[], keywords=[], content="人々の意見をまとめた")
+    mgr.project_store.upsert_memory(r)
+
+    hits = ret.recall_candidates("人々")
+    assert hits and hits[0].memory_id == r.id
+
+
 def test_broken_rjieba_falls_back(monkeypatch, caplog):
     """An rjieba that fails with more than ImportError still yields a segmenter."""
     def broken():

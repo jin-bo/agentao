@@ -147,13 +147,23 @@ _STOPWORDS = frozenset({
 # Split on whitespace, path separators, punctuation, and common operators.
 _SPLIT_RE = re.compile(r'[\s/\\_\-.,:;|@#$%^&*()+=\[\]{}<>?!\'\"]+')
 
-# CJK Unified Ideographs + Extension A + Compatibility Ideographs + Kana + Hangul
-_CJK_RE = re.compile(r'[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]')
+# Han: CJK Unified Ideographs, Extension A, Compatibility Ideographs, the
+# iteration marks 々 〆 〇 (U+3005-U+3007), and the supplementary planes
+# (Extension B through J, U+20000-U+3347F). Kana and hangul are separate.
+# Only U+4E00-U+9FD5 (jieba's own Han range) is reliably kept in words by both
+# segmenters (rjieba also keeps Extension A, jieba does not); every other Han
+# character is ``_UNSEGMENTED_HAN_CHARS``.
+_UNSEGMENTED_HAN_CHARS = (
+    '\u9fd6-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3005-\u3007\U00020000-\U0003347f'
+)
+_HAN_CHARS = '\u4e00-\u9fd5' + _UNSEGMENTED_HAN_CHARS
+_CJK_CHARS = _HAN_CHARS + '\u3040-\u30ff\uac00-\ud7af'
+_CJK_RE = re.compile(f'[{_CJK_CHARS}]')
 
 # Insert a space at Latin↔CJK boundaries so the Latin tokenizer splits them cleanly.
 _CJK_BOUNDARY_RE = re.compile(
-    r'(?<=[a-zA-Z\d])(?=[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af])'
-    r'|(?<=[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af])(?=[a-zA-Z\d])'
+    f'(?<=[a-zA-Z\\d])(?=[{_CJK_CHARS}])'
+    f'|(?<=[{_CJK_CHARS}])(?=[a-zA-Z\\d])'
 )
 
 # Characters of content used for content-path indexing.
@@ -164,7 +174,13 @@ _CONTENT_SNIPPET_LEN = 500
 # goes to character bigrams on every backend: jieba's dictionary is Chinese, so
 # rjieba and jieba split kana and hangul into single characters, which the
 # length filter then drops.
-_HAN_RUN_RE = re.compile(r'[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]+')
+_HAN_RUN_RE = re.compile(f'[{_HAN_CHARS}]+')
+# Han characters outside U+4E00-U+9FD5: the iteration marks, Extension A, the
+# end of the basic block, the Compatibility Ideographs and the supplementary
+# planes. A segmenter may cut each one off as a single character (人々 → 人,
+# 々; jieba also does this to everything else here), which the length filter drops, so
+# ``_cjk_segment`` also adds the pairs each forms with its neighbours.
+_UNSEGMENTED_HAN_RE = re.compile(f'[{_UNSEGMENTED_HAN_CHARS}]')
 # U+30FB (katakana middle dot, a word separator) ends a run, so it never
 # lands inside a bigram. Kana and hangul are separate runs, so no bigram
 # straddles the two scripts.
@@ -346,7 +362,10 @@ def _cjk_segment(text: str) -> set:
     Han runs go to the word segmenter: rjieba, else jieba, else character
     bigrams (``_get_segmenter``). Kana and hangul runs always become character
     bigrams, because the segmenters' dictionary is Chinese. Text with no Han
-    character never loads a segmenter.
+    character never loads a segmenter. A Han character outside U+4E00-U+9FD5
+    (々, 㐀, 𠮷) also yields the pairs it forms with its neighbours (々 only
+    the pair with the character before it), because a segmenter may cut it off
+    as a single character.
     """
     result: set = set()
     han_runs = _HAN_RUN_RE.findall(text)
@@ -356,6 +375,16 @@ def _cjk_segment(text: str) -> set:
             for word in segment(run):
                 if len(word) >= 2 and _CJK_RE.match(word):
                     result.add(word)
+            for m in _UNSEGMENTED_HAN_RE.finditer(run):
+                i = m.start()
+                # 々 repeats the character before it and never starts a
+                # word, so its pair with the next character is noise
+                # (時々刻々 → 々刻).
+                after = '' if m.group() == '\u3005' else run[i:i + 2]
+                result.update(
+                    pair for pair in (run[i - 1:i + 1] if i else '', after)
+                    if len(pair) == 2
+                )
     for run in _KANA_HANGUL_RUN_RE.findall(text):
         result.update(_bigram_segmenter(run))
     return result
