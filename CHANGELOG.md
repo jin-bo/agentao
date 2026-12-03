@@ -5,11 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased]
-
-_Targeting 0.5.24. Add entries under the relevant heading as work lands._
-
-### Added
+## [0.5.24] — 2026-12-03
 
 ### Changed
 
