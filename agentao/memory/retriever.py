@@ -80,6 +80,9 @@ def __getattr__(name: str):
 from agentao.logging_utils import capture_third_party_output
 from agentao.paths import user_root
 
+from ._cjk import CJK_CHARS as _CJK_CHARS
+from ._cjk import HAN_CHARS as _HAN_CHARS
+from ._cjk import UNSEGMENTED_HAN_CHARS as _UNSEGMENTED_HAN_CHARS
 from .models import MemoryRecord, RecallCandidate
 
 if TYPE_CHECKING:
@@ -147,17 +150,7 @@ _STOPWORDS = frozenset({
 # Split on whitespace, path separators, punctuation, and common operators.
 _SPLIT_RE = re.compile(r'[\s/\\_\-.,:;|@#$%^&*()+=\[\]{}<>?!\'\"]+')
 
-# Han: CJK Unified Ideographs, Extension A, Compatibility Ideographs, the
-# iteration marks 々 〆 〇 (U+3005-U+3007), and the supplementary planes
-# (Extension B through J, U+20000-U+3347F). Kana and hangul are separate.
-# Only U+4E00-U+9FD5 (jieba's own Han range) is reliably kept in words by both
-# segmenters (rjieba also keeps Extension A, jieba does not); every other Han
-# character is ``_UNSEGMENTED_HAN_CHARS``.
-_UNSEGMENTED_HAN_CHARS = (
-    '\u9fd6-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3005-\u3007\U00020000-\U0003347f'
-)
-_HAN_CHARS = '\u4e00-\u9fd5' + _UNSEGMENTED_HAN_CHARS
-_CJK_CHARS = _HAN_CHARS + '\u3040-\u30ff\uac00-\ud7af'
+# CJK character classes: ``_cjk.py``.
 _CJK_RE = re.compile(f'[{_CJK_CHARS}]')
 
 # Insert a space at Latin↔CJK boundaries so the Latin tokenizer splits them cleanly.

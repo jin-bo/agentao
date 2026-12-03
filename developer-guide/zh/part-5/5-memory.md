@@ -28,6 +28,7 @@
 | `confidence` | `explicit_user` / `inferred` / `auto_summary` | `source` 为 `explicit` 时是 `explicit_user`。 |
 
 - **Upsert：** 身份是 `(scope, key_normalized)`。同一个 key 再存一次会原地更新那一行，`created_at` 保持不变。
+- **Key：** 规范化会把 key 转成小写，保留拉丁字母、数字、`_` 和中日韩文字（汉字、假名、韩文）；其他字符，连续几个都算一处，换成一个 `_`。`User Preference` 变成 `user_preference`，`用户偏好` 保持 `用户偏好`。
 - **长度上限：** 规范化后的 key 保留 80 字符，标题保留 120 字符。内容超过 4000 字符直接拒绝，不会截断。
 
 ### 会话摘要

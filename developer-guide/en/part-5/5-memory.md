@@ -28,6 +28,7 @@ Each `save_memory` call goes through `MemoryManager.upsert()` ([`manager.py`](ht
 | `confidence` | `explicit_user` / `inferred` / `auto_summary` | `explicit_user` when `source` is `explicit`. |
 
 - **Upsert:** the identity is `(scope, key_normalized)`. Saving the same key again updates the row in place and keeps its `created_at`.
+- **Key:** normalizing lowercases the key and keeps Latin letters, digits, `_` and CJK characters (Han, kana, hangul); any other run of characters becomes one `_`. `User Preference` becomes `user_preference`, and `用户偏好` stays `用户偏好`.
 - **Limits:** the normalized key keeps 80 characters and the title 120. Content over 4,000 characters is refused, not truncated.
 
 ### Session summaries

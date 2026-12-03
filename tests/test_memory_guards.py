@@ -23,6 +23,13 @@ class TestNormalizeKey:
         pytest.param("version 3.2", "version_3_2", id="preserves-numbers"),
         pytest.param("a___b", "a_b", id="underscores-collapsed"),
         pytest.param("_hello_", "hello", id="leading-trailing-underscores-stripped"),
+        # CJK is kept; before, 用户偏好 raised and the others lost their CJK.
+        pytest.param("用户偏好", "用户偏好", id="chinese"),
+        pytest.param("decision_人々の意見", "decision_人々の意見", id="kana-and-iteration-mark"),
+        pytest.param("한국어 문서", "한국어_문서", id="hangul"),
+        pytest.param("偏好。编辑器", "偏好_编辑器", id="cjk-punctuation-becomes-separator"),
+        pytest.param("ポスト・グレス", "ポスト_グレス", id="katakana-middle-dot-is-a-separator"),
+        pytest.param("\U00020bb7野家", "\U00020bb7野家", id="extension-b"),
     ])
     def test_a_key_is_normalized(self, guard, key, normalized):
         assert guard.normalize_key(key) == normalized
