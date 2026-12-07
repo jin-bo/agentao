@@ -156,62 +156,38 @@ class TestTaskCompleteDetection:
     """``TaskComplete`` never propagates out of ``chat()``.
 
     ``ToolExecutor._execute_one`` catches it and converts it to an ordinary
-    tool result, so the wrapper's ``except TaskComplete`` is dead and the
-    "explicit completion wins" guard has to key off history instead.
+    tool result, so the wrapper's ``except TaskComplete`` is dead. The guard
+    reads ``ToolRunner.completed_answer``, never the history: a failed call
+    leaves a ``complete_task`` message there too (#697). The end-to-end cases
+    are in ``test_complete_task_ends_turn.py``.
     """
 
-    def test_finds_the_payload_from_history(self):
+    def test_reads_the_runner_record(self):
         from agentao.agents.tools._outcome import _find_task_complete_result
 
-        agent = SimpleNamespace(messages=[
-            {"role": "user", "content": "go"},
-            {"role": "assistant", "content": "", "tool_calls": [{"id": "c1"}]},
-            {"role": "tool", "tool_call_id": "c1", "name": "complete_task",
-             "content": "the finished analysis"},
-        ])
+        agent = SimpleNamespace(tool_runner=SimpleNamespace(completed_answer="the finished analysis"))
         assert _find_task_complete_result(agent) == "the finished analysis"
 
-    def test_returns_none_when_never_called(self):
+    def test_a_complete_task_message_in_history_is_not_a_completion(self):
         from agentao.agents.tools._outcome import _find_task_complete_result
 
-        agent = SimpleNamespace(messages=[
-            {"role": "tool", "tool_call_id": "c1", "name": "read_file",
-             "content": "file body"},
-        ])
+        agent = SimpleNamespace(
+            messages=[
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "c1"}]},
+                {"role": "tool", "tool_call_id": "c1", "name": "complete_task",
+                 "content": "[Doom-loop detected] Tool 'complete_task' was called 3 times"},
+            ],
+            tool_runner=SimpleNamespace(completed_answer=None),
+        )
         assert _find_task_complete_result(agent) is None
 
-    def test_takes_the_latest_batch_and_its_first_call(self):
-        """Same choice as ``ToolRunner.last_task_complete``: in one batch the
-        first call wins; across batches the latest batch wins."""
+    def test_fails_closed_on_a_missing_or_wrong_record(self):
         from agentao.agents.tools._outcome import _find_task_complete_result
 
-        agent = SimpleNamespace(messages=[
-            {"role": "tool", "tool_call_id": "c1", "name": "complete_task",
-             "content": "first"},
-            {"role": "tool", "tool_call_id": "c2", "name": "complete_task",
-             "content": "second"},
-        ])
-        assert _find_task_complete_result(agent) == "first"
-
-        agent.messages += [
-            {"role": "assistant", "content": "", "tool_calls": [{"id": "c3"}]},
-            {"role": "tool", "tool_call_id": "c3", "name": "read_file",
-             "content": "body"},
-            {"role": "tool", "tool_call_id": "c4", "name": "complete_task",
-             "content": "third"},
-            {"role": "tool", "tool_call_id": "c5", "name": "complete_task",
-             "content": "fourth"},
-            {"role": "assistant", "content": "[No response]"},
-        ]
-        assert _find_task_complete_result(agent) == "third"
-
-    def test_survives_malformed_history(self):
-        from agentao.agents.tools._outcome import _find_task_complete_result
-
-        assert _find_task_complete_result(SimpleNamespace(messages=None)) is None
         assert _find_task_complete_result(SimpleNamespace()) is None
+        assert _find_task_complete_result(SimpleNamespace(tool_runner=None)) is None
         assert _find_task_complete_result(
-            SimpleNamespace(messages=["junk", None, {}])
+            SimpleNamespace(tool_runner=SimpleNamespace(completed_answer=["x"]))
         ) is None
 
 

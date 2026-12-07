@@ -132,24 +132,88 @@ def test_other_calls_in_the_batch_still_run_and_history_stays_valid(tmp_path, mo
     assert history[-1] == {"role": "assistant", "content": ANSWER.strip()}
 
 
-def test_an_empty_answer_is_reported_as_no_output(tmp_path, monkeypatch):
-    _script(monkeypatch, [[_complete("   ")]])
+# ---------------------------------------------------------------------------
+# An empty answer is not a completion (#697)
+# ---------------------------------------------------------------------------
+
+EMPTY_ANSWER_ERROR = "complete_task needs your final answer as non-empty text"
+
+
+def _null_complete(call_id):
+    function = SimpleNamespace(name="complete_task", arguments='{"result": null}')
+    return SimpleNamespace(id=call_id, type="function", function=function)
+
+
+def _no_args_complete(call_id):
+    function = SimpleNamespace(name="complete_task", arguments="{}")
+    return SimpleNamespace(id=call_id, type="function", function=function)
+
+
+def _tool_text(request, call_id):
+    return next(m["content"] for m in request if m.get("tool_call_id") == call_id)
+
+
+@pytest.mark.parametrize("empty", [
+    pytest.param(None, id="null"),
+    pytest.param("", id="empty"),
+    pytest.param("   \n\t", id="whitespace"),
+    pytest.param("\U000E0041\U000E0042", id="tags"),
+    pytest.param(" \U000E0041\n\U000E007F ", id="tags-and-whitespace"),
+])
+def test_an_empty_answer_is_an_error_and_the_model_answers_again(tmp_path, monkeypatch, empty):
+    first = _null_complete("e1") if empty is None else _complete(empty, "e1")
+    requests, queue = _script(monkeypatch, [[first], [_complete(ANSWER, "c1")]])
 
     result, stats = _run(tmp_path)
 
-    # The sub-agent said it was done, so the classifier still counts it complete;
-    # the parent sees the placeholder rather than an empty string.
-    assert result == "[No response]"
+    assert result == ANSWER.strip()
     assert stats["incomplete"] is None
+    assert len(requests) == 2 and not queue
+    assert EMPTY_ANSWER_ERROR in _tool_text(requests[1], "e1")
 
 
-def test_an_answer_of_only_tag_characters_is_no_output(tmp_path, monkeypatch):
-    # Unicode tag characters are stripped by the sanitize, leaving nothing.
-    _script(monkeypatch, [[_complete("\U000E0041\U000E0042")]])
+@pytest.mark.parametrize("make_call", [_null_complete, _no_args_complete], ids=["null", "no-args"])
+def test_a_model_that_never_answers_is_stopped_and_reported_unfinished(
+    tmp_path, monkeypatch, make_call,
+):
+    """Three identical failed calls trip the doom-loop guard. Each leaves a
+    ``complete_task`` tool message in history; none of them is a completion."""
+    _script(monkeypatch, [[make_call(f"e{i}")] for i in range(3)])
 
-    result, _ = _run(tmp_path)
+    result, stats = _run(tmp_path)
 
-    assert result == "[No response]"
+    assert stats["incomplete"] is not None
+    assert stats["incomplete"].reason == "doom_loop"
+
+
+@pytest.mark.parametrize("after", [
+    pytest.param([[_null_complete("e1")], ""], id="ends-with-no-text"),
+    pytest.param([[_null_complete(f"e{i}")] for i in (1, 2, 3)], id="ends-on-doom-loop"),
+])
+def test_the_answer_survives_a_stop_hook_continuation(tmp_path, monkeypatch, after):
+    """A real answer, then a Stop hook continues the turn, and the later batches
+    complete nothing: the parent still gets the answer, not harness text or the
+    later error."""
+    from agentao.plugins.models import StopHookResult
+    from agentao.runtime.chat_loop._runner import ChatLoopRunner
+
+    stops = []
+
+    def dispatch_stop(self, *, turn_end_reason, last_assistant_message):
+        stops.append(turn_end_reason)
+        if len(stops) == 1:
+            return StopHookResult(force_continue=True, follow_up_message="check once more")
+        return StopHookResult()
+
+    monkeypatch.setattr(ChatLoopRunner, "_dispatch_stop", dispatch_stop)
+    requests, queue = _script(monkeypatch, [[_complete(ANSWER, "c1")], *after])
+
+    result, stats = _run(tmp_path)
+
+    assert len(stops) == 2 and not queue
+    assert EMPTY_ANSWER_ERROR in _tool_text(requests[2], "e1")
+    assert result.strip() == ANSWER.strip()
+    assert stats["incomplete"] is None
 
 
 def test_a_turn_without_complete_task_is_unchanged(tmp_path, monkeypatch):

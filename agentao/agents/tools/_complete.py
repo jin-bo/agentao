@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from ...security.unicode_tags import strip_unicode_tags
 from ...tools.base import Tool
 
 
@@ -54,4 +55,16 @@ class CompleteTaskTool(Tool):
         }
 
     def execute(self, result: str) -> str:
+        # A ``null`` answer, or text that is empty once Unicode tags and
+        # whitespace are gone, is no answer (#697). The error is an ordinary
+        # tool failure, so the model calls again; a model that keeps sending
+        # the same empty call is stopped by the doom-loop guard. Other values
+        # (a dict, a list) are an answer and go through ``str()`` (#695).
+        if result is None or (
+            isinstance(result, str) and not strip_unicode_tags(result).strip()
+        ):
+            raise ValueError(
+                "complete_task needs your final answer as non-empty text in "
+                "`result`. Call complete_task again with the answer."
+            )
         raise TaskComplete(result)
