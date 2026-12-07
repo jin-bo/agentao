@@ -285,8 +285,9 @@ Agentao 和它的指南都没有把普通函数变成工具的办法（grep `fro
 - **安全属性显式给出，默认按失败关闭处理。** `Tool` 的默认值是 `requires_confirmation=False` 和 `is_read_only=False`（`tools/base.py:112-131`）。适配器保留这些默认值，绝不根据函数名或签名推断只读。它也不设置 `copies_to_subagents`，所以函数工具只有在宿主声明后才会传给子代理。
 - 需要状态、资源或生命周期的工具仍然写成类。
 
-**2026-12-06 复审：仍按需做（方案 A）。** 一份新建议要求同时做适配器和媒体返回值。目前没有已核实的宿主需求。只补文档示例收益也有限，中英文指南 §5.1 已有最小 `Tool` 模板、注入示例和完整业务示例。工具结果中的媒体内容拆成单独的设计：[tool-result-media.zh.md](tool-result-media.zh.md)。将来做 F9 时的实现要点：
-- **校验失败要抛异常，不返回字符串。** 调用宿主函数前，用同一个 pydantic 模型校验模型给的参数，失败就抛异常。执行器把异常记为 `status="error"`，给模型的文本是 `Error executing <fn>: <message>`，并触发 `PostToolUseFailure` hook（`runtime/tool_executor.py:586-588, 804-806`）。直接返回错误字符串会被记为 `ok`。
+**2026-12-06 复审：仍按需做（方案 A）。** 一份新建议要求同时做适配器和媒体返回值。目前没有已核实的宿主需求。只补文档示例收益也有限，中英文指南 §5.1 已有最小 `Tool` 模板、注入示例和完整业务示例。工具结果中的媒体内容拆成单独的设计：[tool-result-media.zh.md](tool-result-media.zh.md)。2026-12-07 的折中方案草案见 [host-dx-primitives.zh.md](host-dx-primitives.zh.md)（未批准）。将来做 F9 时的实现要点：
+- **校验失败要抛异常，且省略原始输入值。** 调用宿主函数前，用同一个 pydantic 模型校验模型给的参数，失败就抛异常。执行器把异常记为 `status="error"`，给模型的文本是 `Error executing <fn>: <message>`，并触发 `PostToolUseFailure` hook（`runtime/tool_executor.py:586-588, 804-806`）；直接返回错误字符串会被记为 `ok`。捕获 `ValidationError` 后应通过 `exc.errors(include_input=False, include_url=False)` 只保留字段路径与错误类型/消息，再转抛 `ValueError`，避免把无效原始输入回显进错误文本、日志与 hook 载荷。
+- **首版输入与返回值收窄。** 只接收所有参数均带类型标注的普通 `def` / `async def`；返回值只接受 `str`（原样透传）或可直接 `json.dumps(val, ensure_ascii=False)`（不带 `default=str`）的 `dict` / `list`，其它意外返回类型直接抛 `TypeError` 走错误路径，不静默转成 `ok`。
 - **Schema 清理按实测兼容性做，不一刀切。** 删掉 pydantic 生成的 `title` 风险低。删掉 `$defs` / `$ref` 可能丢失约束，只在确认某条线路或某个供应商拒绝它们时才内联。Responses 线路的 `strict: false`（`llm/_openai_responses.py:412-420`）只说明这一条线路关了严格模式。
 - **子代理测试针对适配器自身的行为。** SUB-03 已有拒绝 `__copy__` 返回自身的测试（`tests/test_subagent_host_tool_declaration.py:423`）。F9 要测的是：函数工具默认不下放给子代理；设了 `copies_to_subagents=True` 时，子代理拿到独立的实例。浅拷贝只隔离工具实例，函数闭包捕获的可变状态仍然共享，指南必须写明这一点。
 - `agentao/` 下有与此无关的 `inspect.signature` 用法（例如 `llm/_usage.py:98`），没有一处是用来构造工具的。
