@@ -1,6 +1,6 @@
 # Host Embedding DX Primitives (Revised Middle-Ground): Function-to-Tool Adapter + Allowlist Recipe
 
-**Status:** Draft (revised 2026-12-07 after review, middle-ground scope). Not approved. Nothing here is implemented. Evidence is cited at `main` @ `01adb6b1`.
+**Status:** Draft (revised 2026-12-07 after review, middle-ground scope; then revised after a second review). Not approved. Nothing here is implemented. First-round evidence is cited at `main` @ `01adb6b1`, second-round evidence at `main` @ `43e993d0`. The two deliverables are independent: the allowlist recipe (docs only) can land first; F9 stays need-gated (see §0).
 **Audience:** Agentao maintainers deciding whether to land the F9 function-to-tool adapter and embedding-guide allowlist recipe, and reviewers of the follow-up PR.
 **Chinese twin:** [host-dx-primitives.zh.md](host-dx-primitives.zh.md).
 **Related docs:**
@@ -13,6 +13,25 @@
 > - **Dropped `agentao.host.policy` rule builders** (P1): `_matches` ([permissions.py:1216-1236](../../agentao/permissions.py)) skips `args` whenever `domain` is present, and matches either `allowlist` or `blocklist` under the same `action`. A multi-field builder invites hosts into that trap. Keep raw validated rule dicts (and note the `validate_permission_rules` gap separately in §4).
 > - **Dropped public tool-group constants** (P2): `READ_ONLY_TOOLS` is a name set, whereas `enabled_tools` keeps `extra_tools` and `mcp_*` ([registry.py:232](../../agentao/tooling/registry.py)) while `permission_mode="read-only"` checks `tool.is_read_only` per call ([tool_planning.py:721](../../agentao/runtime/tool_planning.py)). Exporting a read-only name set risks confusion with a permission boundary. Replace it with a copy-paste recipe of the 4 local file-read tool names in the embedding guide.
 > - **Kept and tightened the single code deliverable: F9 `tool_from_function`** (one file, one PR), incorporating review P1 (omit raw input values from validation errors) and P2 (accept only typed plain `def`/`async def`, narrow return coercion to `str` or strictly JSON-serializable `dict`/`list` without `default=str`).
+>
+> **Second-review revision:** Each item below was checked against the source at `43e993d0` or measured with a local pydantic probe.
+> - **The F9 need gate is unchanged** (§0). This draft adds no new evidence of host need. The allowlist recipe is not gated.
+> - **Error text is now built from an allowlist** (§2.3 item 4). The probe showed that `include_input=False` is not enough: unknown field names and `dict` keys appear in `loc`, and a custom validator puts the raw value into `msg`. The promise is also narrowed to error text, because `PostToolUseFailure.toolInput` and `agentao.log` carry the call arguments by the existing contract.
+> - **The boundary between permission rules and function arguments is stated** (§2.3 item 5). Validation uses strict JSON mode, so no type coercion happens. The existing behaviour for defaults and unknown `null` fields is written down as end-to-end expectations.
+> - **Strict JSON return values** (§2.3 item 6): add `allow_nan=False`, and reject tuples and non-string dict keys.
+> - **Parameter names** (§2.3 item 3): reject names that start with `_`, and check at construction that the schema's property names equal the function's parameter names.
+> - **The allowlist recipe** (§1) names the tools the allowlist does not touch.
+
+---
+
+## 0. Start gate (F9)
+
+The [earlier F9 review](host-api-ergonomics-review.md#f9-a-host-tool-needs-a-class) recorded the decision "on demand", because there was "no confirmed host need". This draft only narrows the design. It adds no evidence of need. Before F9 work starts, one of these must hold:
+
+* A real host use case is recorded (which host, which functions it must wire up, what writing `Tool` subclasses costs it today); or
+* A maintainer explicitly updates the on-demand decision in the F9 section.
+
+The allowlist recipe is docs only, does not depend on F9, and can land on its own.
 
 ---
 
@@ -60,7 +79,7 @@ with Agentao(
     reply = agent.chat("Check ticket T-42 and inspect README.md.")
 ```
 
-> Note: `enabled_tools` filters built-in and agent tools only — it never strips `extra_tools` or `mcp_*`. Marking `get_ticket` with `is_read_only=True` alongside `permission_mode="read-only"` keeps tool visibility and call-time read-only enforcement cleanly separated without dead permission rules.
+> Note: `enabled_tools` filters built-in and agent tools only. `extra_tools`, `mcp_*` and registered plan-only tools are not affected; the existing registry keeps them ([registry.py:232-239](../../agentao/tooling/registry.py)). So the allowlist decides only which built-in tools the model sees. It is not a permission boundary. The read-only check still runs per call in the planner ([tool_planning.py:721](../../agentao/runtime/tool_planning.py)). Marking `get_ticket` with `is_read_only=True` alongside `permission_mode="read-only"` keeps tool visibility and call-time read-only enforcement cleanly separated without dead permission rules.
 
 ---
 
@@ -101,20 +120,40 @@ def tool_from_function(
 3. **Signature and schema generation (every parameter must be annotated)**
    * Uses `inspect.signature(fn)` + `typing.get_type_hints(fn, include_extras=True)`;
    * rejects positional-only (`/`), `*args`, `**kwargs`, and **unannotated parameters** with `TypeError` at construction time, preventing untyped `{}` schemas from reaching the model;
-   * builds the parameter model with core dep Pydantic v2 `create_model(..., __config__=ConfigDict(extra="forbid"))`;
+   * **rejects parameter names that start with `_`** (`TypeError` at construction). Pydantic treats such names as private attributes: measured, `create_model("M", _value=(int, ...))` raises nothing, but `_value` is missing from the schema;
+   * builds the parameter model with core dep Pydantic v2 `create_model(..., __config__=ConfigDict(extra="forbid", strict=True))`;
+   * **checks the schema at construction**: the set of `properties` keys must equal the set of parameter names, else `TypeError`. This catches any other case where Pydantic silently renames or drops a field. It checks the generated result, not a rule about names;
    * `model_json_schema()` strips only low-risk top-level and property `title` keys and **preserves `$defs` / `$ref`** (inline only if a wire or provider is probed to reject them).
 
-4. **Validation failure raises without echoing raw input (review P1)**
-   * Validates incoming `kwargs` with the same Pydantic model before invoking `fn`;
-   * catches `ValidationError`, extracts only field paths (`loc`) and error types/messages via `exc.errors(include_input=False, include_url=False)`, and raises a compact `ValueError` (e.g., `"Invalid arguments: ticket_id: string_type"`);
-   * requires zero changes to `ToolExecutor`: [tool_executor.py:586-588, 657-662, 804-806](../../agentao/runtime/tool_executor.py) records `status="error"` and fires `PostToolUseFailure` without leaking raw/sensitive `input_value` payloads or Pydantic docs URLs into error text, logs, or hook payloads.
+4. **Validation failure raises; the error text uses only declared names (review P1)**
+   * Validates the arguments with the same Pydantic model before invoking `fn` (how: see item 5);
+   * after catching `ValidationError`, the error text is **built only from allowlisted parts**: for each error, the first segment of `loc`, written only if it is a declared parameter name, plus the error `type` (e.g., `"Invalid arguments: ticket_id: string_type"`). Nothing else is written:
+     * when the first `loc` segment is not a declared parameter (`extra_forbidden`), only a count is written, as `unexpected argument(s): 2`, without the name. Measured: with `include_input=False`, `loc` is still `('SECRET_KEY_NAME',)`;
+     * later `loc` segments are not written. Measured: the keys of a `dict[str, int]` parameter appear in `loc` (`('d', 'SECRET_DICT_KEY')`);
+     * `msg` and `ctx` are never written. Measured: a `ValueError` from a custom validator puts the raw value into `msg` (`'Value error, secret=TOPSECRET'`);
+     * Pydantic docs URLs are not written;
+   * requires zero changes to `ToolExecutor`: [tool_executor.py:586-588, 657-662, 804-806](../../agentao/runtime/tool_executor.py) records `status="error"` and fires `PostToolUseFailure`.
+   * **The promise covers error text only**: the model-facing `Error executing <fn>: <message>`, `TOOL_COMPLETE.error`, and `PostToolUseFailure.error`. The call arguments themselves still appear elsewhere by the existing contract: `PostToolUseFailure.toolInput` carries them ([_payload.py:151](../../agentao/plugins/hooks/_payload.py)), and `agentao.log` records every tool call. This design does not change either.
 
-5. **Strict return-value coercion to `str` (review P2 — never `default=str`)**
+5. **The boundary between permission rules and function arguments**
+   * **Permission rules match the call arguments as the planner leaves them**, not the arguments the function receives. The planner repairs arguments and drops `null` values of optional parameters ([tool_planning.py:594-600](../../agentao/runtime/tool_planning.py)), then matches rules: an `args` rule reads `str(tool_args.get(key, ""))` for each key ([permissions.py:1235-1237](../../agentao/permissions.py)). The adapter validates after that, at execution.
+   * **No type coercion**: validate in strict JSON mode, `Model.model_validate_json(json.dumps(args), strict=True)`. Pydantic's default lax mode turns the string `"001"` into the integer `1`, so a rule sees `"001"` while the function gets `1`. In strict mode such input fails validation, so the rule and the function see the same value. Measured:
+     * `"001"` for an `int` parameter → `int_type` error;
+     * a dict for a nested `BaseModel` parameter → the function gets a model instance (strict JSON mode accepts objects);
+     * cost: `1.0` for an `int` parameter is also rejected (`int_type`). This trade-off is intended, and the guide must state it.
+   * **Defaults**: for a parameter the model omits, a rule sees `""` and the function gets its own default. All built-in tools already behave this way, so this is not new with F9, but the guide must say it: a rule must not use "the argument is empty" to judge what an omitted argument will do.
+   * **Unknown fields whose value is `null`**: the planner drops them before validation ([arg_repair.py:271-274](../../agentao/runtime/arg_repair.py): an unknown field is not in `required`, and no schema allows `null` for it). So `extra="forbid"` cannot stop them on the normal execution path, and the function runs. An unknown field with a non-`null` value is still rejected by `extra="forbid"`.
+
+6. **Strict return-value coercion to `str` (review P2 — never `default=str`)**
    * `isinstance(val, str)` → pass through verbatim;
-   * `isinstance(val, (dict, list))` → `json.dumps(val, ensure_ascii=False)` (**no `default=str`**; non-JSON-serializable nested values raise `TypeError`);
+   * `isinstance(val, (dict, list))` → check recursively, then `json.dumps(val, ensure_ascii=False, allow_nan=False)` (**no `default=str`**). Each of these raises `TypeError` or `ValueError`, with no implicit conversion:
+     * a value that is not JSON-serializable;
+     * `NaN` / `Infinity` (measured: without `allow_nan=False` the output is the non-standard JSON `NaN`);
+     * a tuple (`json.dumps` turns it into an array by default);
+     * a non-string dict key (`json.dumps` turns `1` into `"1"` by default);
    * any other return type (`None`, an unawaited coroutine, handle/custom object) → raises `TypeError` so the executor takes the normal `status="error"` path instead of silently turning `"<...>"` into an `ok` tool result.
 
-6. **Fail-closed safety and sub-agent flags**
+7. **Fail-closed safety and sub-agent flags**
    * `is_read_only`, `requires_confirmation`, and `copies_to_subagents` are keyword-only and default to `False`; never inferred from function name or signature;
    * when `copies_to_subagents=True`, `copy.copy(tool)` yields a distinct wrapper instance (satisfies SUB-03, never returns `self`); docs must explicitly warn that **shallow copy isolates only the wrapper instance, not mutable state captured in closures**.
 
@@ -128,11 +167,12 @@ The design reduces to **a single self-contained PR** (ready to approve or remain
 1. **Add `agentao/tools/function.py`** (~100 LOC): `tool_from_function` plus internal `_SyncFunctionTool(Tool)` and `_AsyncFunctionTool(AsyncToolBase)`.
 2. **Update `agentao/host/__init__.py`**: add `tool_from_function` to `_LAZY_TOOL_EXPORTS`, `if TYPE_CHECKING:`, and `__all__`.
 3. **Add `tests/test_function_tool.py`**, covering:
-   * plain `def` → `Tool`, `async def` → `AsyncToolBase`;
-   * schema generation: primitives, defaults, `Literal`, nested `BaseModel` preserving `$defs`, `title` stripped;
-   * construction-time rejection: non-functions, unannotated params, `*args`/`**kwargs`/positional-only, unnamed `<lambda>`, missing description, reserved names (`run_shell_command`, `mcp_*`, `plan_save`);
-   * validation error through `ToolExecutor`: `status="error"`, `PostToolUseFailure` fired, and **neither the model-facing error nor `TOOL_COMPLETE.error` contains the invalid raw input value**;
-   * return coercion: `str` passthrough, JSON-native `dict`/`list` encoded; non-JSON nested values, `None`, coroutines, and custom objects raise `TypeError` → `status="error"`;
+   * plain `def` → `Tool`, `async def` → `AsyncToolBase`; **the sync and the async wrapper each run once through the execution entry point** (one success and one validation failure each);
+   * schema generation: primitives, defaults, `Literal`, nested `BaseModel` preserving `$defs`, `title` stripped; **a nested `BaseModel` parameter actually reaches the function as a model instance**;
+   * construction-time rejection: non-functions, unannotated params, `*args`/`**kwargs`/positional-only, parameter names starting with `_`, schema properties that differ from the parameter names, unnamed `<lambda>`, missing description, reserved names (`run_shell_command`, `mcp_*`, `plan_save`);
+   * validation error through `ToolExecutor`: `status="error"`, `PostToolUseFailure` fired. Marker values cover the three leak paths: an unknown field name, a key of a `dict` parameter, and a custom validator's `msg`. Assert that the markers **appear in neither the model-facing error, `TOOL_COMPLETE.error`, nor `PostToolUseFailure.error`** (`toolInput` carries the arguments by contract and is outside the assertion);
+   * end-to-end expectations for the permission boundary (through the planner and the executor): `"001"` for an `int` parameter → `status="error"` and the function is not called; an omitted parameter with a default → an `args` rule sees `""` and the function gets the default; an unknown field with value `null` → the planner drops it and the function runs; an unknown field with a non-`null` value → `status="error"`;
+   * return coercion: `str` passthrough, JSON-native `dict`/`list` encoded; a `dict`/`list` holding a non-serializable value, `NaN`, a tuple or a non-string key, and a return of `None`, a coroutine or a custom object, all give `status="error"`;
    * sub-agent isolation: omitted by default; `copies_to_subagents=True` passes SUB-03 with a distinct instance.
 4. **Update `tests/test_host_typing.py`**: exercise `from agentao.host import tool_from_function` in the downstream `--strict` consumer.
 5. **Docs & changelog** (en/zh twins):
