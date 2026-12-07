@@ -285,6 +285,12 @@ Neither Agentao nor its guides offer a way to turn a plain function into a tool 
 - **Safety attributes are explicit and fail closed.** `Tool`'s defaults are `requires_confirmation=False` and `is_read_only=False` (`tools/base.py:112-131`). The adapter keeps them and never infers read-only from a function's name or signature. It does not set `copies_to_subagents` either, so a function tool reaches a sub-agent only when the host declares it.
 - Class tools remain the form for state, resources or a lifecycle.
 
+**Re-reviewed 2026-12-06: still on demand (option A).** A new proposal asked for the adapter plus media return values. No host request has been verified. A docs recipe adds little, because guide §5.1 (en/zh) already has a minimal `Tool` template, an injection example and a full business example. Media in tool results is split into its own design: [tool-result-media.md](tool-result-media.md). Implementation notes for when F9 is taken up:
+- **A validation failure raises. It does not return a string.** Validate the model's arguments with the same pydantic model before calling the host function, and raise on failure. The executor turns a raise into `status="error"`, the text `Error executing <fn>: <message>` and a `PostToolUseFailure` hook (`runtime/tool_executor.py:586-588, 804-806`). A returned error string would be recorded as `ok`.
+- **Schema cleanup follows tested compatibility, not a blanket strip.** Removing pydantic's `title` keys is low risk. Removing `$defs` / `$ref` can drop constraints, so inline them only where a wire or provider is shown to reject them. The Responses wire's `strict: false` (`llm/_openai_responses.py:412-420`) covers that wire only.
+- **Sub-agent tests target the adapter's own behaviour.** SUB-03 already refuses a `__copy__` that returns `self` (`tests/test_subagent_host_tool_declaration.py:423`). F9's tests show that a function tool is not passed down by default, and that with `copies_to_subagents=True` the child gets its own instance. A shallow copy isolates only the tool instance. Mutable state captured in the function's closure is still shared, and the guide must say so.
+- Unrelated `inspect.signature` uses exist under `agentao/` (for example `llm/_usage.py:98`). None of them builds tools.
+
 ## 4. Recommended order
 
 Revised after review. Each step is its own PR.
