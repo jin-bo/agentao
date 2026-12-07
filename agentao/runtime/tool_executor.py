@@ -541,9 +541,22 @@ class ToolExecutor:
                 else:
                     with bind_cancellation_token(cancellation_token):
                         result_text = tool.execute(**call_args)
+                # Where the sync and async success branches meet, inside the
+                # ``try``: a ``__str__`` that raises is reported like any other
+                # tool failure (``status="error"``, ``PostToolUseFailure``).
+                if async_cancel_outcome is None:
+                    result_text = self._as_text(fn, result_text)
             except TaskComplete as tc_exc:
-                result_text = tc_exc.result
-                task_complete = True
+                # Outside the ``try`` above, so it converts on its own. The
+                # answer is the model's ``result`` argument, and nothing checks
+                # that it is a string (#695).
+                try:
+                    result_text = self._as_text(fn, tc_exc.result)
+                    task_complete = True
+                except Exception as exc:
+                    errored, error_msg, error_type_name, result_text = (
+                        self._error_fields(fn, exc)
+                    )
             except AgentCancelledError as cancel_exc:
                 # A blocking call the turn's cancel reached (a shell command,
                 # an MCP call): reported like the pre-execution cancel above,
@@ -799,6 +812,32 @@ class ToolExecutor:
             "tool": fn, "call_id": call_id, "status": status,
             "duration_ms": duration_ms, "error": error,
         }))
+
+    def _as_text(self, fn: str, value: Any) -> str:
+        """A tool's successful result as the ``str`` its contract promises (#695).
+
+        ``Tool.execute()`` and ``AsyncToolBase.async_execute()`` return ``str``,
+        and every later stage relies on it. The formatter spills, caps and
+        strips Unicode tags only from a string, so any other value used to
+        reach history as it was. Convert it here, once, before the
+        ``PostToolUse`` payload and ``ToolExecutionResult`` see it, and log the
+        tool and the type. ``bytes`` keep their ``b'...'`` form: the executor
+        cannot know their encoding.
+
+        A ``str()`` that raises propagates to the caller's tool-error handling.
+
+        P2 of ``docs/design/tool-result-media.md`` must admit its planned
+        ``_MediaResult`` carrier *before* this conversion, or it turns every
+        image back into text.
+        """
+        if isinstance(value, str):
+            return value
+        text = str(value)
+        self._logger.warning(
+            "Tool %s returned %s, not str; converted with str()",
+            fn, type(value).__name__,
+        )
+        return text
 
     @staticmethod
     def _error_fields(fn: str, exc: BaseException) -> Tuple[bool, str, str, str]:
