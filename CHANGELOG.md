@@ -15,6 +15,8 @@ _Targeting 0.5.25. Add entries under the relevant heading as work lands._
 
 ### Fixed
 
+- **A tool result that is not a `str` is converted to text before anything else sees it** (#695). `Tool.execute()` and `AsyncToolBase.async_execute()` return `str`, but a list or dict a host tool returned used to enter history unchanged, skipping the large-output spill, the hard cap and the Unicode tag strip. A list of OpenAI text parts reached the model as text on every wire. The executor now converts such a value with `str()` and logs a warning with the tool name and type, before `PostToolUse`, replay and the formatter see it. `bytes` keep their `b'...'` form. A `__str__` that raises is a tool failure (`status="error"`, `PostToolUseFailure`). A `complete_task` answer that is not a string is converted the same way. A list of image parts is converted too, so on `anthropic-messages` the model no longer gets the image, only its repr: tool results carry text until `docs/design/tool-result-media.md` lands. Return a `str`, and serialize structured data yourself.
+
 ## [0.5.24] — 2026-12-03
 
 ### Changed

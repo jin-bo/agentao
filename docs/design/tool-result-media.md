@@ -166,4 +166,4 @@ Host media support, when a host asks for it, would make this type public or wrap
 
 ## 6. Defects found while writing this
 
-- **D1.** A non-`str` tool result skips spill, the hard cap and the Unicode-tag strip, and enters history raw (§1.2). The same object reaches the hook-context append as a repr (§1.6 seam 1), the `PostToolUse` hook as a repr (seam 4) and replay as a repr (seam 5). Any host tool that ignores the `-> str` annotation can trigger it. Not filed yet. The fix is P0.
+- **D1.** A non-`str` tool result skips spill, the hard cap and the Unicode-tag strip, and enters history raw (§1.2). The same object reaches the hook-context append as a repr (§1.6 seam 1), the `PostToolUse` hook as a repr (seam 4) and replay as a repr (seam 5). Any host tool that ignores the `-> str` annotation can trigger it. Filed as #695 and fixed by P0 (`ToolExecutor._as_text`), which also covers a `complete_task` answer that is not a string.
