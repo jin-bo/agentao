@@ -1153,7 +1153,7 @@ class AgentToolWrapper(Tool):
         except TaskComplete as tc:
             # Defensive only: ``ToolExecutor`` converts ``TaskComplete`` into
             # a tool result, so it does not reach here from the normal path.
-            # The real detection is the history scan below.
+            # The real detection is ``_find_task_complete_result`` below.
             result = tc.result
             task_complete = True
 

@@ -89,32 +89,26 @@ def _is_harness_notice(text: Optional[str]) -> bool:
 
 
 def _find_task_complete_result(sub_agent: Any) -> Optional[str]:
-    """Return the payload of the sub-agent's ``complete_task`` call, if any.
+    """Return the answer of the sub-agent's completed ``complete_task``, if any.
 
     ``CompleteTaskTool.execute`` raises ``TaskComplete``, but
     ``ToolExecutor._execute_one`` catches it and turns it into an ordinary
-    tool result marked ``task_complete`` — so it never propagates out of
-    ``chat()`` and cannot be detected with ``except``. The durable signal is
-    the tool result it leaves in the child's history.
+    tool result marked ``task_complete``. So it never propagates out of
+    ``chat()`` and cannot be detected with ``except``.
 
-    Returns the payload of the latest batch that called it (``None`` if the
-    tool was never called), which is both the "the agent declared itself
-    done" flag and the answer it meant to hand back. Within that batch the
-    first call wins, as in ``ToolRunner.last_task_complete``: the tool
-    results of one batch are contiguous and in plan order.
+    The signal is ``ToolRunner.completed_answer``: the latest call in this
+    run that really completed (the first one of its batch, in plan order).
+    It is not the history. A failed call also leaves a ``complete_task``
+    tool message there: the error for a missing or empty answer, or the
+    doom-loop placeholder. Read by name, those reported a run that never
+    finished as a success (#697).
+
+    Returns ``None`` when nothing completed, which includes a runner without
+    the attribute or with a value that is not a ``str`` (fail closed).
     """
-    messages = getattr(sub_agent, "messages", None) or []
-    found: Optional[str] = None
-    in_batch = False
-    for msg in reversed(messages):
-        is_tool = isinstance(msg, dict) and msg.get("role") == "tool"
-        if in_batch and not is_tool:
-            break
-        if is_tool and msg.get("name") == "complete_task":
-            content = msg.get("content")
-            found = content if isinstance(content, str) else ""
-            in_batch = True
-    return found
+    runner = getattr(sub_agent, "tool_runner", None)
+    answer = getattr(runner, "completed_answer", None)
+    return answer if isinstance(answer, str) else None
 
 
 def _classify_subagent_outcome(

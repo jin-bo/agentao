@@ -101,6 +101,14 @@ class ToolRunner:
         #: ran, in plan order, or ``None``. Read by the chat loop right after
         #: ``execute()``, like :attr:`last_hook_stop`, and reset with it.
         self.last_task_complete: Optional[str] = None
+        #: The answer of the latest ``complete_task`` call that really completed
+        #: in this ``chat()`` run, or ``None``. Unlike :attr:`last_task_complete`
+        #: it is not cleared per batch, only by :meth:`reset` at the start of a
+        #: run, so it survives a Stop hook continuation. The sub-agent wrapper
+        #: reads it to decide whether the child finished: a failed call (a
+        #: missing or empty answer, a doom-loop placeholder) leaves a
+        #: ``complete_task`` tool message in history but never sets it (#697).
+        self.completed_answer: Optional[str] = None
         # Plugin hook rules — set by the agent after plugin loading.
         self._plugin_hook_rules: list = []
         # Session working directory for hook dispatchers (set by cli after plugin loading).
@@ -202,8 +210,12 @@ class ToolRunner:
             return True
 
     def reset(self) -> None:
-        """Reset doom-loop counter. Call at the start of each chat() invocation."""
+        """Reset per-run state. Call at the start of each chat() invocation.
+
+        Clears the doom-loop counter and :attr:`completed_answer`.
+        """
         self._planner.reset()
+        self.completed_answer = None
 
     def normalize_tool_calls(self, tool_calls: Any):
         """Surrogate-sanitize and name-repair tool_calls in one pass.
@@ -433,6 +445,7 @@ class ToolRunner:
                 self.last_task_complete = (
                     _info.result if isinstance(_info.result, str) else str(_info.result)
                 )
+                self.completed_answer = self.last_task_complete
                 break
 
         # `systemMessage` and the one-shot field diagnostics a `PostToolUse*`
