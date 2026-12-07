@@ -278,7 +278,8 @@ def host_loop():
     finally:
         loop.call_soon_threadsafe(loop.stop)
         thread.join(timeout=5)
-        loop.close()
+        if not thread.is_alive():
+            loop.close()
 
 
 def test_async_tool_on_the_host_loop(tmp_path, hooks_seen, host_loop):
