@@ -71,19 +71,23 @@ def _is_harness_notice(text: Optional[str]) -> bool:
 
     Used to decide what may be shown to the parent LLM as a sub-agent's
     "partial result". ``[No response]``, ``[LLM API error: …]``, "Maximum
-    tool call iterations reached." and the two cancellation markers are all
+    tool call iterations reached.", the doom-loop placeholder and the two
+    cancellation markers are all
     strings the harness authored on the child's behalf; labelling them as
     the child's partial work would attribute the harness's words to the
     sub-agent — the exact misreporting this whole path exists to stop.
     """
     # Deferred: ``agentao.runtime`` imports ``agentao.agents`` for
     # ``TaskComplete``, so a module-level import here is a cycle.
-    from ...runtime.chat_loop._runner import EMPTY_RESPONSE_PLACEHOLDER
+    from ...runtime.chat_loop._runner import (
+        DOOM_LOOP_PLACEHOLDER,
+        EMPTY_RESPONSE_PLACEHOLDER,
+    )
 
     body = (text or "").strip()
     if not body:
         return True
-    if body == EMPTY_RESPONSE_PLACEHOLDER or body in _HARNESS_NOTICE_EXACT:
+    if body in (EMPTY_RESPONSE_PLACEHOLDER, DOOM_LOOP_PLACEHOLDER) or body in _HARNESS_NOTICE_EXACT:
         return True
     return body.startswith(_HARNESS_NOTICE_PREFIXES)
 

@@ -89,6 +89,9 @@ def _is_length_truncation(finish_reason) -> bool:
 # ``_handle_final_response``) so history stays valid for strict API proxies.
 EMPTY_REASONING_ONLY_PLACEHOLDER = "[No text response]"
 EMPTY_RESPONSE_PLACEHOLDER = "[No response]"
+# The answer of a turn the doom-loop guard ended with no assistant text. The
+# sub-agent wrapper treats it as harness text, never as the child's answer.
+DOOM_LOOP_PLACEHOLDER = "Tool execution halted by doom-loop detection."
 
 # ``incomplete_reason`` is the single closed vocabulary for one question — why
 # this turn's ``final_text`` is not a complete, model-authored answer. Every
@@ -1048,7 +1051,7 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
             doom_content = (assistant_msg.get("content") or "").strip()
             assistant_content_doom = (
                 doom_content
-                or "Tool execution halted by doom-loop detection."
+                or DOOM_LOOP_PLACEHOLDER
             )
             final_msg_doom: Dict[str, Any] = {
                 "role": "assistant",

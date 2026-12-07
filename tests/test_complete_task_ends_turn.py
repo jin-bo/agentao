@@ -186,9 +186,14 @@ def test_a_model_that_never_answers_is_stopped_and_reported_unfinished(
     assert stats["incomplete"].reason == "doom_loop"
 
 
-def test_the_answer_survives_a_stop_hook_continuation(tmp_path, monkeypatch):
+@pytest.mark.parametrize("after", [
+    pytest.param([[_null_complete("e1")], ""], id="ends-with-no-text"),
+    pytest.param([[_null_complete(f"e{i}")] for i in (1, 2, 3)], id="ends-on-doom-loop"),
+])
+def test_the_answer_survives_a_stop_hook_continuation(tmp_path, monkeypatch, after):
     """A real answer, then a Stop hook continues the turn, and the later batches
-    complete nothing: the parent still gets the answer, not the later error."""
+    complete nothing: the parent still gets the answer, not harness text or the
+    later error."""
     from agentao.plugins.models import StopHookResult
     from agentao.runtime.chat_loop._runner import ChatLoopRunner
 
@@ -201,11 +206,7 @@ def test_the_answer_survives_a_stop_hook_continuation(tmp_path, monkeypatch):
         return StopHookResult()
 
     monkeypatch.setattr(ChatLoopRunner, "_dispatch_stop", dispatch_stop)
-    requests, queue = _script(monkeypatch, [
-        [_complete(ANSWER, "c1")],
-        [_null_complete("e1")],
-        "",
-    ])
+    requests, queue = _script(monkeypatch, [[_complete(ANSWER, "c1")], *after])
 
     result, stats = _run(tmp_path)
 
