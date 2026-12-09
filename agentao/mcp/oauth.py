@@ -23,11 +23,13 @@ import asyncio
 import contextvars
 import inspect
 import itertools
+import json
 import logging
 import re
 import time
 from dataclasses import dataclass, field, replace
-from typing import Any, AsyncGenerator, Dict, Optional, Protocol, Tuple
+from typing import Any, AsyncGenerator, Dict, List, Optional, Protocol, Tuple
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from ._compat import (
     SDK_BINDS_ISSUER,
@@ -691,12 +693,14 @@ async def login(
         if "application_type" in OAuthClientMetadata.model_fields:
             metadata["application_type"] = "native"
 
+        extra_params = settings.get("authorization_params") or {}
+
         async def redirect_handler(authorization_url: str) -> None:
-            await ui.open(authorization_url)
+            await ui.open(_with_authorization_params(authorization_url, extra_params))
 
         async def callback_handler() -> Any:
             code, state, iss = await ui.wait()
-            return make_callback_result(code, state, iss)
+            return make_callback_result(code, state, _parsed_like_an_issuer(iss))
 
         kwargs: Dict[str, Any] = {}
         if "timeout" in inspect.signature(OAuthClientProvider.__init__).parameters:
@@ -711,13 +715,36 @@ async def login(
         )
 
         headers = _with_default_user_agent(config.get("headers"))
-        status = await asyncio.wait_for(
-            _authorized_request(url, transport, headers, provider, _MCP_CONTENT_TYPES),
-            timeout=timeout,
-        )
+        auth = _LoginAuth(provider)
+
+        async def request() -> int:
+            status = await _authorized_request(url, transport, headers, auth, _MCP_CONTENT_TYPES)
+            if storage.tokens is None and 200 <= status < 300:
+                # The handshake is open to anyone; only some methods (a
+                # ``tools/call``) are refused. RFC 9728 metadata at the
+                # well-known location says the server is protected all the
+                # same: answer the handshake's 2xx with a 401 naming it, so the
+                # SDK runs the flow it would have run for a real one (§5.5
+                # step 3).
+                challenge = await _discover_protected_resource(url, headers)
+                if challenge is not None:
+                    auth.challenge = challenge
+                    logger.info(
+                        f"MCP '{name}': the handshake needs no login, but the server "
+                        "publishes protected resource metadata; logging in"
+                    )
+                    status = await _authorized_request(
+                        url, transport, headers, auth, _MCP_CONTENT_TYPES
+                    )
+            return status
+
+        status = await asyncio.wait_for(request(), timeout=timeout)
         if storage.tokens is None:
             if 200 <= status < 300:
-                raise OAuthLoginError(f"MCP server '{name}' did not ask for authorization")
+                raise OAuthLoginError(
+                    f"MCP server '{name}' did not ask for authorization and publishes "
+                    "no protected resource metadata"
+                )
             raise OAuthLoginError(f"MCP server '{name}' answered HTTP {status} without starting a login")
         if status in (401, 403):
             raise OAuthLoginError(
@@ -764,14 +791,14 @@ async def login(
 
 
 async def _authorized_request(
-    url: str, transport: str, headers: Dict[str, str], provider: Any, content_types: Tuple[str, ...]
+    url: str, transport: str, headers: Dict[str, str], auth: Any, content_types: Tuple[str, ...]
 ) -> int:
     """One request through the provider; its 401 is what starts the flow.
 
     Only the status is read — the body is never consumed — so a server that
     answers in SSE mode does not hold the login open.
     """
-    async with _login_http_client(headers, 30.0, provider) as http:
+    async with _login_http_client(headers, 30.0, auth) as http:
         if transport == "sse":
             async with http.stream("GET", url, headers={"Accept": "text/event-stream"}) as r:
                 return r.status_code
@@ -790,12 +817,211 @@ async def _authorized_request(
         ) as r:
             session = r.headers.get("mcp-session-id")
             status = r.status_code
-        if session and 200 <= status < 300:
+        sessions = [session] if session and 200 <= status < 300 else []
+        abandoned = getattr(auth, "abandoned_sessions", None)
+        if isinstance(abandoned, list):
+            sessions += abandoned
+            abandoned.clear()
+        for opened in sessions:
             try:  # best effort: the login opened a session nobody will use
-                await http.delete(url, headers={"mcp-session-id": session})
+                await http.delete(url, headers={"mcp-session-id": opened})
             except Exception:
                 pass
         return status
+
+
+def _with_authorization_params(authorization_url: str, extra: Dict[str, str]) -> str:
+    """Append the configured extra parameters (e.g. Google's ``access_type``).
+
+    A parameter the URL already carries is refused rather than overridden: the
+    SDK's own (``state``, the PKCE challenge, ``scope``) are what the rest of
+    the flow checks against.
+    """
+    if not extra:
+        return authorization_url
+    present = parse_qs(urlsplit(authorization_url).query, keep_blank_values=True)
+    clash = sorted(k for k in extra if k in present)
+    if clash:
+        raise OAuthLoginError(
+            f"'oauth.authorization_params' cannot replace {', '.join(map(repr, clash))}, "
+            "which the login already sets"
+        )
+    joiner = "&" if urlsplit(authorization_url).query else "?"
+    return f"{authorization_url}{joiner}{urlencode(extra)}"
+
+
+def _protected_resource_metadata_urls(url: str) -> List[str]:
+    """RFC 9728 §3.1 locations for ``url``: path-inserted first, then root."""
+    parts = urlsplit(url)
+    base = f"{parts.scheme}://{parts.netloc}"
+    urls = []
+    if parts.path and parts.path != "/":
+        urls.append(f"{base}/.well-known/oauth-protected-resource{parts.path.rstrip('/')}")
+    urls.append(f"{base}/.well-known/oauth-protected-resource")
+    return urls
+
+
+async def _discover_protected_resource(url: str, headers: Dict[str, str]) -> Optional[str]:
+    """The first RFC 9728 well-known URL that serves valid metadata, else ``None``.
+
+    Only the document's shape is checked here; whether its ``resource`` names
+    this server is the SDK's check, made when it fetches the same URL in the
+    flow this answer starts.
+    """
+    from mcp.shared.auth import ProtectedResourceMetadata
+
+    async with _login_http_client(headers, 30.0, None) as http:
+        for candidate in _protected_resource_metadata_urls(url):
+            try:
+                response = await http.get(candidate)
+            except Exception as e:
+                logger.debug(f"protected resource metadata at {candidate}: {type(e).__name__}")
+                continue
+            if response.status_code != 200:
+                continue
+            try:
+                ProtectedResourceMetadata.model_validate_json(response.content)
+            except Exception:
+                continue
+            return candidate
+    return None
+
+
+def _without_root_slash(value: Any) -> Any:
+    """``https://as/`` → ``https://as``; anything else unchanged.
+
+    The two spell one URL (RFC 3986 §6.2.3), but the SDK compares issuers as
+    plain strings (RFC 8414 §3.3), and some servers write the protected
+    resource's ``authorization_servers`` one way and the issuer the other —
+    Google's MCP servers do (#701).
+    """
+    if not isinstance(value, str):
+        return value
+    parts = urlsplit(value)
+    if parts.scheme and parts.netloc and parts.path == "/" and not parts.query and not parts.fragment:
+        return value[:-1]
+    return value
+
+
+def _parsed_like_an_issuer(iss: Optional[str]) -> Optional[str]:
+    """The RFC 9207 ``iss`` in the form the SDK prints the metadata's issuer.
+
+    The SDK compares the callback's raw ``iss`` with ``str()`` of the parsed
+    ``issuer``, which the login has already stripped of a root slash
+    (:class:`_LoginAuth`). Parsing ``iss`` the same way — the same stripping,
+    then the metadata model's own URL settings, since whether a parse adds a
+    root slash depends on them and on the installed pydantic — keeps the check
+    a comparison of URLs, not of spellings. A value that does not parse is
+    passed on as it came, for the SDK to refuse.
+    """
+    if iss is None:
+        return None
+    try:
+        from mcp.shared.auth import OAuthMetadata
+        from pydantic import AnyHttpUrl, TypeAdapter
+
+        parse = TypeAdapter(AnyHttpUrl, config=OAuthMetadata.model_config)
+        return str(parse.validate_python(_without_root_slash(iss)))
+    except Exception:
+        return iss
+
+
+def _is_metadata_request(request: Any, prefix: str) -> bool:
+    return request.method == "GET" and urlsplit(str(request.url)).path.startswith(prefix)
+
+
+class _LoginAuth(AuthBase):  # type: ignore[misc,valid-type]
+    """The SDK provider as one login drives it (§5.5 step 3).
+
+    Two additions, both login-only — the steady state never discovers anything:
+
+    * ``challenge``: when set, the handshake's 2xx reaches the provider as a 401
+      naming that metadata URL, for a server that guards only some methods.
+    * Origin-only issuer URLs in discovered metadata lose their root slash, so
+      the SDK's string comparison of issuers sees one spelling.
+    """
+
+    def __init__(self, provider: Any):
+        self.provider = provider
+        self.challenge: Optional[str] = None
+        #: Sessions opened by a handshake whose answer the provider never saw.
+        self.abandoned_sessions: List[str] = []
+        self.requires_request_body = getattr(provider, "requires_request_body", False)
+        self.requires_response_body = getattr(provider, "requires_response_body", False)
+
+    async def async_auth_flow(self, request: Any) -> AsyncGenerator[Any, Any]:
+        flow = self.provider.async_auth_flow(request)
+        try:
+            outgoing = await flow.__anext__()
+            while True:
+                response = yield outgoing
+                challenge = self.challenge
+                if (
+                    challenge is not None
+                    and outgoing is request
+                    and 200 <= response.status_code < 300
+                    and "authorization" not in outgoing.headers
+                ):
+                    # One-shot: a later request through this auth (the
+                    # session DELETE) must never start a second login.
+                    self.challenge = None
+                    session = response.headers.get("mcp-session-id")
+                    if session:
+                        self.abandoned_sessions.append(session)
+                    # httpx reads the body of the response it received before
+                    # it sends the provider's next request; a legacy SSE
+                    # stream never ends, so close it and leave nothing to read.
+                    await response.aclose()
+                    response._content = b""
+                    response = httpx_for_mcp.Response(
+                        401,
+                        headers={
+                            "www-authenticate": f'Bearer resource_metadata="{challenge}"'
+                        },
+                        request=outgoing,
+                    )
+                else:
+                    response = await self._normalized(outgoing, response)
+                try:
+                    outgoing = await flow.asend(response)
+                except StopAsyncIteration:
+                    return
+        finally:
+            await flow.aclose()
+
+    @staticmethod
+    async def _normalized(request: Any, response: Any) -> Any:
+        if response.status_code != 200:
+            return response
+        if _is_metadata_request(request, "/.well-known/oauth-protected-resource"):
+            key = "authorization_servers"
+        elif _is_metadata_request(request, "/.well-known/oauth-authorization-server") or (
+            request.method == "GET" and "/.well-known/openid-configuration" in str(request.url)
+        ):
+            key = "issuer"
+        else:
+            return response
+        try:
+            await response.aread()
+            body = response.json()
+        except Exception:
+            return response
+        if not isinstance(body, dict) or key not in body:
+            return response
+        value = body[key]
+        fixed = (
+            [_without_root_slash(v) for v in value] if isinstance(value, list)
+            else _without_root_slash(value)
+        )
+        if fixed == value:
+            return response
+        body[key] = fixed
+        return httpx_for_mcp.Response(
+            200,
+            content=json.dumps(body).encode(),
+            headers={"content-type": "application/json"},
+            request=request,
+        )
 
 
 async def logout(url: str, runtime: OAuthRuntime, *, profile: Optional[str] = None) -> bool:

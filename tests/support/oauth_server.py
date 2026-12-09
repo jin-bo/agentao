@@ -70,6 +70,20 @@ class FakeOAuthOrigin:
         #: body arrives ``deny_body_delay`` seconds after its headers.
         self.scope_denied_tool: Optional[str] = None
         self.deny_body_delay = 0.0
+        #: MCP methods answered without a token, as servers that guard only
+        #: ``tools/call`` do (Google's remote MCP servers, #701). Notifications
+        #: pass too.
+        self.open_methods: Tuple[str, ...] = ()
+        #: Serve Protected Resource Metadata at the well-known locations.
+        self.publish_prm = True
+        #: How the PRM spells the authorization server, and the AS its issuer.
+        self.prm_authorization_server = BASE
+        self.issuer = BASE
+        #: Advertise RFC 9207 ``iss`` support in the AS metadata.
+        self.iss_supported = False
+        #: Session ids ``DELETE`` was sent for.
+        self.deleted_sessions: List[Optional[str]] = []
+        self._sessions = itertools.count(1)
         self.token_requests: List[Dict[str, str]] = []
         self.registrations = 0
         self.authorize_requests: List[Dict[str, str]] = []
@@ -119,14 +133,20 @@ class FakeOAuthOrigin:
         if path == "/messages":
             return await self._sse_post(request)
         if path.startswith("/.well-known/oauth-protected-resource"):
-            return self._json(200, {"resource": MCP_URL, "authorization_servers": [BASE]})
+            if not self.publish_prm:
+                return httpx_for_mcp.Response(404)
+            return self._json(
+                200, {"resource": MCP_URL, "authorization_servers": [self.prm_authorization_server]}
+            )
         if path.startswith("/.well-known/oauth-authorization-server") or path.startswith(
             "/.well-known/openid-configuration"
         ):
             return self._json(
                 200,
                 {
-                    "issuer": BASE,
+                    **({"authorization_response_iss_parameter_supported": True}
+                       if self.iss_supported else {}),
+                    "issuer": self.issuer,
                     "authorization_endpoint": f"{BASE}/authorize",
                     "token_endpoint": f"{BASE}/token",
                     "registration_endpoint": f"{BASE}/register",
@@ -286,8 +306,13 @@ class FakeOAuthOrigin:
             self.mcp_auth_headers.append(request.headers.get("authorization"))
             return httpx_for_mcp.Response(405)
         if request.method == "DELETE":
+            self.deleted_sessions.append(request.headers.get("mcp-session-id"))
             return httpx_for_mcp.Response(200)
-        refused = self._unauthorized(request)
+        peek = json.loads(request.content or b"{}")
+        open_call = bool(self.open_methods) and (
+            peek.get("id") is None or peek.get("method") in self.open_methods
+        )
+        refused = None if open_call else self._unauthorized(request)
         if refused is not None:
             return refused
         if self.expire_session_once and request.headers.get("mcp-session-id"):
@@ -307,7 +332,7 @@ class FakeOAuthOrigin:
             }
             return self._json(
                 200, {"jsonrpc": "2.0", "id": request_id, "result": result},
-                headers={"mcp-session-id": "session-1"},
+                headers={"mcp-session-id": f"session-{next(self._sessions)}"},
             )
         if method == "tools/list":
             result = {"tools": [] if self.no_tools else [
@@ -355,8 +380,13 @@ class FakeOAuthOrigin:
 class FakeLoginUI:
     """Plays the browser: ``open`` follows ``/authorize`` on the fake origin."""
 
-    def __init__(self, origin: FakeOAuthOrigin, port: int = 34567, *, fail: Optional[BaseException] = None):
+    def __init__(
+        self, origin: FakeOAuthOrigin, port: int = 34567, *,
+        fail: Optional[BaseException] = None, iss: Optional[str] = None,
+    ):
         self.origin = origin
+        #: The RFC 9207 ``iss`` the "browser" brings back with the code.
+        self.iss = iss
         self.port = port
         self.fail = fail
         self.prepared_with: List[Optional[int]] = []
@@ -371,7 +401,7 @@ class FakeLoginUI:
     async def open(self, authorization_url: str) -> None:
         self.opened.append(authorization_url)
         code, state = self.origin.authorize(authorization_url)
-        self._result = (code, state, None)
+        self._result = (code, state, self.iss)
 
     async def wait(self) -> Tuple[str, Optional[str], Optional[str]]:
         if self.fail is not None:

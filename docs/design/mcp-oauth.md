@@ -356,7 +356,8 @@ is roughly one module of ~200 lines against the httpx Auth protocol, which both 
   probe of a protected server (401) is judged exactly as it is today. Attaching auth there would
   also let a probe trigger a refresh.
 - Optional per-server config, all keys optional:
-  `"oauth": {"client_id", "client_secret", "callback_port", "redirect_host"}`. There is no
+  `"oauth": {"client_id", "client_secret", "callback_port", "redirect_host", "authorization_params"}`
+  (the last: extra authorization-URL parameters, §5.5 step 3; `profile` came later, §6.4). There is no
   `scopes` key: the SDK replaces the requested scope with the 401 challenge's (§5.5 step 4), so the
   key would be accepted and ignored.
   `client_secret` supports `$VAR` expansion like `headers` and is never written back by `/mcp add`.
@@ -393,6 +394,28 @@ The sequence, each step chosen against an S5 observation or a review finding:
    401, and the flow runs. Loading them would let the handshake succeed with the old token and the
    login would silently do nothing. (S5: an empty store triggers DCR → authorize → token on both
    majors.)
+
+   **A server whose handshake needs no token** (#701). Some servers answer `initialize` and
+   `tools/list` without one and refuse only `tools/call` — Google's remote MCP servers do. Then the
+   one request above gets a 2xx, the provider never starts, and the user who was just told to log
+   in is told the server "did not ask for authorization". So a 2xx without tokens is not the end:
+   `login()` looks for RFC 9728 Protected Resource Metadata at the well-known locations
+   (`/.well-known/oauth-protected-resource{path}`, then the root) and, if a valid document is
+   there, sends the request once more through `_LoginAuth`, which hands the provider a **401
+   naming that document** in place of the handshake's 2xx. The provider then runs the flow it
+   runs for a real 401 — it fetches the document itself and checks its `resource` against the
+   server URL — and its retry carries the new token. Only a 2xx with no metadata is "did not ask
+   for authorization". The steady state is untouched: `StoredTokenAuth` never discovers anything,
+   and the `/mcp login` hint it gives on the `tools/call` 401 now leads to a login that works. A
+   challenge cached from that 401 is not needed: the per-tool `resource_metadata` URL Google
+   names serves the same document as the well-known one. Both handshakes' sessions are deleted.
+
+   **`oauth.authorization_params`** adds parameters to the authorization URL, for an
+   authorization server that needs one the SDK does not send: Google issues a refresh token only
+   with `access_type=offline` (and `prompt=consent` to get one again on a later login), so
+   without them a Google login lasts an hour. They are appended in the redirect handler; a
+   parameter the login sets itself (`state`, the PKCE pair, `scope`, `resource`, …) is refused,
+   at config load and again at login, never overridden.
 4. **Scopes:** the SDK selects them from the 401 challenge and **overwrites** whatever the client
    metadata carried (`oauth2.py:691`; same call on 1.26). S5 measured it: metadata scope
    `a b step`, challenge `a` → the authorization URL asked for `a`. So `login()` requests what the
@@ -411,6 +434,19 @@ The sequence, each step chosen against an S5 observation or a review finding:
    of not normalising is known and small: 1.26's model renders an issuer as `http://host:port/` where
    2.0 renders `http://host:port` (S5), so after switching SDK major the first login sees a
    different issuer, replaces the record and registers again.
+
+   **One exception: the root slash of an origin-only issuer** (#701). Google's metadata names
+   its authorization server `https://accounts.google.com/` and the server's own metadata gives
+   the issuer `https://accounts.google.com`. On 2.x, whose models keep a URL's spelling, the
+   SDK's string comparison (SEP-2468) fails that login after discovery. The two are one URL —
+   an empty path and `/` are equivalent for http(s) (RFC 3986 §6.2.3) — so this is not the case
+   the rule above guards against: no two different issuers differ only there. During a login,
+   `_LoginAuth` therefore drops the root slash of such a URL in the metadata the provider
+   receives (the protected resource's `authorization_servers`, the authorization server's
+   `issuer`), and the callback's RFC 9207 `iss` is parsed the same way before the SDK compares
+   it. A path, a query or any other difference is left alone and still fails the comparison.
+   Cost: a server that wrote `https://as/` on both sides is now recorded as `https://as`, so its
+   next login replaces the record and registers again once — the same cost as an SDK switch.
 6. **Commit the record under the record's lock.** Only this step holds it; the browser wait does
    not.
 7. **Close the UI** (listener closed on success, failure, timeout and cancel) and **reconnect** that
@@ -1068,3 +1104,12 @@ Where the code says more than §7 did, or differs:
    the login starts; a callback is refused until the authorization URL is opened, so a stale
    redirect during discovery cannot end the login; and an invalid transport is reported, not raised.
    The fifth round was clean.
+
+**Implementation record — handshake without a token (#701, 0.5.25).** `/mcp login` failed with
+"did not ask for authorization" on servers that guard only `tools/call`, after the steady state
+had told the user to log in. §5.5 step 3 now discovers RFC 9728 metadata after a 2xx handshake
+and answers it with a 401 naming that metadata; step 5 gains its one normalisation, the root
+slash of an origin-only issuer; and `oauth.authorization_params` (§5.4) carries the extra
+authorization parameters Google needs for a refresh token. Checked on mcp 1.26, 1.x latest and
+2.x latest. Not verified against Google itself: whether its endpoints accept the RFC 8707
+`resource` parameter the SDK and the refresh send.

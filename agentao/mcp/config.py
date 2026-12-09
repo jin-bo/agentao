@@ -264,7 +264,17 @@ class McpOAuthConfigError(ValueError):
 #: Keys the ``oauth`` object may carry (docs/design/mcp-oauth.md §5.4). There is
 #: deliberately no ``scopes``: the SDK replaces the requested scope with the
 #: 401 challenge's, so the key would be accepted and ignored.
-_OAUTH_KEYS = ("client_id", "client_secret", "callback_port", "redirect_host", "profile")
+#: Authorization-request parameters the login sets itself;
+#: ``oauth.authorization_params`` may add others but never replace these.
+RESERVED_AUTHORIZATION_PARAMS = frozenset({
+    "response_type", "client_id", "redirect_uri", "state", "code_challenge",
+    "code_challenge_method", "scope", "resource",
+})
+
+_OAUTH_KEYS = (
+    "client_id", "client_secret", "callback_port", "redirect_host", "profile",
+    "authorization_params",
+)
 
 
 def resolve_oauth(config: McpServerConfig) -> Optional[Dict[str, Any]]:
@@ -312,6 +322,21 @@ def resolve_oauth(config: McpServerConfig) -> Optional[Dict[str, Any]]:
         raise McpOAuthConfigError(
             f"MCP 'oauth.callback_port' must be an integer from 1 to 65535, got {port!r}."
         )
+
+    params = settings.get("authorization_params")
+    if params is not None:
+        if not isinstance(params, dict) or not all(
+            isinstance(k, str) and k.strip() and isinstance(v, str) for k, v in params.items()
+        ):
+            raise McpOAuthConfigError(
+                "MCP 'oauth.authorization_params' must be an object of string values."
+            )
+        reserved = sorted(k for k in params if k in RESERVED_AUTHORIZATION_PARAMS)
+        if reserved:
+            raise McpOAuthConfigError(
+                f"MCP 'oauth.authorization_params' cannot set {', '.join(map(repr, reserved))}: "
+                "the login sets those itself."
+            )
 
     if resolve_transport(config) not in ("sse", "http"):
         return None

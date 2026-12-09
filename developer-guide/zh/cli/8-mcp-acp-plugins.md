@@ -144,7 +144,7 @@ MCP server 'remote' needs login — run /mcp login remote
 
 - **凭据**保存在 `~/.agentao/mcp-oauth/`，每个 server URL 加档案一个文件（文件 0600，目录 0700）。内容是明文 JSON，不使用操作系统钥匙串。URL 相同且都没有档案的两个 server 名共用一份凭据，在所有项目中都是如此。
 - **刷新**是自动的：过期前 60 秒刷新一次，收到 401 后再试一次。授权服务器拒绝刷新时，该 server 回到 `needs login`；网络故障只报普通错误，不会要求重新登录。
-- **配置**写在 server 上可选的 `oauth` 对象里：`client_id`、`client_secret`（需要同时有 `client_id`，支持 `$VAR` 展开）、`callback_port`（1–65535）、`redirect_host`（`localhost` 或回环地址）、`profile`（见下条）。其他键都会报错。没有 `scopes` 键：登录时申请的是 server 在 401 中指明的 scope。不设 `client_id` 时，agentao 会以公共客户端 `agentao` 的身份向 server 注册。
+- **配置**写在 server 上可选的 `oauth` 对象里：`client_id`、`client_secret`（需要同时有 `client_id`，支持 `$VAR` 展开）、`callback_port`（1–65535）、`redirect_host`（`localhost` 或回环地址）、`profile`（见下条）、`authorization_params`（追加到授权 URL 的字符串参数；不能是登录自己设置的参数，如 `state`、`scope`）。其他键都会报错。没有 `scopes` 键：登录时申请的是 server 在 401 中指明的 scope。不带 token 也能完成握手、只拒绝工具调用的 server 同样可以登录：登录会在 `/.well-known/oauth-protected-resource` 找到它的 RFC 9728 元数据。不设 `client_id` 时，agentao 会以公共客户端 `agentao` 的身份向 server 注册。
 - **同一 server 用两个账号。** 给每个条目设置各自的 `oauth.profile`。每个档案是该 URL 的一份独立登录，两个账号可以同时保持登录：
 
   ```json
