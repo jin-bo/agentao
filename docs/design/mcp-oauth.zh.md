@@ -302,7 +302,8 @@ rev 1 的做法是给后台 provider 一个会抛异常的 `redirect_handler`。
   在 2.x 上是 `httpx2.Auth`，一个对象没法两边通用；而且预检本来就把所有非 2xx 放行给真正的握手，所以未带
   认证地探测受保护服务器（401）的结果与今天完全一样。在那里挂认证，还可能让一次探测触发刷新。
 - 可选的每服务器配置，所有键都可选：
-  `"oauth": {"client_id", "client_secret", "callback_port", "redirect_host"}`。没有 `scopes` 键：SDK 会
+  `"oauth": {"client_id", "client_secret", "callback_port", "redirect_host", "authorization_params"}`
+  （最后一个是授权 URL 的额外参数，§5.5 第 3 步；`profile` 是后来加的，§6.4）。没有 `scopes` 键：SDK 会
   用 401 挑战的 scope 替换请求的 scope（§5.5 第 4 步），所以这个键会被接受然后被忽略。
   `client_secret` 像 `headers` 一样支持 `$VAR` 展开，并且永远不会被 `/mcp add` 写回。
 
@@ -330,6 +331,22 @@ rev 1 的做法是给后台 provider 一个会抛异常的 `redirect_handler`。
 3. **以零 token 运行 SDK provider。** 它的存储在 `get_tokens()` 上返回 `None` —— 旧 token 永远不加载，
    所以第一个请求不带 `Authorization`，服务器回 401，流程开始运行。若加载旧 token，握手会用旧 token 成功，
    登录就悄悄什么也没做。（S5：空存储在两个大版本上都触发 DCR → 授权 → token。）
+
+   **握手不需要 token 的服务器**（#701）。有些服务器不带 token 也应答 `initialize` 和 `tools/list`，
+   只拒绝 `tools/call` —— Google 的远程 MCP 服务器就是这样。这时上面那个请求得到 2xx，provider 根本不启动，
+   刚被告知要登录的用户又被告知服务器「没有要求授权」。所以没有 token 的 2xx 不算结束：`login()` 去 RFC 9728
+   规定的 well-known 位置（先 `/.well-known/oauth-protected-resource{path}`，再根路径）查找受保护资源元数据；
+   如果那里有合法文档，就通过 `_LoginAuth` 把请求再发一次，`_LoginAuth` 把握手的 2xx 换成一个**指向该文档的
+   401** 交给 provider。provider 随后走它处理真实 401 的流程 —— 自己取回文档，并核对其 `resource` 与服务器
+   URL —— 它的重试带上新 token。只有 2xx 且没有元数据时，才是「没有要求授权」。稳态不受影响：
+   `StoredTokenAuth` 从不做发现；它在 `tools/call` 的 401 上给出的 `/mcp login` 提示，现在能导向一次能成功
+   的登录。不需要缓存那次 401 的挑战：Google 给出的按工具区分的 `resource_metadata` URL 与 well-known 位置
+   返回同一份文档。两次握手打开的会话都会被删除。
+
+   **`oauth.authorization_params`** 向授权 URL 追加参数，用于需要 SDK 不发送的参数的授权服务器：Google 只在
+   带 `access_type=offline` 时才签发 refresh token（再次登录时还要 `prompt=consent` 才会重新签发），没有它们，
+   Google 登录一小时后就失效。参数在重定向处理函数里追加；登录自己设置的参数（`state`、PKCE 参数对、`scope`、
+   `resource` 等）会被拒绝 —— 加载配置时拒绝一次，登录时再拒绝一次 —— 绝不覆盖。
 4. **Scopes：** SDK 从 401 挑战中选取 scope，并**覆盖**客户端元数据里原有的值（`oauth2.py:691`；1.26 上
    是同一调用）。S5 实测：元数据 scope 为 `a b step`、挑战为 `a` → 授权 URL 请求的是 `a`。所以 `login()`
    请求的是服务器挑战的那些，step-up 并集见 D7。
@@ -343,6 +360,15 @@ rev 1 的做法是给后台 provider 一个会抛异常的 `redirect_handler`。
    是同一个。不做规范化的代价已知且很小：1.26 的模型把 issuer 渲染为 `http://host:port/`，2.0 渲染为
    `http://host:port`（S5），所以切换 SDK 大版本后，第一次登录会看到一个不同的 issuer，于是替换记录并
    重新注册。
+
+   **唯一的例外：只有源站的 issuer 末尾的根斜杠**（#701）。Google 的元数据把授权服务器写成
+   `https://accounts.google.com/`，而授权服务器自己的元数据给出的 issuer 是 `https://accounts.google.com`。
+   在 2.x 上，模型保留 URL 的原始写法，SDK 的字符串比较（SEP-2468）会在发现之后让这次登录失败。两者是同一个
+   URL —— 对 http(s) 来说空路径与 `/` 等价（RFC 3986 §6.2.3）—— 所以这不是上面那条规则要防的情况：不存在只在
+   这里不同的两个 issuer。因此在登录期间，`_LoginAuth` 去掉 provider 收到的元数据（受保护资源的
+   `authorization_servers`、授权服务器的 `issuer`）中这类 URL 的根斜杠，回调里的 RFC 9207 `iss` 在 SDK 比较
+   之前也按同样方式解析。路径、查询串或其他任何差异都保持原样，照旧比较失败。代价：两边都写 `https://as/`
+   的服务器现在记录为 `https://as`，于是它的下一次登录会替换记录并重新注册一次 —— 与切换 SDK 的代价相同。
 6. **在记录锁下提交记录。** 只有这一步持有锁；等待浏览器时不持有。
 7. **关闭 UI**（成功、失败、超时、取消时都关闭监听器），并**重连**该服务器的普通连接。如果该服务器的
    工具在启动时已注册（它曾连接成功，后来刷新被拒），重连就够了。对一开始就 `needs_auth` 的服务器，重连
@@ -862,3 +888,9 @@ CLI 登录流程，按 §13.4 所列：新增 `agentao/cli/mcp_login_ui.py`（§
    `oauth.redirect_host` 会在它指定的回环地址上监听（包括 `::1`），非回环主机在登录开始前就被拒绝；
    授权 URL 打开之前的回调一律拒绝，发现阶段的过期重定向不会让登录结束；无效的传输配置会被报告而不是抛出。
    第五轮无意见。
+
+**实施记录 —— 握手不需要 token（#701，0.5.25）。** 在只保护 `tools/call` 的服务器上，稳态已经提示用户登录，
+`/mcp login` 却以「没有要求授权」失败。§5.5 第 3 步现在在握手返回 2xx 后发现 RFC 9728 元数据，并用一个指向
+该元数据的 401 应答；第 5 步新增它唯一的规范化：只有源站的 issuer 末尾的根斜杠；`oauth.authorization_params`
+（§5.4）携带 Google 签发 refresh token 所需的额外授权参数。已在 mcp 1.26、1.x 最新版和 2.x 最新版上验证。
+未对 Google 本身验证：它的端点是否接受 SDK 和刷新请求发送的 RFC 8707 `resource` 参数。
