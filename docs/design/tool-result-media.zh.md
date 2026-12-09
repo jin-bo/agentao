@@ -258,7 +258,8 @@ P0（#696）让执行器把所有非 `str` 结果转成文本。`McpTool` 也是
 
 - **P0：修 D1。** 已由 #696 完成（`b9761ebc`）。
 - **P1：探测。** 已完成（2026-12-08，结果见 Q2）。Anthropic Messages 通过；`openai-completions` 和 `openai-responses` 因端点而异，首版都开启。
-- **P2：MCP 工具图片，按服务器显式开启。** 已完成。开启键是 `"images": true`；载体在 `agentao/_tool_image.py`。实测（2026-12-08）：在 Gemini 兼容层上，第一次发送被 400 拒绝，离开运行时的错误只有 `400 BadRequestError`，不带图片的重发成功，下一轮不再附图片（已锁存）。 内部载体和执行器专用的私有入口（Q8）、入口检查和限量（Q4）、带哈希的说明行（Q5）、`_send` 处的附加与释放（Q3）、带工具图片的发送失败时只输出结构化错误字段（Q3）、`_send` 内的容量和拒图降级与锁存、带图请求不设锚点（Q7）。三条线路都附加（Q2），包括 Responses 适配器对 tool 消息部件列表的翻译。
+- **P2：MCP 工具图片，按服务器显式开启。** 已完成。开启键是 `"images": true`；载体在 `agentao/_tool_image.py`。实测（2026-12-08）：在 Gemini 兼容层上，第一次发送被 400 拒绝，离开运行时的错误只有 `400 BadRequestError`，不带图片的重发成功，下一轮不再附图片（已锁存）。
+  - **§6 第 1 条实测（2026-12-08）。** 走完整链路（开启的 `McpTool`、私有入口、`_send` 处附加、`LLMClient`、线路适配器），用 128×128 纯色 PNG，每个目标两种颜色：`anthropic-messages` `api.anthropic.com` `claude-sonnet-4-6`；DashScope `qwen3.8-max` 上的 `openai-completions` 和 `openai-responses`；`api.x.ai` `grok-4-fast-non-reasoning` 上的 `openai-completions` 和 `openai-responses`。每个目标两种颜色都答对（2/2），每轮只在工具调用之后的那次请求附了图片（每次发送的图片数 `[0, 1]`）。 内部载体和执行器专用的私有入口（Q8）、入口检查和限量（Q4）、带哈希的说明行（Q5）、`_send` 处的附加与释放（Q3）、带工具图片的发送失败时只输出结构化错误字段（Q3）、`_send` 内的容量和拒图降级与锁存、带图请求不设锚点（Q7）。三条线路都附加（Q2），包括 Responses 适配器对 tool 消息部件列表的翻译。
 - **P3：宿主工具返回媒体。** 只在有需求时做，届时再决定 `_ToolImage` 是否公开。
 
 ## 6. 首版验收
