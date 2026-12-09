@@ -119,12 +119,14 @@ agent = Agentao(
 | `timeout` | ❌ | 同 stdio |
 | `trust` | ❌ | 同上 |
 
-三种 transport 还都接受两个键，对应下文的两个功能：
+三种 transport 还都接受下面这些键，对应下文的功能：
 
 | 字段 | 默认值 | 作用 |
 |------|--------|------|
 | `resources` | `true` | 设为其他任何值，该 server 都会从资源工具和 `/mcp resources` 中隐去，按名字指定它也会被拒绝 |
 | `skills` | `false` | 只有 `true` 才为该 server 开启 MCP Skills 扩展 |
+| `refresh_tools` | `false` | 只有 `true` 才跟随该 server 的工具列表变化（[见下文](#server-更改工具时)） |
+| `images` | `false` | 只有 `true` 才让该 server 的工具结果把一张图片发给模型的下一次请求（[见下文](#工具结果中的图片)） |
 
 ::: info Streamable HTTP 已支持
 Agentao 的 MCP 客户端导入了 `stdio_client`、`sse_client`，**以及** `streamable_http_client`（外加 `create_mcp_http_client`），三种 transport 都能接入。`type` 选择 transport（`"stdio"` / `"http"` / `"sse"`）；省略时自动推断——`command` → stdio，裸 `url` → **Streamable HTTP**。旧版 SSE 需要显式写 `"type": "sse"`。未知的 `type` 或缺少必填键会 fail closed（`McpTransportConfigError`）。ACP 握手会通告 `mcpCapabilities.http: true`。

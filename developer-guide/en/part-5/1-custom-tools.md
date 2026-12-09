@@ -124,6 +124,8 @@ def execute(self, **kwargs) -> str:
     }, ensure_ascii=False)
 ```
 
+A host tool cannot return an image: a list of image parts is converted to text like any other non-string value. Only an MCP server can send the model an image, and only with `"images": true` in its config ([Images in tool results](./3-mcp.md#images-in-tool-results)).
+
 Large responses (> a few dozen KB) should be **truncated or paginated** first, or they'll blow out the context window.
 
 ## Tool-call normalization

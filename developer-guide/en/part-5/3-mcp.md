@@ -119,12 +119,14 @@ Merge rule: **same-name entries override** those from `.agentao/mcp.json`.
 | `timeout` | ❌ | Same as stdio |
 | `trust` | ❌ | Same as above |
 
-All three transports also take two keys for the features below:
+All three transports also take these keys for the features below:
 
 | Field | Default | Purpose |
 |-------|---------|---------|
 | `resources` | `true` | Any other value hides this server from the resource tools and `/mcp resources`, and refuses it by name |
 | `skills` | `false` | Only `true` turns on the MCP Skills extension for this server |
+| `refresh_tools` | `false` | Only `true` follows the server's tool-list changes ([below](#when-a-server-changes-its-tools)) |
+| `images` | `false` | Only `true` lets the server's tool results send one image to the model's next request ([below](#images-in-tool-results)) |
 
 ::: info Streamable HTTP is supported
 Agentao's MCP client imports `stdio_client`, `sse_client`, **and** `streamable_http_client` (plus `create_mcp_http_client`), so all three transports connect. `type` selects the transport (`"stdio"` / `"http"` / `"sse"`); if omitted it's inferred — `command` → stdio, a bare `url` → **Streamable HTTP**. Legacy SSE requires an explicit `"type": "sse"`. An unknown `type` or a missing required key fails closed (`McpTransportConfigError`). The ACP handshake advertises `mcpCapabilities.http: true`.
