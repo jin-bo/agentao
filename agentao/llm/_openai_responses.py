@@ -230,6 +230,34 @@ def _text_of(content: Any) -> str:
     return "\n".join(lines)
 
 
+def _tool_output(content: Any) -> Any:
+    """A tool result's ``function_call_output.output``.
+
+    Text, as always, unless the content is a part list that holds an inline
+    image. The runtime builds one only on the request copy it attached a tool
+    image to (docs/design/tool-result-media.md Q2); a host that writes such a
+    list into history itself gets the same, as on the other two wires. Then
+    the output is the ``input_text`` / ``input_image`` list
+    :func:`_input_parts` builds, which the API accepts there.
+
+    Only the shape the runtime attaches takes that branch: image parts that
+    are all inline ``data:`` URLs (Q1 allows no other). Any other image part
+    in a tool result keeps the note it got before (#615).
+    """
+    if not isinstance(content, list):
+        return _text_of(content)
+    images = [
+        part for part in content
+        if isinstance(part, dict) and part.get("type") == "image_url"
+    ]
+    if images and all(
+        isinstance(url, str) and url.startswith("data:")
+        for url in (image_url_fields(part)[0] for part in images)
+    ):
+        return _input_parts(content)
+    return _text_of(content)
+
+
 def _reasoning_items(carrier: Any) -> List[Dict[str, Any]]:
     """The reasoning items off an assistant dict — all of them, or none.
 
@@ -330,7 +358,7 @@ def translate_messages(
             items.append({
                 "type": "function_call_output",
                 "call_id": call_id,
-                "output": _text_of(message.get("content")),
+                "output": _tool_output(message.get("content")),
             })
         elif role in ("system", "developer"):
             text = _text_of(message.get("content"))

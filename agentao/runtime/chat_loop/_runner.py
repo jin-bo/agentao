@@ -33,6 +33,18 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 from xml.sax.saxutils import quoteattr
 
+from ..._tool_image import (
+    ToolImageSendError,
+    _PendingToolImage,
+    is_provider_error,
+    mentions_image,
+    _ToolImage,
+    names_image_property,
+    safe_error_label,
+    says_type_rejected,
+    states_byte_limit,
+    status_of,
+)
 from ...cancellation import AgentCancelledError, CancellationToken
 from ...compaction.coordinator import CompactionRequest, CompactionRun
 from ...compaction.request import turn_reminder
@@ -274,6 +286,13 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         # Tokens of a tail the overflow ladder rebuilt after a compaction,
         # or ``None`` when the request carried the one the iteration built.
         self._sent_tail_tokens: Optional[int] = None
+        # The tool image the last batch left for the next model request
+        # (docs/design/tool-result-media.md Q3). The runner is built fresh per
+        # ``chat()``, so an image a turn never sent goes with it.
+        self._pending_tool_image: Optional[_PendingToolImage] = None
+        # Whether the response just returned came from a send that carried a
+        # tool image: then no history anchor is set (Q7 item 2).
+        self._sent_tool_image: bool = False
         # Counters reset per chat() because ChatLoopRunner is
         # instantiated fresh by Agentao._chat_inner.
         self._stop_reentries: int = 0
@@ -579,10 +598,19 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
             # total would make the next slice skip the first new history
             # message and re-charge a tail.
             if getattr(response, "usage", None) and getattr(response.usage, "prompt_tokens", None):
-                agent.context_manager.record_api_usage(
-                    response.usage.prompt_tokens, len(messages_with_system),
-                    tail_tokens=tail_tokens,
-                )
+                if self._sent_tool_image:
+                    # The endpoint may count the image or drop it silently,
+                    # and nothing says which: record the total, set no
+                    # anchor (docs/design/tool-result-media.md Q7 item 2).
+                    agent.context_manager.record_api_usage(
+                        response.usage.prompt_tokens, len(messages_with_system),
+                        anchor=False,
+                    )
+                else:
+                    agent.context_manager.record_api_usage(
+                        response.usage.prompt_tokens, len(messages_with_system),
+                        tail_tokens=tail_tokens,
+                    )
 
             assistant_message = response.choices[0].message
             finish_reason = getattr(response.choices[0], "finish_reason", None)
@@ -956,6 +984,7 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
             cancellation_token=token,
         )
         agent.messages.extend(tool_results)
+        self._pending_tool_image = self._take_tool_image()
         # The stop is read **after** the results are appended, never instead of
         # them: ``format_batch`` emits exactly one message per plan, and an
         # assistant ``tool_calls`` entry with no answering ``role:"tool"``
@@ -1530,32 +1559,81 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         """
         agent = self._agent
         self._sent_tail_tokens = None
+        self._sent_tool_image = False
         built_for = agent.messages
+        # Only the first send of this logical request may carry the tool
+        # image, and it is released whatever happens to that send (Q3, Q7).
+        pending = self._pending_tool_image
+        self._pending_tool_image = None
+        if pending is not None and self._tool_image_latched():
+            pending = None
 
-        def _send(persistent: list):
-            """Assemble ``persistent + [tail]`` and run one LLM attempt."""
+        def _send(persistent: list, image: Optional[_PendingToolImage] = None):
+            """Assemble ``persistent + [tail]`` and run one LLM attempt.
+
+            ``image`` is attached by ``run_llm_call`` to the request copy,
+            after the replay events and before the client (Q3).
+            """
             nonlocal tail, built_for
             if agent.messages is not built_for:
                 built_for = agent.messages
                 if tail_points_into_history(tail):
                     tail, self._sent_tail_tokens = self._volatile_tail()
-            if tail is None:
-                agent._llm_request_tail_count = 0
-                return agent._llm_call(persistent, tools, token)
-            # Recorded for ``run_llm_call``'s replay-delta baseline, which
-            # counts *history*: without it the next call's delta would start
-            # one message late and silently drop a history message from the
-            # audit record.
-            agent._llm_request_tail_count = 1
-            return agent._llm_call(persistent + [tail], tools, token)
+            agent._llm_request_tool_image = image
+            try:
+                if tail is None:
+                    agent._llm_request_tail_count = 0
+                    return agent._llm_call(persistent, tools, token)
+                # Recorded for ``run_llm_call``'s replay-delta baseline, which
+                # counts *history*: without it the next call's delta would
+                # start one message late and silently drop a history message
+                # from the audit record.
+                agent._llm_request_tail_count = 1
+                return agent._llm_call(persistent + [tail], tools, token)
+            finally:
+                agent._llm_request_tool_image = None
+
+        def _send_first(persistent: list):
+            """The first send: with the tool image, and its fallback (Q7 item 1)."""
+            if pending is None:
+                return _send(persistent)
+            try:
+                response = _send(persistent, image=pending)
+            except AgentCancelledError:
+                raise
+            except Exception as exc:
+                if not pending.attached:
+                    # No target, no image: an ordinary failure.
+                    raise
+                failure = exc
+            else:
+                self._sent_tool_image = pending.attached
+                return response
+            # Outside the ``except``, so the provider's exception is not the
+            # context of anything raised from here.
+            if not is_provider_error(failure):
+                # Not the endpoint's answer (a host ``llm_client=`` of another
+                # SDK, a local bug): no image fallback. Its text may still
+                # echo the request, so only the status and class go out (Q3).
+                agent.llm.logger.warning(
+                    f"A request with a tool image failed ({safe_error_label(failure)}) "
+                    "outside the provider SDKs; no recovery"
+                )
+                raise ToolImageSendError(failure)
+            return self._tool_image_fallback(failure, _send, persistent, token)
 
         try:
-            response = _send(messages_with_system)
+            response = _send_first(messages_with_system)
             return ChatLoopRunner._LlmOutcome(
                 response=response,
                 messages_with_system=messages_with_system,
                 system_prompt=system_prompt,
             )
+        except AgentCancelledError:
+            # A cancel between a failed tool-image send and its image-free
+            # resend (``_tool_image_fallback``'s ``token.check()``) is a
+            # cancel, never an "[LLM API error: …]" in history.
+            raise
         except Exception as e:
             # The image turn's own degradation keeps its old trigger (the
             # message alone). Removing *earlier* turns' images is permanent,
@@ -1603,7 +1681,14 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
                 except Exception as fallback_e:
                     e = fallback_e
             if not is_context_too_long_error(e):
-                if is_request_too_large_error(e) and not self._is_history_image_rejection(e):
+                # A ``ToolImageSendError`` keeps the status, so a 413 that
+                # ``_tool_image_fallback`` refused to recover (output already
+                # reached the host) must not get a compaction and resend here.
+                if (
+                    is_request_too_large_error(e)
+                    and not isinstance(e, ToolImageSendError)
+                    and not self._is_history_image_rejection(e)
+                ):
                     return self._recover_request_too_large(
                         e, _send, system_prompt, messages_with_system, token,
                     )
@@ -1710,6 +1795,135 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
                     return self._llm_error_outcome(
                         e2, "LLM call failed after compression"
                     )
+
+    # ------------------------------------------------------------------
+    # Tool-result images (docs/design/tool-result-media.md)
+    # ------------------------------------------------------------------
+
+    def _take_tool_image(self) -> Optional[_PendingToolImage]:
+        """The image the batch that just ran left for the next request, or ``None``."""
+        tool_runner = self._agent.tool_runner
+        raw = getattr(tool_runner, "last_tool_image", None)
+        if raw is not None:
+            # Taken, not borrowed: the runner outlives the turn, and the
+            # image's bytes (up to MAX_IMAGE_BYTES) must not stay pinned on it
+            # until the next batch.
+            try:
+                tool_runner.last_tool_image = None
+            except Exception:
+                pass
+        if (
+            isinstance(raw, tuple)
+            and len(raw) == 2
+            and isinstance(raw[0], str)
+            and isinstance(raw[1], _ToolImage)
+        ):
+            return _PendingToolImage(tool_call_id=raw[0], image=raw[1])
+        return None
+
+    def _tool_image_latch_key(self) -> Tuple[Any, Any, Any]:
+        llm = self._agent.llm
+        return (
+            getattr(llm, "api_format", None),
+            getattr(llm, "base_url", None),
+            getattr(llm, "model", None),
+        )
+
+    def _tool_image_latch(self) -> set:
+        """The endpoints that refused image parts in tool results.
+
+        On the agent, in memory, never in settings: it describes the endpoint,
+        not the conversation, so ``/clear``, ``/new`` and ``/sessions resume``
+        (which reuse the agent) keep it. A model or endpoint change is another
+        key (Q7).
+        """
+        agent = self._agent
+        latch = getattr(agent, "_tool_image_latch", None)
+        if not isinstance(latch, set):
+            latch = set()
+            agent._tool_image_latch = latch
+        return latch
+
+    def _tool_image_latched(self) -> bool:
+        return self._tool_image_latch_key() in self._tool_image_latch()
+
+    def _tool_image_fallback(
+        self,
+        exc: BaseException,
+        send: Callable[..., Any],
+        persistent: list,
+        token: CancellationToken,
+    ) -> Any:
+        """A send that carried a tool image failed: resend once without it, or fail.
+
+        The rules of docs/design/tool-result-media.md Q7 item 1, in order:
+
+        1. **Output gate.** Text or reasoning already reached the host: no
+           image-related recovery at all.
+        2. **Capacity** (context too long, a 413 or a 400 that states a
+           request-body byte limit, or that wording in an in-stream error):
+           drop the image and resend first. Sets no latch.
+        3. **Rejection**: any other 400 / 422, or an in-stream error whose text
+           shows the image is the problem: drop the image and resend.
+        4. Anything else fails as is.
+
+        What leaves this method in place of the provider's exception is a
+        :class:`ToolImageSendError` holding only the status and class (Q3). The
+        resend carries no image, so its own exception goes out as usual and
+        the caller's recovery (overflow ladder, request-too-large) takes it.
+        """
+        agent = self._agent
+        raw = api_error_text(exc)
+        label = safe_error_label(exc)
+        shown = (
+            getattr(exc, "streamed", False) is True
+            or getattr(exc, "reasoning_shown", False) is True
+        )
+        if shown:
+            if is_context_too_long_error(exc):
+                # No recovery (the output gate), but the window it states is
+                # still worth learning.
+                agent.context_manager.observe_overflow_error(exc)
+            agent.llm.logger.info(
+                f"A request with a tool image failed ({label}) after output "
+                "reached the host; no recovery"
+            )
+            raise ToolImageSendError(exc)
+        status = status_of(exc)
+        in_stream = status is None or status == 200
+        too_long = is_context_too_long_error(exc)
+        if too_long or is_request_too_large_error(exc) or (
+            in_stream and states_byte_limit(raw)
+        ):
+            reason = "capacity"
+            if too_long:
+                agent.context_manager.observe_overflow_error(exc)
+        elif status in (400, 422) or (
+            in_stream and (
+                says_type_rejected(raw)
+                or (names_image_property(raw) and mentions_image(raw))
+            )
+        ):
+            reason = "rejected"
+        else:
+            raise ToolImageSendError(exc)
+        token.check()
+        agent.llm.logger.info(
+            f"A request with a tool image failed ({label}, {reason}); "
+            "resending once without the image"
+        )
+        response = send(persistent)
+        if (
+            reason == "rejected"
+            and says_type_rejected(raw)
+            and not names_image_property(raw)
+        ):
+            self._tool_image_latch().add(self._tool_image_latch_key())
+            agent.llm.logger.info(
+                "The endpoint refuses image parts in tool results; later "
+                "requests to this model and endpoint send none"
+            )
+        return response
 
     def _clip_if_not_compacted(self, run: "CompactionRun") -> "CompactionRun":
         """Clip tool results when an overflow's full compaction did not succeed (#625).

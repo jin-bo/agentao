@@ -793,6 +793,11 @@ class AgentToolWrapper(Tool):
             raise
         # The sub-agent's own from here: its ``close()`` releases it.
         sub_agent._adopt_memory_manager(child_memory)
+        # The parent's tool-image latch, by reference: it describes the
+        # endpoint, which the child shares (tool-result-media.md Q7).
+        latch = live_cfg.get("tool_image_latch")
+        if isinstance(latch, set):
+            sub_agent._tool_image_latch = latch
         # The id ``spawned`` already points at, before the child publishes
         # anything.
         if child_session_id is not None:

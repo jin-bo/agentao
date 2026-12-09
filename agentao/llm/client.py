@@ -61,6 +61,7 @@ from ._stream_response import _StreamAccumulator, _StreamResponse
 from ._usage import cache_token_counts, positive_int, reasoning_token_count
 from .thinking import carry_over_wire_switch
 from ._logging import _LoggingMixin
+from .._tool_image import REQUEST_CARRIES_TOOL_IMAGE, safe_error_label, scrub_by_pattern
 from ..paths import user_root
 from ..security.secret_scan import redact
 
@@ -98,6 +99,32 @@ def __getattr__(name: str):
 KEEP_BASE_URL: Any = object()
 
 
+def _failure_detail(exc: BaseException, traceback_module: Any) -> str:
+    """What a failed attempt's log line says about ``exc``.
+
+    The exception text and the traceback, except for a request that carries a
+    tool image: then only the status and the class, for every attempt of that
+    request (docs/design/tool-result-media.md Q3). The provider's text can
+    echo the image's bytes, and the traceback repeats it.
+    """
+    if REQUEST_CARRIES_TOOL_IMAGE.get():
+        return safe_error_label(exc)
+    return f"{str(exc)}\n{traceback_module.format_exc()}"
+
+
+def _mark_reasoning_shown(exc: BaseException, value: bool) -> None:
+    """Tag ``exc`` with ``.reasoning_shown``: reasoning reached the host.
+
+    The runner's output gate reads it beside ``.streamed`` (text) before any
+    image-related recovery (docs/design/tool-result-media.md Q7). Best effort,
+    like ``_mark_streamed``.
+    """
+    try:
+        exc.reasoning_shown = value  # type: ignore[attr-defined]
+    except (AttributeError, TypeError):
+        pass
+
+
 def _elapsed_ms(started: float) -> int:
     """Milliseconds since ``started``, a ``time.monotonic()`` stamp."""
     return round((time.monotonic() - started) * 1000)
@@ -126,11 +153,18 @@ class _RedactingFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         formatted = super().format(record)
         try:
-            return redact(formatted)
+            # The safety net for echoed image data (tool-result-media.md Q3):
+            # no request is in scope here, so shapes only.
+            return scrub_by_pattern(redact(formatted))
         except Exception:
             # Logging must never take down the caller. A scanner bug should
-            # cost fidelity in the log, not the session.
-            return formatted
+            # cost fidelity in the log, not the session. The image scrub
+            # still runs on its own, so a ``redact`` failure does not let
+            # echoed image data through (tool-result-media.md Q3).
+            try:
+                return scrub_by_pattern(formatted)
+            except Exception:
+                return formatted
 
 
 class _AgentaoLogFileHandler(logging.handlers.RotatingFileHandler):
@@ -857,7 +891,7 @@ class LLMClient(_LoggingMixin):
                     import traceback
                     self.logger.error(
                         f"[{request_id}] API call failed after {_elapsed_ms(started)} ms: "
-                        f"{str(e)}\n{traceback.format_exc()}"
+                        f"{_failure_detail(e, traceback)}"
                     )
                     raise
 
@@ -978,6 +1012,10 @@ class LLMClient(_LoggingMixin):
         )
 
         attempt = 0  # number of retries performed; first try is attempt 0
+        # Sticky across attempts: ``acc`` is fresh per attempt, but reasoning
+        # an earlier attempt showed has still reached the host, and the
+        # runner's output gate (tool-result-media.md Q7) reads the final mark.
+        reasoning_seen = False
         while True:
             acc = self._adapter.new_accumulator()
             acc.on_reasoning_chunk = on_reasoning_chunk
@@ -998,6 +1036,7 @@ class LLMClient(_LoggingMixin):
                 # by ``_consume_stream`` before it propagated) decides whether
                 # a retry would duplicate already-emitted content.
                 err_str = api_error_text(e).lower()
+                reasoning_seen = reasoning_seen or bool(acc.reasoning_shown)
 
                 # A rejected parameter — one-shot fix-up. Only safe at zero
                 # progress (otherwise we'd re-emit content via on_text_chunk).
@@ -1051,9 +1090,10 @@ class LLMClient(_LoggingMixin):
                         import traceback
                         self.logger.error(
                             f"[{request_id}] Non-streaming fallback also failed: "
-                            f"{str(fallback_e)}\n{traceback.format_exc()}"
+                            f"{_failure_detail(fallback_e, traceback)}"
                         )
                         _mark_streamed(fallback_e, False)
+                        _mark_reasoning_shown(fallback_e, reasoning_seen)
                         raise fallback_e
 
                 # Mid-stream failures cannot be retried safely —
@@ -1063,6 +1103,7 @@ class LLMClient(_LoggingMixin):
                 # LLM_CALL_COMPLETED error payload) can distinguish "host
                 # already saw partial chunks" from "nothing reached the host".
                 _mark_streamed(e, acc.progress_made)
+                _mark_reasoning_shown(e, reasoning_seen)
                 if (
                     not retryable
                     or acc.progress_made
@@ -1073,13 +1114,13 @@ class LLMClient(_LoggingMixin):
                         self.logger.error(
                             f"[{request_id}] mid-stream failure (cannot retry safely) "
                             f"after {_elapsed_ms(started)} ms: "
-                            f"{str(e)}\n{traceback.format_exc()}"
+                            f"{_failure_detail(e, traceback)}"
                         )
                     else:
                         self.logger.error(
                             f"[{request_id}] Streaming API call failed after "
                             f"{_elapsed_ms(started)} ms: "
-                            f"{str(e)}\n{traceback.format_exc()}"
+                            f"{_failure_detail(e, traceback)}"
                         )
                     raise
 

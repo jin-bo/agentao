@@ -40,3 +40,8 @@ This file loads when Claude works under this folder. It was moved verbatim from 
 - Each call checks **config, then reconnect, then live capability**, in that order.
 - The tool saves a binary under its own bound `working_directory`. There is no fallback to the process cwd.
 - Their names are in `MCP_RESOURCE_TOOL_NAMES`, outside `BUILTIN_TOOL_NAMES`. `disable_tools` and `enabled_tools` accept them.
+
+**Tool-result images** (`docs/design/tool-result-media.md`, opt-in `"images": true`):
+- **The image never enters history.** `McpTool.execute()` returns `str`. Only the executor calls `_execute_for_runtime()` (checked by type), and the image rides on `ToolExecutionResult._tool_image` to the chat loop. `run_llm_call` attaches it to the request copy, after the replay events.
+- Only the first send of the next request carries it. Every resend and every compaction rung carries none.
+- When a send with a tool image fails, only `safe_error_label` (status + class) leaves the runtime. Never log, emit or return the provider's text, code or type for it.

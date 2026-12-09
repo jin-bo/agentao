@@ -25,6 +25,13 @@ MAX_IMAGES_PER_TURN = 16
 #: non-animated only; frames are not counted here.
 SUPPORTED_IMAGE_FORMATS = ("PNG", "JPEG", "GIF", "WEBP")
 
+#: Maximum number of tool-result images attached to one model request
+#: (docs/design/tool-result-media.md Q4). In a batch, the first in plan order
+#: wins; the others keep only their text result and note line. The attach path
+#: carries a single ``(tool_call_id, image)`` pair, so this is the bound it
+#: enforces, not a setting: raising it changes nothing without that path.
+MAX_TOOL_IMAGES_PER_REQUEST = 1
+
 
 def sniff_image_mime(data: bytes) -> str | None:
     """Return the MIME type the leading bytes of *data* show, or ``None``.

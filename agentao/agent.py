@@ -431,6 +431,12 @@ class Agentao:
         )
         self._built_memory_manager: Optional["MemoryManager"] = None
         self._built_mcp_manager: Optional["McpClientManager"] = None
+        # The endpoints that refuse images in tool results
+        # (docs/design/tool-result-media.md Q7). Made here, not on first use:
+        # parallel sub-agent spawns read ``_llm_config`` concurrently, and a
+        # lazy create there could hand each child a different set. A spawned
+        # sub-agent replaces it with its parent's (``_wrapper.py``).
+        self._tool_image_latch: set = set()
         try:
             self._init_skill_and_memory(skill_manager, memory_manager)
             self._last_user_message: str = ""
@@ -1253,7 +1259,19 @@ class Agentao:
             # Handing the logger over skips the package-root mutation entirely
             # and lands the child's LLM traffic in the parent's log.
             "logger": self.llm.logger,
+            # The endpoints that refuse images in tool results
+            # (docs/design/tool-result-media.md Q7): a property of the
+            # endpoint, shared by reference so a sub-agent on the same
+            # endpoint does not pay one rejected request to learn it again.
+            "tool_image_latch": self._shared_tool_image_latch(),
         }
+
+    def _shared_tool_image_latch(self) -> set:
+        latch = getattr(self, "_tool_image_latch", None)
+        if not isinstance(latch, set):
+            latch = set()
+            self._tool_image_latch = latch
+        return latch
 
     def add_host_event_observer(self, callback: _ObserverT) -> _ObserverT:
         """Register a synchronous observer on the public host event stream.

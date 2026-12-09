@@ -83,6 +83,24 @@ def _without_cache_markers(value: Any) -> Any:
     return value
 
 
+def _is_attached_tool_image(content: Any) -> bool:
+    """Exactly the shape ``_tool_image.attach_tool_image`` builds."""
+    if not (isinstance(content, list) and len(content) == 2):
+        return False
+    text, image = content
+    if not (isinstance(text, dict) and set(text) == {"type", "text"}
+            and text["type"] == "text" and isinstance(text["text"], str)):
+        return False
+    if not (isinstance(image, dict) and set(image) == {"type", "image_url"}
+            and image["type"] == "image_url"):
+        return False
+    url = image["image_url"]
+    return (
+        isinstance(url, dict) and set(url) == {"url"}
+        and isinstance(url["url"], str) and url["url"].startswith("data:")
+    )
+
+
 def _fingerprint(msg: Any) -> int:
     """An in-process identity for one message's whole content."""
     canon = _without_cache_markers(msg)
@@ -93,6 +111,15 @@ def _fingerprint(msg: Any) -> int:
             and isinstance(content[0], dict)
             and set(content[0]) == {"type", "text"} and content[0]["type"] == "text"
         ):
+            canon = dict(canon, content=content[0]["text"])
+        elif canon.get("role") == "tool" and _is_attached_tool_image(content):
+            # A tool image is attached to the request copy only
+            # (docs/design/tool-result-media.md Q3); history keeps the text.
+            # Fingerprinted as that text, so the next request does not log
+            # the unchanged result again as "(rewritten)". History's tool
+            # results are always text (the executor converts any other value,
+            # #696), so only a host that writes this exact shape into history
+            # itself could have a real rewrite go unmarked.
             canon = dict(canon, content=content[0]["text"])
     try:
         return hash(json.dumps(canon, sort_keys=True, default=repr, ensure_ascii=False))

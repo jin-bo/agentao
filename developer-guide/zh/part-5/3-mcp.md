@@ -178,6 +178,26 @@ Agentao 里的名字: "mcp_github_create_issue"
 - 已经在运行的子代理保留派生时拿到的工具。
 - 嵌入 Agentao 并使用 `refresh_tools` 时，每个 `Agentao` 应使用独立的 MCP 管理器。两个 agent 共用一个管理器也会共用变化标记，只有先发请求的那个能看到变化。
 
+## 工具结果中的图片
+
+MCP 工具可以返回图片（`image` 内容块）。默认情况下，模型只能看到一行 `[image: image/png, 12.3 KB]`。要让模型看到图片，在该 server 上设置 `"images": true`：
+
+```json
+{"mcpServers": {"camera": {"command": "camera-server", "images": true}}}
+```
+
+- 只有 `true` 才算开启，其他值会被 `agentao doctor` 指出。
+- 图片**只进入模型的下一次请求**，附在该工具的结果上。历史、replay、hook、会话文件和 `agentao.log` 只保留文本结果。模型需要再看时，会再调用一次工具。
+- 文本结果中有一行带图片哈希的说明：`[image: image/png, 12.3 KB, sha256=…]`。哈希说明工具返回了哪张图片，不说明它是否发出。
+- Agentao 在解码前检查每张图片：不超过 20 MB、base64 合法、字节是 PNG、JPEG、GIF 或 WebP 图片。不信任 server 声明的类型。未通过检查的图片不发送，说明行会写出原因。
+- 每次请求最多附一张图片：一个结果中第一张通过检查的；一批工具调用中，按模型给出的顺序取第一个调用的。其他图片只保留说明行。
+- 三条线路（`openai-completions`、`anthropic-messages`、`openai-responses`）都支持，前提是端点接受工具结果中的图片。Anthropic、DashScope（Qwen）、DeepSeek 和 xAI 都接受。
+- 端点拒绝图片时（例如 Gemini 的 OpenAI 兼容端点），轮次不会因此失败：Agentao 不带图片重发一次请求。当错误表明该端点不接受工具结果中的图片时，Agentao 在该 agent 的生命周期内（CLI 中即退出前）不再为该模型和端点附图片，`/new` 和 `/sessions resume` 之后也一样。
+- 带图片的请求过大或过长时，先不带图片重发，再考虑压缩。
+- 带图片的请求失败时，日志、报告和记录中只有 HTTP 状态码和异常类名（例如 `400 BadRequestError`），因为服务商的错误可能回显图片。
+- 已知限制：纯文本模型可能接受请求却静默忽略图片。Agentao 无法察觉，会继续附图片。
+- 带图片那次请求之后的请求在该工具结果处与它不同，所以服务商的提示缓存从那里重写一次。
+
 ## MCP 资源（resources）
 
 声明了 `resources` capability 的 server 还会暴露可供模型读取的数据。只要有一个已连接的 server 声明了它，就会注册三个只读工具（名字和形状沿用 codex 与 pi，模型已经认识）：

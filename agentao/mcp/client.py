@@ -2448,6 +2448,13 @@ class McpClientManager:
 
     # -- skills (docs/design/mcp-skills.md) --------------------------------
 
+    def images_allowed(self, server_name: str) -> bool:
+        """``"images": true`` in ``server_name``'s config: its tool results may
+        carry one image to the model (docs/design/tool-result-media.md Q4).
+        Only ``True`` counts."""
+        config = self._configs.get(server_name)
+        return config is not None and config.get("images") is True
+
     def skills_allowed(self, server_name: str) -> bool:
         """``"skills": true`` in ``server_name``'s config (§5.1). Only ``True`` counts."""
         config = self._configs.get(server_name)
