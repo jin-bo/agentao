@@ -160,16 +160,15 @@ For Anthropic / Gemini / DeepSeek / any OpenAI-compatible provider, set `<NAME>_
 ```bash
 git clone https://github.com/jin-bo/agentao
 cd agentao
-uv sync
 cp .env.example .env
 
 # Run the CLI from source
-uv run agentao
+uv run --extra cli agentao
 # or
 ./run.sh
 
 # Tests
-uv run python -m pytest tests/
+uv run --extra cli python -m pytest tests/
 ```
 
 Contributor entry points:
