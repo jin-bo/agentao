@@ -20,6 +20,14 @@ import json
 import time
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from .._tool_image import (
+    REQUEST_CARRIES_TOOL_IMAGE,
+    _PendingToolImage,
+    attach_tool_image,
+    inline_image_b64,
+    safe_error_label,
+    scrub_by_value,
+)
 from ..cancellation import CancellationToken
 from ..llm._usage import cache_token_counts, reasoning_token_count
 from ..security.stream_text import StreamTextSanitizer
@@ -131,6 +139,19 @@ def run_llm_call(
             "tools": tool_schemas,
         }))
 
+    # The tool image (docs/design/tool-result-media.md Q3) is attached here,
+    # **after** the replay events above, so replay records the text result,
+    # and before the client gets the request. Copy on write: ``messages`` and
+    # history keep the text. ``attached`` tells ``_send`` whether it went out.
+    request = messages
+    pending = getattr(agent, "_llm_request_tool_image", None)
+    if isinstance(pending, _PendingToolImage):
+        with_image = attach_tool_image(messages, pending.tool_call_id, pending.image)
+        if with_image is not None:
+            request = with_image
+            pending.attached = True
+    carries_tool_image = request is not messages
+
     t0 = time.monotonic()
     # Time-to-first-token: monotonic stamp of the first streamed text
     # chunk reaching ``on_text_chunk``. Stays ``None`` for calls that
@@ -218,9 +239,10 @@ def run_llm_call(
             return None
         return round((first_reasoning_at - t0) * 1000)
 
+    image_scope = REQUEST_CARRIES_TOOL_IMAGE.set(carries_tool_image)
     try:
         response = agent.llm.chat_stream(
-            messages=messages,
+            messages=request,
             tools=tools,
             max_tokens=agent.llm.max_tokens,
             on_text_chunk=_on_text_chunk,
@@ -253,6 +275,17 @@ def run_llm_call(
         # having to count emitted LLM_TEXT events themselves.
         streamed = bool(getattr(exc, "streamed", False))
         elapsed_ms = round((time.monotonic() - t0) * 1000)
+        if carries_tool_image:
+            # Only the status and the class leave the runtime: the provider's
+            # text, code and type can all echo the image's bytes (Q3).
+            error_message = safe_error_label(exc)
+        else:
+            # Best effort for user images: cut echoed runs by value.
+            # Only a bounded prefix is searched: the result is cut to 500
+            # anyway, and each run is looked up in every image's base64.
+            error_message = scrub_by_value(
+                str(exc)[:4000], inline_image_b64(messages),
+            )[:500]
         agent.transport.emit(AgentEvent(EventType.LLM_CALL_COMPLETED, {
             "attempt": attempt,
             "status": "error",
@@ -261,7 +294,7 @@ def run_llm_call(
             "first_token_ms": _first_token_ms(),
             "first_reasoning_ms": _first_reasoning_ms(),
             "error_class": type(exc).__name__,
-            "error_message": str(exc)[:500],
+            "error_message": error_message,
             "streamed": streamed,
             "finish_reason": None,
             "prompt_tokens": None,
@@ -271,6 +304,8 @@ def run_llm_call(
             "reasoning_tokens": None,
         }))
         raise
+    finally:
+        REQUEST_CARRIES_TOOL_IMAGE.reset(image_scope)
 
     _flush_reasoning()
     if not reasoning_streamed:

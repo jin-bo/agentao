@@ -178,6 +178,26 @@ By default a server's tools are the ones it listed at connect, for the whole ses
 - A sub-agent that is already running keeps the tools it was given at spawn.
 - If you embed Agentao, give each `Agentao` its own MCP manager when you use `refresh_tools`. Two agents sharing one manager also share its change flags, and only the first to send a request sees a change.
 
+## Images in tool results
+
+An MCP tool can return an image (an `image` content block). By default the model gets only a line such as `[image: image/png, 12.3 KB]`. To let the model see the image, set `"images": true` on that server:
+
+```json
+{"mcpServers": {"camera": {"command": "camera-server", "images": true}}}
+```
+
+- Only `true` counts. `agentao doctor` flags any other value.
+- The image goes into the model's **next request only**, attached to that tool's result. History, replay, hooks, session files and `agentao.log` keep the text result. If the model needs the image again, it calls the tool again.
+- The text result gets a note line with the hash of the image: `[image: image/png, 12.3 KB, sha256=…]`. The hash says which image the tool returned, not whether it was sent.
+- Agentao checks each image before it decodes it: at most 20 MB, valid base64, and bytes that are a PNG, JPEG, GIF or WebP image. The type the server declares is not trusted. An image that fails a check is not sent, and its note line gives the reason.
+- At most one image goes with a request: the first image of a result that passes the checks, and in a batch of tool calls, the first call in the order the model made them. The others keep only their note line.
+- It works on all three wires (`openai-completions`, `anthropic-messages`, `openai-responses`), on endpoints that accept images in tool results. Anthropic, DashScope (Qwen), DeepSeek and xAI do.
+- An endpoint that rejects the image (for example Gemini's OpenAI-compatible endpoint) does not fail the turn. Agentao sends the request again once without the image. When the error says the endpoint does not take images in tool results, Agentao stops attaching them for that model and endpoint for as long as that agent lives (in the CLI, until it exits), also across `/new` and `/sessions resume`.
+- A request that is too large or too long with the image is sent again without the image first, before any compaction.
+- When a request with an image fails, only the HTTP status and the exception class are logged, reported and recorded (for example `400 BadRequestError`), because a provider's error can echo the image.
+- Known limit: a text-only model can accept the request and ignore the image without saying so. Agentao cannot tell, and keeps attaching images.
+- The request after the one with the image differs from it at that tool result, so the provider's prompt cache is rewritten once from there.
+
 ## MCP resources
 
 A server that declares the `resources` capability also exposes data the model can read. When at least one connected server does, three read-only tools are registered (names and shapes follow codex and pi, so models already know them):

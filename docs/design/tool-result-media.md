@@ -1,6 +1,6 @@
 # Media in tool results
 
-**Status:** Draft. Not approved. Nothing here is implemented. First-draft evidence is cited at `main` @ `01adb6b1`, second-revision evidence at `main` @ `43e993d0`.
+**Status:** P2 implemented (MCP tool images, opt-in per server with `"images": true`); P3 not started. First-draft evidence is cited at `main` @ `01adb6b1`, second-revision evidence at `main` @ `43e993d0`.
 
 **Revised 2026-12-06 after review.** The review found five seams the first draft missed (§1.6 of that draft) and four places to cut. It also proposed a route whose P0 conflicted with its P2, resolved with an internal carrier (Q8).
 
@@ -173,7 +173,7 @@ agentao's Responses wire is stateless (`store: false`), so DashScope `qwen3.8-ma
   - **When the send that carries a tool image fails, the provider's error text does not leave the runtime.** Only the HTTP status code and the local exception class go out (for example `400 BadRequestError`, `ResponsesStreamError`). The provider's error code and type are withheld too: they are provider-controlled strings as well, and the review built a 400 with the OpenAI SDK that showed the first 16 characters of a PNG can appear verbatim in `error.code` and pass an identifier-format check. Where: `LLM_CALL_COMPLETED.error_message`, `LLMClient`'s logs for every attempt of that request, the runner's log lines, and the error text the turn returns to hosts and users. The raw text (`code` and `type` included) stays in memory for Q7 to classify; it is not logged, emitted, replayed or returned.
     - Little diagnosis is lost: such a failure is almost always followed by an image-free resend (Q7 item 1), and the turn reports the resend's error, from a request with no tool image.
   - **A request without a tool image** (user images in history): the error text goes out as today, scrubbed by value first. The base64 of every image in the request is known; in the error text, any base64 run of at least 16 characters that is a substring of a sent image's base64 becomes `[inline image data omitted]`. User-image echoes are unprotected today; this rule is best effort, and shorter fragments can remain. This design's promise covers tool images only.
-  - **Safety net.** `agentao.log`'s `_RedactingFormatter` has no request in scope, so it matches by pattern only: `data:<mime>;base64,` and the run after it, a `"data": "<base64>"`-shaped field (any length), and any base64 run of at least 200 characters.
+  - **Safety net.** `agentao.log`'s `_RedactingFormatter` has no request in scope, so it matches by pattern only: `data:<mime>;base64,` and the run after it, a `"data": "<base64>"`-shaped field whose value opens with an image's magic bytes, and any base64 run of at least 200 characters that opens with an image's magic bytes (PNG, JPEG, GIF, WebP), so a long path or token is not cut.
 - **No target, no image.** When a compaction has removed that tool message, the image has nowhere to go and is dropped. The note line in the text result stays.
 - **Release.** The image is released after the model request returns successfully. It is also released when the turn ends early (cancel, error, iteration cap, hook stop).
 
@@ -258,7 +258,7 @@ P0 (#696) makes the executor turn any non-`str` result into text. `McpTool` is a
 
 - **P0: fix D1.** Done by #696 (`b9761ebc`).
 - **P1: probes.** Done (2026-12-08; results in Q2). Anthropic Messages passed; `openai-completions` and `openai-responses` depend on the endpoint, and both attach in v1.
-- **P2: MCP tool images, opt-in per server.** The internal carrier and the executor-only private entry (Q8), the entry checks and limits (Q4), the note line with its hash (Q5), attach and release at `_send` (Q3), structured-only error fields when a send with a tool image fails (Q3), the capacity and rejection fallbacks and latch inside `_send`, and no anchor for a request with an image (Q7). Attach on all three wires (Q2), including the Responses adapter's translation of a tool message's part list.
+- **P2: MCP tool images, opt-in per server.** Done. The opt-in key is `"images": true`; the carrier is `agentao/_tool_image.py`. Live check (2026-12-08): on the Gemini compatibility layer the first send was rejected with 400, the error left the runtime as `400 BadRequestError`, the text-only resend succeeded, and the next turn attached nothing (latched). The internal carrier and the executor-only private entry (Q8), the entry checks and limits (Q4), the note line with its hash (Q5), attach and release at `_send` (Q3), structured-only error fields when a send with a tool image fails (Q3), the capacity and rejection fallbacks and latch inside `_send`, and no anchor for a request with an image (Q7). Attach on all three wires (Q2), including the Responses adapter's translation of a tool message's part list.
 - **P3: host tools returning media.** On demand only. Decide then whether `_ToolImage` becomes public.
 
 ## 6. v1 acceptance

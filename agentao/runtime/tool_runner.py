@@ -101,6 +101,9 @@ class ToolRunner:
         #: ran, in plan order, or ``None``. Read by the chat loop right after
         #: ``execute()``, like :attr:`last_hook_stop`, and reset with it.
         self.last_task_complete: Optional[str] = None
+        #: ``(tool_call_id, _ToolImage)`` the batch that just ran left for the
+        #: next model request, or ``None``. Reset with :attr:`last_hook_stop`.
+        self.last_tool_image = None
         #: The answer of the latest ``complete_task`` call that really completed
         #: in this ``chat()`` run, or ``None``. Unlike :attr:`last_task_complete`
         #: it is not cleared per batch, only by :meth:`reset` at the start of a
@@ -216,6 +219,9 @@ class ToolRunner:
         """
         self._planner.reset()
         self.completed_answer = None
+        # An image a batch left that no chat loop took (``execute`` raised
+        # after setting it) must not stay pinned on the long-lived runner.
+        self.last_tool_image = None
 
     def normalize_tool_calls(self, tool_calls: Any):
         """Surrogate-sanitize and name-repair tool_calls in one pass.
@@ -276,6 +282,10 @@ class ToolRunner:
         # only place that value is ever written before phase 3.
         self.last_hook_stop = None
         self.last_task_complete = None
+        #: ``(tool_call_id, image)`` for the next model request, or ``None``
+        #: (docs/design/tool-result-media.md Q4). Read off the runner right
+        #: after ``execute`` returns, like ``last_hook_stop``.
+        self.last_tool_image = None
 
         # --- Phase 1: Planning (sequential, no I/O) ---
         # Doom-loop detection, JSON parse, tool lookup, and the
@@ -416,6 +426,7 @@ class ToolRunner:
                 if isinstance(content, str) and carries_marker(message.get("name")):
                     message["content"] = admit(content)
         result_messages.extend(formatted)
+        self.last_tool_image = _first_tool_image(_plans, _exec_results, formatted)
 
         # A ``PostToolUse*`` hook's ``continue: false`` is a **turn-level** stop
         # computed inside a worker, three frames below anything that can act on
@@ -788,6 +799,29 @@ class ToolRunner:
             )
         except Exception:
             pass
+
+
+def _first_tool_image(plans: Any, results: Any, formatted: Any):
+    """The batch's tool image for the next request: the first in **plan order**.
+
+    At most :data:`~agentao.media_limits.MAX_TOOL_IMAGES_PER_REQUEST` (one) per
+    request, so a batch of several image results attaches only the first; the
+    others keep their text result and note line (Q4). Only a successful call
+    whose result message is in the batch, with text content, qualifies.
+    """
+    answered = {
+        m.get("tool_call_id")
+        for m in formatted
+        if isinstance(m, dict) and isinstance(m.get("content"), str)
+    }
+    for plan in plans:
+        info = results.get(plan.tool_call_id)
+        image = getattr(info, "_tool_image", None)
+        if image is None or getattr(info, "status", None) != "ok":
+            continue
+        if plan.tool_call_id in answered:
+            return (plan.tool_call_id, image)
+    return None
 
 
 def _batch_arguments(tool_calls: Any) -> List[Dict[str, Any]]:

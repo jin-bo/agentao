@@ -3,13 +3,16 @@
 import copy
 import hashlib
 import re
-from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
 
 from mcp.types import Tool as McpToolDef
 
 from ..tools.base import Tool
 from ._compat import annotations_dict, field
-from .resources import render_call_result, saver_for
+from .resources import render_call_result_with_image, saver_for
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .._tool_image import _ToolImage
 
 # Characters allowed in tool names (OpenAI function calling)
 _INVALID_CHARS_RE = re.compile(r"[^a-zA-Z0-9_]")
@@ -97,6 +100,7 @@ class McpTool(Tool):
         *,
         result_fn=None,
         read_hint_fn=None,
+        images_fn=None,
     ):
         """
         Args:
@@ -111,6 +115,9 @@ class McpTool(Tool):
                 tool's working directory (docs/design/mcp-resources.md §6).
             read_hint_fn: Callable(server_name) -> bool, asked at render time
                 whether a ``resource_link`` may point at ``read_mcp_resource``.
+            images_fn: Callable(server_name) -> bool, asked at call time
+                whether the server has ``"images": true``
+                (docs/design/tool-result-media.md Q4). Only ``True`` counts.
         """
         super().__init__()
         self._server_name = server_name
@@ -119,6 +126,7 @@ class McpTool(Tool):
         self._trusted = trusted
         self._result_fn = result_fn
         self._read_hint_fn = read_hint_fn
+        self._images_fn = images_fn
         self._fqn = make_mcp_tool_name(server_name, mcp_tool.name)
 
     @property
@@ -190,15 +198,41 @@ class McpTool(Tool):
         clone._read_hint_fn = None
         return clone
 
+    def _sends_images(self) -> bool:
+        """The server opted in to tool-result images (``"images": true``)."""
+        if self._result_fn is None or self._images_fn is None:
+            return False
+        try:
+            return self._images_fn(self._server_name) is True
+        except Exception:
+            return False
+
     def execute(self, **kwargs) -> str:
+        # Still ``str`` (docs/design/tool-result-media.md Q8), also for an
+        # opted-in server: the same text the executor gets, whose note lines
+        # then carry ``sha256=`` (which image the tool returned, not that one
+        # was sent, Q6). The image goes to the executor through
+        # ``_execute_for_runtime`` alone.
+        return self._execute_for_runtime(**kwargs)[0]
+
+    def _execute_for_runtime(self, **kwargs) -> "Tuple[str, Optional[_ToolImage]]":
+        """Executor-only entry: the text result and the image it may carry.
+
+        One MCP call and one rendering for both paths, so the tool is never
+        called twice. The image is ``None`` unless the server opted in and an
+        ``image`` block passed the entry checks.
+        """
         if self._result_fn is None:
-            return self._call_fn(self._server_name, self._mcp_tool.name, kwargs)
+            return self._call_fn(self._server_name, self._mcp_tool.name, kwargs), None
         result = self._result_fn(self._server_name, self._mcp_tool.name, kwargs)
         if isinstance(result, str):
-            return result
+            return result, None
         hint = None
         if self._read_hint_fn is not None and self._read_hint_fn(self._server_name) is True:
             hint = self._server_name
-        return render_call_result(
-            result, save=saver_for(self.working_directory), read_hint=hint
+        return render_call_result_with_image(
+            result,
+            save=saver_for(self.working_directory),
+            read_hint=hint,
+            images=self._sends_images(),
         )

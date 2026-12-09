@@ -15,15 +15,20 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import os
+import re
 import time
 import uuid
 from dataclasses import dataclass, field as dc_field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from ._compat import field
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .._tool_image import _ToolImage
 
 #: Every blob is checked against this before it is decoded (opencode's cap).
 #: The 40,000-character spill happens after decoding, so it cannot bound the
@@ -356,6 +361,69 @@ def _render_resource_link(block: Any, read_hint: Optional[str]) -> str:
     return text + "]"
 
 
+#: What a server's declared ``mimeType`` may show on a note line: a ``]``, a
+#: newline or a ``sha256=`` the server wrote must not spoof or split the line.
+_DECLARED_MIME = re.compile(r"[A-Za-z0-9.+/-]{1,100}")
+
+
+#: The ASCII whitespace a line-wrapped base64 payload may carry, and no other.
+_ASCII_WHITESPACE = {ord(c): None for c in " \t\r\n\f\v"}
+
+
+def _declared_mime(value: Any) -> str:
+    if isinstance(value, str) and _DECLARED_MIME.fullmatch(value):
+        return value
+    return "undeclared type" if value in (None, "") else "invalid declared type"
+
+
+def _check_tool_image(block: Any) -> "Tuple[str, Optional[_ToolImage]]":
+    """An ``image`` block from an opted-in server: its note line, and the image if it passed.
+
+    The entry checks of docs/design/tool-result-media.md Q4, in order: size
+    estimated before decoding, strict base64, then the bytes sniffed (the
+    server's declared type is not trusted). A passing image's note line names
+    the sniffed type and the hash of the decoded bytes (Q5).
+    """
+    from .._tool_image import _ToolImage
+    from ..media_limits import MAX_IMAGE_BYTES, sniff_image_mime
+
+    declared = _declared_mime(field(block, "mimeType", "mime_type"))
+    data = getattr(block, "data", None)
+    if not isinstance(data, str) or not data:
+        return f"[image: {declared}, not sent: no data]", None
+    # Line-wrapped (MIME-style) base64 is still base64: drop ASCII whitespace
+    # first, so the size estimate counts no line breaks (they would refuse an
+    # image just under the limit) and sees the real padding.
+    # ``str.split()`` would also drop Unicode whitespace (U+00A0, U+3000,
+    # U+001C..U+001F), which strict base64 must refuse.
+    #
+    # Sized before that copy: the whitespace is counted, not removed, so an
+    # oversized payload is refused without a second full-size string.
+    spaces = sum(data.count(c) for c in " \t\r\n\f\v")
+    tail = data[-16:].translate(_ASCII_WHITESPACE)
+    padding = 2 if tail.endswith("==") else 1 if tail.endswith("=") else 0
+    size = max(0, (len(data) - spaces) * 3 // 4 - padding)
+    if size > MAX_IMAGE_BYTES:
+        return (
+            f"[image: {declared}, {format_size(size)}, not sent: over the "
+            f"{format_size(MAX_IMAGE_BYTES)} limit]"
+        ), None
+    try:
+        # Decode strictly, so any other stray byte refuses.
+        raw = base64.b64decode(data.translate(_ASCII_WHITESPACE), validate=True)
+    except (binascii.Error, ValueError):
+        return f"[image: {declared}, not sent: malformed base64]", None
+    mime = sniff_image_mime(raw)
+    if mime is None:
+        return (
+            f"[image: {declared}, {format_size(len(raw))}, not sent: "
+            "not a PNG, JPEG, GIF or WebP image]"
+        ), None
+    digest = hashlib.sha256(raw).hexdigest()
+    note = f"[image: {mime}, {format_size(len(raw))}, sha256={digest}]"
+    return note, _ToolImage(mime=mime, data=raw, sha256=digest)
+
+
 def render_call_result(
     result: Any, *, save: Optional[SaveFn] = None, read_hint: Optional[str] = None
 ) -> str:
@@ -365,15 +433,50 @@ def render_call_result(
     ``read_mcp_resource`` hint, or ``None`` to give no hint (the tool is not
     registered, the server's resources are disabled or undeclared).
     """
+    return render_call_result_with_image(
+        result, save=save, read_hint=read_hint, images=False,
+    )[0]
+
+
+def render_call_result_with_image(
+    result: Any,
+    *,
+    save: Optional[SaveFn] = None,
+    read_hint: Optional[str] = None,
+    images: bool,
+) -> "Tuple[str, Optional[_ToolImage]]":
+    """:func:`render_call_result`, plus the first image that passed the entry checks.
+
+    With ``images`` false this is exactly :func:`render_call_result` and the
+    image is always ``None``. With it true (the server has ``"images": true``)
+    every ``image`` block's note line carries the hash or the reason it is not
+    sent, and the first image that passed is returned beside the text; the
+    others keep only their note line (docs/design/tool-result-media.md Q4/Q5).
+    An error result returns no image.
+    """
     content = list(result.content or [])
     many = len(content) > 1
     parts: List[str] = []
+    image: Optional["_ToolImage"] = None
+    image_index: Optional[int] = None
     for block in content:
         kind = block.type
         if kind == "text":
             parts.append(block.text)
+        elif kind == "image" and images:
+            note, candidate = _check_tool_image(block)
+            if candidate is not None and image is not None:
+                # Only the first passing image of a result is a candidate (Q4).
+                note = note[:-1] + ", not sent: one image per result]"
+                candidate = None
+            parts.append(note)
+            if candidate is not None:
+                image = candidate
+                image_index = len(parts) - 1
         elif kind == "image":
-            mime = field(block, "mimeType", "mime_type")
+            # Through the same filter as the opted-in path: a declared type
+            # holding ``]`` or a newline could otherwise forge a note line.
+            mime = _declared_mime(field(block, "mimeType", "mime_type"))
             data = getattr(block, "data", None) or ""
             parts.append(f"[image: {mime}, {format_size(decoded_size(data))}]")
         elif kind == "resource":
@@ -405,10 +508,15 @@ def render_call_result(
             # a non-JSON-native value to its repr instead of raising.
             parts.append(json.dumps(structured, ensure_ascii=False, default=str))
 
+    is_error = field(result, "isError", "is_error")
+    if is_error and image_index is not None:
+        # An error result carries no image: say so on its own note line (by
+        # position, so a text block that holds the same words is left alone).
+        parts[image_index] = parts[image_index][:-1] + ", not sent: error result]"
     text = "\n".join(parts)
-    if field(result, "isError", "is_error"):
-        return f"MCP tool error: {text}"
-    return text
+    if is_error:
+        return f"MCP tool error: {text}", None
+    return text, image
 
 
 # ---------------------------------------------------------------------------

@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import contextvars
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -28,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING, Tuple
 
+from .._tool_image import _ToolImage
 from ..agents import TaskComplete
 from ..cancellation import (
     AgentCancelledError,
@@ -168,6 +170,33 @@ class ToolExecutionResult:
     #: ``hook_model_contexts``, so a different field: the worker that computed
     #: them has no user surface, and ``ToolRunner`` emits them after the batch.
     hook_user_notices: List[str] = field(default_factory=list)
+    #: The one image an opted-in MCP server's result carried
+    #: (docs/design/tool-result-media.md Q8). Private: it never reaches hooks,
+    #: the formatter or replay, which see ``result`` only. ``ToolRunner``
+    #: hands the batch's first one (plan order) to the chat loop.
+    _tool_image: Optional[_ToolImage] = None
+
+
+def _runtime_image_entry(tool: Any) -> bool:
+    """The tool is an ``McpTool`` whose server opted in to images.
+
+    Checked by type, not ``hasattr``: a host tool with a method of the same
+    name must not get a private path. Read from ``sys.modules``, never
+    imported: if ``agentao.mcp.tool`` is not loaded no ``McpTool`` exists, and
+    the first call of a built-in tool must not load the MCP SDK.
+    """
+    module = sys.modules.get("agentao.mcp.tool")
+    McpTool = getattr(module, "McpTool", None)
+    if McpTool is None or not isinstance(tool, McpTool):
+        return False
+    # A subclass that overrides ``execute`` keeps its override: the private
+    # entry would bypass it.
+    if getattr(type(tool), "execute", None) is not McpTool.execute:
+        return False
+    try:
+        return tool._sends_images() is True
+    except Exception:
+        return False
 
 
 @dataclass
@@ -506,6 +535,7 @@ class ToolExecutor:
         task_complete = False
         cancelled_output = ""
         error_type_name: Optional[str] = None
+        tool_image: Optional[_ToolImage] = None
         with tool_locks[id(tool)]:
             # Under the lock, unlike the token above: two calls of one agent
             # tool in a batch carry different ids, and the wrapper reads its
@@ -538,6 +568,11 @@ class ToolExecutor:
                         # cleanup; ``_execute_one`` short-circuits below.
                     else:
                         result_text = async_outcome.result_text
+                elif _runtime_image_entry(tool):
+                    with bind_cancellation_token(cancellation_token):
+                        result_text, tool_image = tool._execute_for_runtime(**call_args)
+                    if not isinstance(tool_image, _ToolImage):
+                        tool_image = None
                 else:
                     with bind_cancellation_token(cancellation_token):
                         result_text = tool.execute(**call_args)
@@ -685,6 +720,7 @@ class ToolExecutor:
             duration_ms=duration_ms, error=error_msg,
             hook_stop_reason=hook_stop, hook_model_contexts=hook_contexts,
             hook_user_notices=hook_notices, task_complete=task_complete,
+            _tool_image=None if errored else tool_image,
         )
 
     # ------------------------------------------------------------------

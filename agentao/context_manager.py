@@ -458,8 +458,14 @@ class ContextManager:
         message_count: Optional[int] = None,
         *,
         tail_tokens: int = 0,
+        anchor: bool = True,
     ) -> None:
         """Store real prompt_tokens from the latest API response (Tier 1).
+
+        ``anchor=False`` records the total and **clears** the history anchor,
+        as a non-positive prefix does: for a request that carried a tool image,
+        which an endpoint may count or silently drop
+        (docs/design/tool-result-media.md Q7 item 2).
 
         ``message_count`` is the length of the **persistent** message list that
         produced this count (system + history) — *not* the length of the request
@@ -492,6 +498,10 @@ class ContextManager:
         which is only slower.
         """
         self._last_api_request_tokens = prompt_tokens
+        if not anchor:
+            self._last_api_prompt_tokens = None
+            self._api_anchor_msg_count = None
+            return
         if (
             tail_tokens
             and isinstance(prompt_tokens, int)
@@ -2926,8 +2936,10 @@ class ContextManager:
         # cost" surface, and the anchor has the volatile tail subtracted out.
         # One field, not a fallback chain: ``record_api_usage`` always writes
         # this one and ``invalidate_token_anchor`` always clears it, so it is
-        # set exactly when the prefix anchor is — reading the anchor as a
-        # second-chance source would be dead code that looks live.
+        # set whenever the prefix anchor is (and also without one, after a
+        # request that carried a tool image or a tail larger than the total) —
+        # reading the anchor as a second-chance source would be dead code that
+        # looks live.
         if self._last_api_request_tokens is not None:
             estimated = self._last_api_request_tokens
             source = "api"

@@ -49,6 +49,10 @@ Expected keys per server:
   trust: bool            — skip confirmation if True
   resources: bool        — false hides the server from the generic resource
                            tools (docs/design/mcp-resources.md)
+  images: bool           — true lets the server's tool results carry one
+                           image to the model's next request
+                           (docs/design/tool-result-media.md); only ``true``
+                           counts
   skills: bool           — true opts in to the MCP Skills extension
                            (docs/design/mcp-skills.md); only ``true`` counts
   refresh_tools: bool    — true follows the server's

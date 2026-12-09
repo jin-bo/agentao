@@ -169,6 +169,8 @@ MCP tools are registered as `mcp_{server}_{tool}`. So `filesystem.read_file` bec
 
 A server's tools are fixed at connect unless it has `"refresh_tools": true`. Then a `tools/list_changed` notice from the server updates them before the next model request, and a server that needed login at startup loads its tools as soon as `/mcp login` connects it. See [MCP Server Integration](../part-5/3-mcp.md#when-a-server-changes-its-tools).
 
+With `"images": true`, an image a server's tool returns goes to the model's next request; without it the model gets only a note line. See [Images in tool results](../part-5/3-mcp.md#images-in-tool-results).
+
 ### Pitfalls
 
 - **A failed connection doesn't break the CLI** — the server shows up red in `/mcp list`, its tools are unavailable, the rest works

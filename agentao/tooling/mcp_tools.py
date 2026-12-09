@@ -219,6 +219,7 @@ def _register_entries(
             trusted=trusted,
             result_fn=manager.call_tool_result if real else None,
             read_hint_fn=read_hint if real else None,
+            images_fn=_images_fn(manager) if real else None,
         )
         first = claimed.get(tool.name)
         if first is not None:
@@ -245,6 +246,12 @@ def _register_entries(
         # under this session's working directory (docs/design/mcp-resources.md §6).
         _bind_and_register(agent, tool, origin="mcp")
         agent.llm.logger.info(f"Registered MCP tool: {tool.name}")
+
+
+def _images_fn(manager: "McpClientManager"):
+    """The manager's ``images_allowed``, or ``None`` when it has none (a test double)."""
+    check = getattr(type(manager), "images_allowed", None)
+    return manager.images_allowed if callable(check) else None
 
 
 def _listed_by_server(agent: "Agentao") -> Dict[str, List[Any]]:
