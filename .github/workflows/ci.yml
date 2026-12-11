@@ -605,6 +605,7 @@ jobs:
           - wechat-bot
           - tool-injection
           - protocol-injection
+          - floo-mcp
           - anthropic-wire
           - openai-responses-wire
 

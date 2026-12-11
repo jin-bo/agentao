@@ -17,6 +17,7 @@
 | [`wechat-bot/`](./wechat-bot/) | 微信轮询守护进程 → 单轮对话；按联系人作权限隔离 | `uv sync --extra dev && PYTHONPATH=. uv run pytest tests/` |
 | [`protocol-injection/`](./protocol-injection/) | `agentao.host.protocols` 全部四个槽位都被替换（内存 FS、审计型 shell、可编程 MCP 注册表、字典 MemoryStore） | `uv sync --extra dev && PYTHONPATH=. uv run pytest tests/` |
 | [`tool-injection/`](./tool-injection/) | 用 Jina 作后端：构造期注入 `web_fetch`（`extra_tools=`，`r.jina.ai`）+ 运行期注入 `web_search`（`add_tool`，`s.jina.ai`） | `uv sync --extra dev && PYTHONPATH=. uv run pytest tests/` |
+| [`floo-mcp/`](./floo-mcp/) | 通过可编程 `MCPRegistry` 注册远程 Floo MCP 服务器（Streamable HTTP，`FLOO_KEY` Bearer 或 OAuth） | `uv sync --extra dev && PYTHONPATH=. uv run pytest tests/` |
 | [`anthropic-wire/`](./anthropic-wire/) | `api_format="anthropic-messages"` —— Anthropic 原生 Messages API；smoke 在**真实** `anthropic` SDK 之下放一个脚本化 socket | `uv sync --extra dev && PYTHONPATH=. uv run pytest tests/` |
 | [`openai-responses-wire/`](./openai-responses-wire/) | `api_format="openai-responses"` —— OpenAI 的 Responses API，无状态，推理跨请求保留；smoke 在**真实** `openai` SDK 之下放一个脚本化 socket | `uv sync --extra dev && PYTHONPATH=. uv run pytest tests/` |
 
