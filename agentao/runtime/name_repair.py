@@ -135,7 +135,65 @@ def repair_tool_name(name: str, valid_names: Iterable[str]) -> Optional[str]:
     if not valid:
         return None
 
-    # Tier 0: the name as written. Tier 1: the same with padding removed.
+    tiers = _candidate_tiers(name)
+    for tier in tiers:
+        for c in tier:
+            if c in valid:
+                return c
+
+    # Nothing the asked name spells is offered *verbatim*. Normalise the
+    # offered names too and try once more: a registry name with a capital or a
+    # dash in it (MCP servers routinely use camelCase) is otherwise reachable
+    # by exact spelling alone, which is the one thing the caller already tried.
+    # Still spelling, not similarity — every key is a spelling of the offered
+    # name it maps to — and a key two offered names share resolves to neither.
+    index = _variant_index(valid)
+    if not index:
+        return None
+    for tier in tiers:
+        for c in tier:
+            hit = index.get(c)
+            if hit is not None and hit is not _AMBIGUOUS:
+                return hit  # type: ignore[return-value]
+    return None
+
+
+def spells_any(name: str, target_names: Iterable[str]) -> bool:
+    """Whether ``name`` spells **any** of ``target_names``, ambiguously or not.
+
+    The same spellings :func:`repair_tool_name` reads (one candidate
+    generation, :func:`_candidate_tiers` and :func:`_variant_index`), but it
+    answers "is there a hit at all" rather than "which one". A key two target
+    names share counts as a hit here, where repair resolves it to neither:
+    ``repair_tool_name(...) is None`` means both "no match" and "ambiguous",
+    so it cannot say whether a name might have meant a tool that must not run.
+
+    For D7 of ``docs/design/mcp-tool-schema-compat.md``: a call that spells a
+    tool excluded on this endpoint is refused rather than repaired onto an
+    offered tool past it.
+    """
+    if not name:
+        return False
+    targets: Set[str] = (
+        target_names
+        if isinstance(target_names, (set, frozenset))
+        else set(target_names)
+    )
+    if not targets:
+        return False
+    candidates = [c for tier in _candidate_tiers(name) for c in tier]
+    if any(c in targets for c in candidates):
+        return True
+    index = _variant_index(targets)
+    return any(c in index for c in candidates)
+
+
+def _candidate_tiers(name: str) -> List[List[str]]:
+    """The spellings ``name`` may stand for, most faithful tier first.
+
+    Tier 0: the name as written. Tier 1: the same with padding removed. Then
+    one tier per tool-suffix strip (at most two), each ``sorted()``.
+    """
     tiers: List[List[str]] = [_variants(name)]
     trimmed = _trim(name)
     if trimmed and trimmed != name:
@@ -160,31 +218,21 @@ def repair_tool_name(name: str, valid_names: Iterable[str]) -> Optional[str]:
             break
         tiers.append(sorted(nxt))
         frontier = nxt
+    return tiers
 
-    for tier in tiers:
-        for c in tier:
-            if c in valid:
-                return c
 
-    # Nothing the asked name spells is offered *verbatim*. Normalise the
-    # offered names too and try once more: a registry name with a capital or a
-    # dash in it (MCP servers routinely use camelCase) is otherwise reachable
-    # by exact spelling alone, which is the one thing the caller already tried.
-    # Still spelling, not similarity — every key is a spelling of the offered
-    # name it maps to — and a key two offered names share resolves to neither.
+def _variant_index(names: Iterable[str]) -> Dict[str, object]:
+    """Each normalised spelling of ``names`` → the name, or :data:`_AMBIGUOUS`.
+
+    A name's own verbatim spelling is left out (``_variants(v)[0]``): the
+    callers test membership in ``names`` for that first.
+    """
     index: Dict[str, object] = {}
-    for v in valid:
-        for key in _variants(v)[1:]:  # [0] is ``v`` itself; already tried above
+    for v in names:
+        for key in _variants(v)[1:]:
             prev = index.get(key)
             if prev is None:
                 index[key] = v
             elif prev != v:
                 index[key] = _AMBIGUOUS
-    if not index:
-        return None
-    for tier in tiers:
-        for c in tier:
-            hit = index.get(c)
-            if hit is not None and hit is not _AMBIGUOUS:
-                return hit  # type: ignore[return-value]
-    return None
+    return index

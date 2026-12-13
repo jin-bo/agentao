@@ -1,6 +1,6 @@
 # MCP tool schemas that a provider may refuse
 
-Status: Implementation in progress. Phases A and B are implemented, unreleased: B in `agentao/mcp/schema_compat.py`, A in `scripts/probe_tool_schema_compat.py` (first live run recorded in §6). Revision 5 of §5 has finished three rounds of design review, and the script that implements it four rounds of code review. Run 2 (§6) probed all ten groups and backs five top-level-only rules for one key; none is in effect until phase C is built. Phase C's design (revision 6, §9) passed review. Its first step is implemented: the rule table (`agentao/mcp/schema_rules.py`) and `McpTool.declarable()`; nothing on the request path asks it yet, so D6's filtering and D7's execution guard are still to come. The canonical `base_url` of D3 is `agentao/llm/_base_url.py`, shared with the Messages adapter. Phases A and B passed design review. Target: 0.5.26 delivers phases A and B. Phase C is conditional (§2). Borrowed from pi-mono `3775f0fa2` ("declarability check").
+Status: Implementation in progress. Phases A and B are implemented, unreleased: B in `agentao/mcp/schema_compat.py`, A in `scripts/probe_tool_schema_compat.py` (first live run recorded in §6). Revision 5 of §5 has finished three rounds of design review, and the script that implements it four rounds of code review. Run 2 (§6) probed all ten groups and backs five top-level-only rules for one key, in effect since phase C step 2. Phase C's design (revision 6, §9) passed review. Steps 1 and 2 are implemented: the rule table (`agentao/mcp/schema_rules.py`) and `McpTool.declarable()`, then D6's request filtering and D7's execution guard, with one availability answer per model response (`agentao/runtime/tool_availability.py`). The report of step 3 (D8: `/mcp verbose`, the log lines, the CLI notice) is still to come. The canonical `base_url` of D3 is `agentao/llm/_base_url.py`, shared with the Messages adapter. Phases A and B passed design review. Target: 0.5.26 delivers phases A and B. Phase C is conditional (§2). Borrowed from pi-mono `3775f0fa2` ("declarability check").
 Twin: [mcp-tool-schema-compat.zh.md](mcp-tool-schema-compat.zh.md).
 
 Revision 2 (after review): the rule scope is per endpoint, not per wire (D3). The probe uses paired requests and has an `inconclusive` outcome (§5). Name repair can no longer reach around an exclusion (D7). The walk tells schema keywords from definition names (§3). The schema is checked and sent from one snapshot (§3). Output of untrusted names is bounded (D5). Thinking-binding tests cover both directions (§7).
@@ -213,7 +213,7 @@ What run 2 shows:
 
 `other_char` covers only the two characters probed (D2). A tool with any other ASCII character outside the rule, such as `:` or a space, stays report-only on this key.
 
-Verified rules: the five above, for that key only. None is in effect yet: phase C, which reads them, is not built (§2). Its PR adds the rule entries and points them at this row.
+Verified rules: the five above, for that key only. In effect since phase C step 2: `agentao/mcp/schema_rules.py` holds them, each pointing at this row, and `tests/test_mcp_schema_rules.py` checks every entry against it.
 
 ## 7. Tests
 

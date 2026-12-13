@@ -1,7 +1,9 @@
 """Property names some model APIs refuse: phase B of the schema-compat design.
 
-``docs/design/mcp-tool-schema-compat.md`` §3, §7. A report only: every test
-that registers a tool also checks that the tool is still offered as is.
+``docs/design/mcp-tool-schema-compat.md`` §3, §7. The check is a report: every
+test that registers a tool also checks that the tool is still offered as is
+(no rule here applies to the test endpoint; phase C's exclusion is tested in
+``tests/test_mcp_schema_exclusion.py``).
 Tools are real ``mcp.types.Tool`` models; registration and ``/mcp verbose``
 run against a real stdio server (``tests/support/changing_tools_mcp_server.py``).
 """

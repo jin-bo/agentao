@@ -1,7 +1,7 @@
 """Phase C, step 1: the verified rule table and ``declarable`` (design D6, §9 R3).
 
-Nothing here reaches a request: the rules are only read by
-``McpTool.declarable``, which no request path calls yet.
+These tests stop at ``declarable``; what a request offers and what a call
+may run are tested in ``tests/test_mcp_schema_exclusion.py``.
 
 The evidence tests read §6 of both design-doc twins and check each rule in
 :data:`RULES` against the probe result it names, so that a rule cannot be

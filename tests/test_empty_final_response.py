@@ -187,7 +187,7 @@ def test_doom_loop_halt_is_classified(monkeypatch):
     # detector does once an identical call repeats past its threshold.
     monkeypatch.setattr(
         agent.tool_runner, "execute",
-        lambda calls, cancellation_token=None: (True, []),
+        lambda calls, cancellation_token=None, **_kw: (True, []),
     )
     seen = _capture_incomplete_reason(agent)
 
@@ -364,7 +364,7 @@ def test_blocking_stop_hook_does_not_mask_a_doom_loop_halt(monkeypatch):
     agent._llm_call = lambda messages, tools, token: _tool_call_response()
     monkeypatch.setattr(
         agent.tool_runner, "execute",
-        lambda calls, cancellation_token=None: (True, []),
+        lambda calls, cancellation_token=None, **_kw: (True, []),
     )
     seen = _capture_incomplete_reason(agent)
 
