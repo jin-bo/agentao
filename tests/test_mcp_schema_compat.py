@@ -8,7 +8,6 @@ run against a real stdio server (``tests/support/changing_tools_mcp_server.py``)
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from types import SimpleNamespace
@@ -220,11 +219,12 @@ def test_parameters_still_fills_in_a_missing_type():
 
 
 def test_a_schema_too_deep_to_copy_is_registered_unchecked():
-    # Builds as JSON and as an SDK model, but ``copy.deepcopy`` exhausts the stack.
+    # Builds as an SDK model, but ``copy.deepcopy`` exhausts the stack. (No
+    # ``json.dumps`` check: whether the C encoder manages 1050 levels depends
+    # on the Python version — 3.10 and 3.11 raise, 3.12 does not.)
     deep: Dict[str, Any] = {}
     for _ in range(525):
         deep = {"properties": {"c": deep}}
-    json.dumps(deep)  # still serializable, so a server could send it
     tool = _tool(deep)
     assert tool.schema_findings is None
     assert tool.schema_check_error == "RecursionError"
