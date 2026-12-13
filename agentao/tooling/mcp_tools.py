@@ -246,6 +246,36 @@ def _register_entries(
         # under this session's working directory (docs/design/mcp-resources.md §6).
         _bind_and_register(agent, tool, origin="mcp")
         agent.llm.logger.info(f"Registered MCP tool: {tool.name}")
+        _log_schema_report(agent, server_name, tool)
+
+
+def _log_schema_report(agent: "Agentao", server_name: str, tool: "McpTool") -> None:
+    """One warning for a tool whose schema has names some model APIs refuse.
+
+    A report only: the tool is registered and offered as before
+    (docs/design/mcp-tool-schema-compat.md, phase B). Every name is
+    server-supplied text, so it is escaped to one line and capped
+    (``schema_compat.summary``); ``%r`` does the same for the server name.
+    """
+    from ..mcp.schema_compat import one_line, summary
+
+    error = tool.schema_check_error
+    if error is not None:
+        agent.llm.logger.warning(
+            "MCP: tool %s from server %r: its input schema was not checked "
+            "for property names model APIs may refuse (%s). Registered as is.",
+            tool.name, server_name, one_line(error),
+        )
+        return
+    text = summary(tool.schema_findings)
+    if text is None:
+        return
+    agent.llm.logger.warning(
+        "MCP: tool %s from server %r has property names some model APIs "
+        "refuse: %s. It is offered as is; if requests to the model fail with "
+        "a tool schema error, this tool is the likely cause.",
+        tool.name, server_name, text,
+    )
 
 
 def _images_fn(manager: "McpClientManager"):

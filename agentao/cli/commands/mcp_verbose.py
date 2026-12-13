@@ -249,6 +249,43 @@ def _registered_tool_names(cli: AgentaoCLI, server: str) -> set:
     return names
 
 
+def _schema_lines(cli: AgentaoCLI, server: str) -> List[str]:
+    """A line per registered tool whose schema has names some APIs refuse.
+
+    A report only (docs/design/mcp-tool-schema-compat.md, phase B): the tool
+    is offered as listed above. Names are server text, so each piece goes
+    through :func:`_clean` once (it already escapes Rich markup); the pieces
+    come capped and one-line from ``schema_compat.describe``.
+    """
+    from ...mcp.schema_compat import describe
+
+    registry = cli.agent.tools
+    lines: List[str] = []
+    for tool in sorted(registry.list_tools(), key=lambda t: t.name):
+        if registry.origin(tool.name) != "mcp":
+            continue
+        if getattr(tool, "_server_name", None) != server:
+            continue
+        error = getattr(tool, "schema_check_error", None)
+        if isinstance(error, str):
+            lines.append(
+                f"    • [dim]{_clean(tool.name)}: schema not checked ({_clean(error)})[/dim]"
+            )
+            continue
+        findings = getattr(tool, "schema_findings", None)
+        if not isinstance(findings, tuple) or not findings:
+            continue
+        shown, left_out = describe(findings)
+        text = "; ".join(_clean(s) for s in shown)
+        if left_out:
+            text += f"; … {left_out} more"
+        lines.append(
+            f"    • [warning]Property names some model APIs refuse[/warning] "
+            f"in {_clean(tool.name)}: {text}"
+        )
+    return lines
+
+
 def _listing(label: str, items: List[str], cap: Optional[int] = None) -> str:
     if not items:
         return f"    • {label}: (none)"
@@ -333,6 +370,8 @@ def server_detail_lines(cli: AgentaoCLI, client: Any, raw: Optional[Dict[str, An
             f"    • [dim]Not offered to the model (tool filter or name clash): "
             f"{', '.join(_clean(n) for n in hidden)}[/dim]"
         )
+
+    lines.extend(_schema_lines(cli, client.name))
 
     lines.extend(_resource_lines(cli.agent.mcp_manager, client))
 

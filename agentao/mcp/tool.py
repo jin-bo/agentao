@@ -10,6 +10,7 @@ from mcp.types import Tool as McpToolDef
 from ..tools.base import Tool
 from ._compat import annotations_dict, field
 from .resources import render_call_result_with_image, saver_for
+from .schema_compat import Finding, find_undeclarable
 
 if TYPE_CHECKING:  # pragma: no cover
     from .._tool_image import _ToolImage
@@ -128,6 +129,7 @@ class McpTool(Tool):
         self._read_hint_fn = read_hint_fn
         self._images_fn = images_fn
         self._fqn = make_mcp_tool_name(server_name, mcp_tool.name)
+        self._snapshot_schema()
 
     @property
     def name(self) -> str:
@@ -138,17 +140,61 @@ class McpTool(Tool):
         desc = self._mcp_tool.description or f"MCP tool from {self._server_name}"
         return f"[MCP:{self._server_name}] {desc}"
 
-    @property
-    def parameters(self) -> Dict[str, Any]:
-        schema = field(self._mcp_tool, "inputSchema", "input_schema") or {}
-        # Ensure it's a valid JSON Schema object
+    def _snapshot_schema(self) -> None:
+        """Take the schema once, and check its property names against it.
+
+        ``parameters`` and ``schema_findings`` both read this one copy, so a
+        change to the SDK ``Tool`` object after construction reaches neither
+        (docs/design/mcp-tool-schema-compat.md §3). The check is a report and
+        changes nothing sent: when the copy or the check fails (a schema deep
+        enough to exhaust ``copy.deepcopy``), the tool keeps the server's dict
+        as before and ``schema_findings`` is ``None`` — unchecked — so
+        registration goes on.
+        """
+        raw = field(self._mcp_tool, "inputSchema", "input_schema") or {}
+        self._schema_findings: Optional[Tuple[Finding, ...]] = None
+        self._schema_check_error: Optional[str] = None
+        try:
+            schema = copy.deepcopy(raw)
+            findings = find_undeclarable(schema)
+        except Exception as exc:  # RecursionError included: a report never breaks registration
+            schema = raw
+            findings = None
+            self._schema_check_error = type(exc).__name__
         if not isinstance(schema, dict):
-            return {"type": "object", "properties": {}}
-        # The MCP SDK may return the schema as-is; ensure it has 'type'
-        if "type" not in schema:
+            # Ensure it's a valid JSON Schema object
+            schema = {"type": "object", "properties": {}}
+        elif "type" not in schema:
+            # The MCP SDK may return the schema as-is; ensure it has 'type'
             schema = dict(schema)
             schema["type"] = "object"
-        return schema
+        self._parameters: Dict[str, Any] = schema
+        self._schema_findings = findings
+
+    @property
+    def parameters(self) -> Dict[str, Any]:
+        """The schema sent to the model: the copy taken at construction.
+
+        This returns that copy itself, not a fresh one, so treat it as
+        read-only: mutating it changes what is sent without changing
+        :attr:`schema_findings`. A changed schema reaches the request through
+        registration only — a refresh builds a new ``McpTool``.
+        """
+        return self._parameters
+
+    @property
+    def schema_findings(self) -> Optional[Tuple[Finding, ...]]:
+        """Property names some model APIs may refuse; ``None`` when unchecked.
+
+        A report only (docs/design/mcp-tool-schema-compat.md, phase B): the
+        tool is registered and offered whatever this holds.
+        """
+        return self._schema_findings
+
+    @property
+    def schema_check_error(self) -> Optional[str]:
+        """Why the check did not run (an exception class name), else ``None``."""
+        return self._schema_check_error
 
     @property
     def mcp_annotations(self) -> Dict[str, Any]:

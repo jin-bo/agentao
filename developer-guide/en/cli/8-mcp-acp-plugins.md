@@ -98,12 +98,14 @@ For a connected server without `"trust": true` that marks some tools `readOnlyHi
     • Auth: n/a (stdio)
     • Tools: create_issue, get_file_contents, search_code
     • Not offered to the model (tool filter or name clash): delete_repo
+    • Property names some model APIs refuse in mcp_github_search_code: /properties/$filter (other_char '$')
     • Resources: (not declared)
 ```
 
 - **Command** (args quoted like a shell would) or **URL**, plus **Cwd**.
 - **Auth**: `n/a (stdio)`, `Authorization header`, `off ("oauth": false)`, or `OAuth: credentials stored` / `no credentials stored` / `login required — run /mcp login <name>`. "Credentials stored" means a record exists, not that its token still works; the summary line says whether the connection does.
 - **Tools** lists every tool the model can call. A tool the server offers but the session does not register (a tool filter, a name clash) is listed separately.
+- **Property names some model APIs refuse**, one line per tool whose input schema has property names outside `[A-Za-z0-9_.-]{1,64}`: each name's JSON-Pointer path and why (`other_char` with the characters, `non_ascii`, `too_long`, `empty`), at most five per tool. Some providers reject a whole request over one such name, even when the model would not call that tool; if requests fail with a tool schema error, look here first. The tool is still offered: this is a report, and the same warning is in `agentao.log`. A schema too deeply nested to check shows `schema not checked`.
 - **Resources** and **Resource templates** (first 10 each). Listing them sends requests to each connected server that declares them, so this view is slower than `/mcp list`. A failure on one server is shown on its own line.
 - **Skills**, for a server with `"skills": true`: every skill, tagged `(active)` or `(disabled)` for this session, and `(unavailable: …)` when it cannot be loaded.
 

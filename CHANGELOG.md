@@ -11,6 +11,8 @@ _Targeting 0.5.26. Add entries under the relevant heading as work lands._
 
 ### Added
 
+- **Agentao reports MCP tool schemas with property names some model APIs refuse** (`docs/design/mcp-tool-schema-compat.md`, phase B; from pi-mono). A provider can reject a whole request because one tool's schema has a property named, say, `$vectorSearch` or `StartTime<`, even when the model would never call that tool. At registration, and at a `refresh_tools` re-list, every MCP tool's input schema is checked against `[A-Za-z0-9_.-]{1,64}`. A tool outside it gets one `agentao.log` warning (JSON-Pointer path and category: `other_char`, `non_ascii`, `too_long`, `empty`), and `/mcp verbose` lists it under its server. **This is a report only: the tool is offered exactly as before.** Whether an endpoint really refuses a kind of name is not yet established, so nothing is excluded. Definitions named `default`, `enum` or `const` are walked (pi's check skips them). A schema nested deeper than 64 levels is reported as not checked. A check that fails never stops registration. `McpTool` now keeps the schema it was built with: a later change to the SDK `Tool` object no longer reaches `parameters`.
+
 ### Changed
 
 ### Fixed
