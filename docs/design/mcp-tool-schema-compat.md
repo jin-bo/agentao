@@ -1,6 +1,6 @@
 # MCP tool schemas that a provider may refuse
 
-Status: Implementation in progress. Phase B is implemented (`agentao/mcp/schema_compat.py`, unreleased); phase A is not yet built. Phases A and B passed design review. Target: 0.5.26 delivers phases A and B. Phase C is conditional (§2). Borrowed from pi-mono `3775f0fa2` ("declarability check").
+Status: Implementation in progress. Phases A and B are implemented, unreleased: B in `agentao/mcp/schema_compat.py`, A in `scripts/probe_tool_schema_compat.py` (not yet run against a live endpoint, so §6 is empty). Phases A and B passed design review. Target: 0.5.26 delivers phases A and B. Phase C is conditional (§2). Borrowed from pi-mono `3775f0fa2` ("declarability check").
 Twin: [mcp-tool-schema-compat.zh.md](mcp-tool-schema-compat.zh.md).
 
 Revision 2 (after review): the rule scope is per endpoint, not per wire (D3). The probe uses paired requests and has an `inconclusive` outcome (§5). Name repair can no longer reach around an exclusion (D7). The walk tells schema keywords from definition names (§3). The schema is checked and sent from one snapshot (§3). Output of untrusted names is bounded (D5). Thinking-binding tests cover both directions (§7).
@@ -109,7 +109,7 @@ Each request is the prompt "Reply with OK", with a small `max_tokens` and `tool_
 
 **Outcomes per group.** Decided in this order. The first rule that applies wins:
 
-1. **`inconclusive`:** the control failed, or either request hit a 429, a 5xx, a timeout, a network error, a quota error or a model-availability error.
+1. **`inconclusive`:** the control failed, or either request hit a 429, a 5xx, a timeout or a network error, or an error that does **not** name the tested property and reads as a rate limit, quota, billing, credentials or a missing model. Those are matched by specific phrases, never by single words, because a schema refusal can say "not supported" or "permission" too. A 400 / 422 that names the tested property is about the schema, whatever else it says.
 2. **`accepted`:** the control and the test request both succeeded.
 3. **`rejected`:** the control succeeded, and the test request failed twice with the same 400 or 422, and both error texts name the tested property, or its JSON path. For the `empty` group the name is the empty string, which a substring test would find in any text. There, only an error that states the property name is empty, or a structured error path that ends in an empty segment, counts.
 4. **`inconclusive`:** everything else. That includes a schema-shaped error that does not name the tested property.

@@ -1,6 +1,6 @@
 # 服务商可能拒绝的 MCP 工具 Schema
 
-状态：实现中。阶段 B 已实现（`agentao/mcp/schema_compat.py`，尚未发布）；阶段 A 尚未实现。阶段 A 和 B 已通过设计评审。目标版本：0.5.26 交付阶段 A 和 B；阶段 C 有条件进入（§2）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。
+状态：实现中。阶段 A 和 B 已实现，尚未发布：B 在 `agentao/mcp/schema_compat.py`，A 在 `scripts/probe_tool_schema_compat.py`（尚未对线上端点运行，所以 §6 为空）。阶段 A 和 B 已通过设计评审。目标版本：0.5.26 交付阶段 A 和 B；阶段 C 有条件进入（§2）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。
 英文版：[mcp-tool-schema-compat.md](mcp-tool-schema-compat.md)。
 
 第 2 版（评审后修订）：
@@ -127,7 +127,7 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 
 **每组的结果。** 按以下顺序判定，先满足的规则生效：
 
-1. **`inconclusive`：** 对照失败，或任一请求遇到 429、5xx、超时、网络错误、额度错误、模型不可用错误。
+1. **`inconclusive`：** 对照失败，或任一请求遇到 429、5xx、超时、网络错误，或者错误**没有**点名被测属性、且读来是限流、额度、计费、凭据或模型不存在的错误。后几类按具体短语匹配，不按单个词匹配，因为 schema 拒绝也可能出现"not supported""permission"之类的词。点名了被测属性的 400 / 422 一律视为与 schema 有关，不论其他措辞。
 2. **`accepted`：** 对照和测试请求都成功。
 3. **`rejected`：** 对照成功，且测试请求两次都以同一个 400 或 422 失败，且两次的错误文本都点名了被测属性或它的 JSON 路径。`empty` 组的属性名是空字符串，用子串判断会在任何文本里"找到"它。该组只认明确说明属性名为空的错误，或末段为空的结构化错误路径。
 4. **`inconclusive`：** 其余所有情况，包括像 schema 错误、但没有点名被测属性的错误。
