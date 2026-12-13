@@ -1,6 +1,6 @@
 # MCP tool schemas that a provider may refuse
 
-Status: Implementation in progress. Phases A and B are implemented, unreleased: B in `agentao/mcp/schema_compat.py`, A in `scripts/probe_tool_schema_compat.py` (first live run recorded in §6; revision 5 of §5, drafted from it, awaits review). Phases A and B passed design review. Target: 0.5.26 delivers phases A and B. Phase C is conditional (§2). Borrowed from pi-mono `3775f0fa2` ("declarability check").
+Status: Implementation in progress. Phases A and B are implemented, unreleased: B in `agentao/mcp/schema_compat.py`, A in `scripts/probe_tool_schema_compat.py` (first live run recorded in §6). Revision 5 of §5 has finished three rounds of design review, and the script that implements it four rounds of code review. Run 2 (§6) probed all ten groups and backs five top-level-only rules for one key; none is in effect until phase C is built. The canonical `base_url` of D3 is `agentao/llm/_base_url.py`, shared with the Messages adapter. Phases A and B passed design review. Target: 0.5.26 delivers phases A and B. Phase C is conditional (§2). Borrowed from pi-mono `3775f0fa2` ("declarability check").
 Twin: [mcp-tool-schema-compat.zh.md](mcp-tool-schema-compat.zh.md).
 
 Revision 2 (after review): the rule scope is per endpoint, not per wire (D3). The probe uses paired requests and has an `inconclusive` outcome (§5). Name repair can no longer reach around an exclusion (D7). The walk tells schema keywords from definition names (§3). The schema is checked and sent from one snapshot (§3). Output of untrusted names is bounded (D5). Thinking-binding tests cover both directions (§7).
@@ -9,7 +9,11 @@ Revision 3 (after review): D7 refuses any spelling that reads as an excluded too
 
 Revision 4 (after review): D7 accepts an exact offered name first, and treats an ambiguous match on excluded tools as a match. A new shared helper answers "does any spelling match", separately from repair's "which one tool". URLs inside error text are redacted too. The `empty` group is decided without substring matching. Only categories probed at both depths can back a phase C rule (§5).
 
-Revision 5 (draft, after the first live probe, 2026-12-12; not yet reviewed): Anthropic's refusal never names the property, only the `properties` map and the pattern, so §5 adds a second way to reach `rejected` (rule 3b). Anthropic checks only top-level property names, so a rule can be scoped to the top level when the evidence says so, and every category is now probed at both depths (ten groups). §6 records the run.
+Revision 5 (draft, after the first live probe, 2026-12-12; not yet reviewed): Anthropic's refusal never names the property, only the `properties` map and the pattern, so §5 adds a second way to reach `rejected` (rule 3b). Anthropic checks only top-level property names, so a rule can be scoped to the top level when the evidence says so, and every category is now probed at both depths (ten groups). §6 records the run. A rule's `base_url` is matched in a canonical form, because the runtime key holds the configured string and one endpoint has several spellings (D3).
+
+Revision 5, round 2 (after review): a `base_url` with user info, a query or a fragment has no canonical form, so it neither backs nor matches a rule (D3); dropping the query had merged different request targets. A rejection at both probed depths covers those two structures only, not "any depth" (§5). Rule 3b compares the status, the error path and the constraint, never the whole text, which carries a request id (§5). §7 resolves the `empty` group's conflict with 3b.
+
+Revision 5, round 3 (after review): canonicalization drops at most one trailing `/`, and a path with an empty segment has no canonical form (D3). Under 3a, a structured path to the property must match the tested location in both texts; under 3b, both texts state the same constraint (§5). The `empty` group no longer reads a credentials error as an empty property name (§5, *Consequences for the code*).
 
 ## 1. Problem
 
@@ -21,7 +25,7 @@ Agentao sends an MCP tool's `inputSchema` to the model unchanged:
 
 pi-mono recorded Anthropic rejecting a **whole request** because one tool had property names such as `$vectorSearch` or `StartTime<`. The rejection happens even when the model never intends to call that tool. One MCP server with such a schema would make every request in the session fail.
 
-What was verified locally: three tools built with the Python MCP SDK (`q`, a top-level `$vectorSearch`, a nested `filter.StartTime<`) reach the Anthropic request body unchanged. The rejection itself has not been reproduced against a live API.
+What was verified locally: three tools built with the Python MCP SDK (`q`, a top-level `$vectorSearch`, a nested `filter.StartTime<`) reach the Anthropic request body unchanged. Probe run 1 (§6) reproduced the rejection against the live API for **top-level** names. The same characters one level down were accepted.
 
 Tool **names** are not part of this problem. `mcp/tool.py` already sanitizes them and caps them at 64 characters (`MAX_TOOL_NAME_LEN`). This design covers **property names inside the schema** only.
 
@@ -77,7 +81,7 @@ A name can fall into more than one category. It is reported under each. These ca
 |---|---|---|
 | D1 | Never rewrite a property name. | The server expects its own names. A renamed argument changes what the call means, or fails at the server. |
 | D2 | Each category, and for `other_char` each character, is decided on its own. A rejection of `$` says nothing about `:` or about `non_ascii`. | Some providers accept non-ASCII names. Excluding on a wider rule than the evidence would cost tools that work. |
-| D3 | **Wire selection is unchanged. Compatibility is scoped per endpoint**, by the key `(api_format, base_url, model)`. This is the key the tool-image latch already uses (`runtime/chat_loop/_runner.py:1824`, `_tool_image_latch_key`). A rule never applies to a key on which the rejection was not established. A gateway that speaks `anthropic-messages` but was not probed stays report-only. | `llm/CLAUDE.md` forbids inferring the **wire** from a URL, a provider name or a model name. It does not forbid recording a **verified capability** per endpoint, and the image latch does exactly that. A per-wire rule would also exclude tools on gateways that accept them, or that were never tested. |
+| D3 | **Wire selection is unchanged. Compatibility is scoped per endpoint**, by the key `(api_format, base_url, model)`. This is the key the tool-image latch already uses (`runtime/chat_loop/_runner.py:1824`, `_tool_image_latch_key`). A rule never applies to a key on which the rejection was not established. A gateway that speaks `anthropic-messages` but was not probed stays report-only. **A rule matches on a canonical `base_url`, not on the configured string.** Only a URL with no user info, no query and no fragment has a canonical form. To get it, (1) apply the wire's own trimming to the configured string, exactly as the adapter does (for `anthropic-messages`, `llm/_anthropic_messages.py:571–586`: a trailing `/`, then a trailing `/v1`), through one function that the adapter and the lookup both call; then (2) lowercase scheme and host, and drop the default port. If the path now holds an empty segment (`//` anywhere, including at the end), the URL has no canonical form; otherwise drop **one** trailing `/`. A `base_url` with user info, a query or a fragment, or one that does not parse, has **no** canonical form: no rule matches it, a probe run against it cannot back a rule, and it stays report-only. The rule table stores the canonical form, and the runtime canonicalizes `llm.base_url` the same way before it looks one up. | `llm/CLAUDE.md` forbids inferring the **wire** from a URL, a provider name or a model name. It does not forbid recording a **verified capability** per endpoint, and the image latch does exactly that. A per-wire rule would also exclude tools on gateways that accept them, or that were never tested. A query is never dropped to make a match: the adapter checks for `/v1` on the raw string, so `…/v1?tenant=A` is not trimmed, and the SDK sends it to a different target than `…/v1?tenant=B` or `…/v1`. Dropping the query first would let one rule cover endpoints nobody probed. Slashes are the same kind of case: the SDKs keep a doubled slash, so `/gateway/` and `/gateway//` (Chat Completions), or `/gateway/v1` and `/gateway///v1` (Messages, which the adapter trims to `/gateway//`), reach different paths. Stripping every trailing `/` would merge them. |
 | D4 | The check runs where tools are registered: in `tooling/mcp_tools.py::_register_entries`, which serves the first registration and a refresh alike. It never triggers a `tools/list`. | A server is listed again only when it opted in with `"refresh_tools": true` (`mcp-tool-list-changed.md` D1). The check must not turn on dynamic refresh by itself. |
 | D5 | Phase B reports in two places, both treating property names as untrusted text. **`agentao.log`**: one warning per affected tool at registration, with control characters escaped so that a warning is one line. **`/mcp verbose`**: one line per affected tool, through the existing `cli/commands/mcp_verbose.py::_clean`, which already strips terminal controls and applies `rich.markup.escape`; nothing escapes it a second time. Both cap a path at 120 characters and a tool at 5 findings, and say how many were left out. Nothing is printed to the console at startup. | A server publishes these names, but they can still hold newlines, terminal control sequences, Rich markup or very long strings. A second `escape` over `_clean`'s output would show the backslashes. Report-only must not add noise to every session. |
 | D6 | Phase C: `McpTool.declarable(key) -> bool` answers from `schema_findings` and the rules recorded for `key`. `ToolRegistry.to_openai_format` gains a `key=` argument and leaves out a tool that is not declarable. Every caller passes it: `_runner.py:471`, `_runner.py:559` and `agent.py:2000`. | One predicate, read at the one place that builds the request's tool list. A `/provider` or `/model` switch changes the key, and the next request picks it up. |
@@ -116,14 +120,16 @@ Each request is the prompt "Reply with OK", with a small `max_tokens` and `tool_
 
 1. **`inconclusive`:** the control failed, or either request hit a 429, a 5xx, a timeout or a network error, or an error that does **not** name the tested property and reads as a rate limit, quota, billing, credentials or a missing model. Those are matched by specific phrases, never by single words, because a schema refusal can say "not supported" or "permission" too. A 400 / 422 that names the tested property is about the schema, whatever else it says.
 2. **`accepted`:** the control and the test request both succeeded.
-3. **`rejected`:** the control succeeded, the test request failed twice with the same 400 or 422, and both error texts satisfy **one** of:
+3. **`rejected`:** the control succeeded, the test request failed twice with the same status, 400 or 422, and both error texts satisfy the **same one** of a or b, with the same evidence. Under 3a both name the tested property, and where a text gives a structured path to it, or to the `properties` map that holds it, that path must be the tested location (`…properties.<name>` with no further `properties` segment for a top-level group, `…properties.filter.properties.<name>` for a nested one) and the same in both texts. A text that names the property without a path still counts, but only **in context**: the name quoted, or right after "property", "field", "key", "parameter" or "argument", or after `properties.`. URLs are removed first, and rule 1's exemption uses the same test, so `查询模型失败` does not name `查询`, and a name inside a link names nothing.
+
+   **Where the evidence is read.** Paths are read from the error body's `message` and `param`, field by field, then merged: the same path in both counts once, and **any** path other than the tested map, or a path through the tested property, invalidates the attempt for 3a and 3b alike. A path with no schema root counts too: one that starts at `properties` is read from the schema root and placed like any other; one that starts anywhere else has no known place and invalidates the attempt. An explicit tool index must be `0`, since the probe sends one tool. Only these forms are read; anything less certain is `inconclusive`. Paths are found in a copy normalized for that purpose; the constraint is read from the original `message`. Under 3b both give the same `properties` path, compared after normalizing it to dotted segments (`tools.0.custom.input_schema.properties`), and both state the **same** name constraint: the error body's whole `message`, compared exactly as the server wrote it, whitespace, quoted parts and case included (it holds no request id; without a body, the whole error text). A constraint that cannot be read whole (it ends in `:`, a quote is left open, or "pattern" has nothing quoted after it) is `inconclusive`. **The rest of the text is not compared:** two identical refusals differ in their request id, and can differ in a timestamp or a trace id.
    - **a. They name the tested property**, or its JSON path. For the `empty` group the name is the empty string, which a substring test would find in any text. There, only an error that states the property name is empty, or a structured error path that ends in an empty segment, counts.
-   - **b. They point at the tested level's property-name constraint.** Both texts (i) name the error path of the `properties` map **at the tested depth**: for a top-level group, a path that ends in `input_schema.properties` (or the wire's equivalent, such as `parameters.properties`) with no further `properties` segment; for a nested group, one that continues into `properties.filter.properties`. And (ii) they state a constraint on property **names or keys**: the phrase "property key(s)" or "property name(s)" together with "pattern", "match" or "must", or the pattern string itself. The cell shows `rejected (constraint)`, so a reader can tell it from 3a.
+   - **b. They point at the tested level's property-name constraint.** Both texts (i) name the error path of the `properties` map **at the tested depth**: for a top-level group, a path that ends in `input_schema.properties` (or the wire's equivalent, such as `parameters.properties`) with no further `properties` segment; for a nested group, one that continues into `properties.filter.properties`. And (ii) they state a constraint on property **names or keys**: the phrase "property key(s)" or "property name(s)" together with "pattern", "match" or "must". A pattern quoted on its own does not count, because nothing ties it to property names ("Model ID must match '^[A-Z]+$'"). The cell shows `rejected (constraint)`, so a reader can tell it from 3a.
 4. **`inconclusive`:** everything else. That includes a schema-shaped error that neither names the tested property nor points at the tested level's name constraint.
 
-Why rule 3b is enough evidence. The control and the test differ in one property name and nothing else. The control succeeded, and the test failed twice with the identical status and text. The text places the fault at the `properties` map of exactly that level, as a constraint on names. An endpoint that does not repeat the offending name is under-reporting, not unclear about the cause. Rule 3b still refuses two weaker cases: an error that points at another level, and a generic "invalid tool schema" that states no name constraint. Both stay `inconclusive`.
+Why rule 3b is enough evidence. The control and the test differ in one property name and nothing else. The control succeeded, and the test failed twice with the same status, the same error path and the same constraint. The text places the fault at the `properties` map of exactly that level, as a constraint on names. An endpoint that does not repeat the offending name is under-reporting, not unclear about the cause. Rule 3b still refuses two weaker cases: an error that points at another level, and a generic "invalid tool schema" that states no name constraint. Both stay `inconclusive`.
 
-The script outputs one Markdown table to paste into §6. It records the date, the SDK versions, and for a rejection the status and the first 200 characters of the error. The report shows the endpoint as scheme and host only. User info, path and query are dropped, since a compatible gateway can carry a credential or a tenant in them. The full `base_url` is used only inside the rule key (D3), never printed. Error text goes through four steps, in this order: (1) every URL in it is reduced to scheme and host, the same as the endpoint column, because a gateway can echo the full `base_url`, and `security/secret_scan.py::redact` matches known credential shapes, not arbitrary user info, paths or queries; (2) `redact`; (3) control characters stripped; (4) `|` escaped for the table cell.
+The script outputs one Markdown table to paste into §6. It records the date, the SDK versions, and for a rejection the status and the first 200 characters of the error. The report shows the endpoint as scheme and host only. User info, path and query are dropped, since a compatible gateway can carry a credential or a tenant in them. The configured `base_url` is never printed. The one exception is `--show-base-url`, which prints its canonical form (D3), without user info, query or fragment, and only for a `base_url` that has one. Error text goes through four steps, in this order: (1) every URL in it is reduced to scheme and host, the same as the endpoint column, because a gateway can echo the full `base_url`, and `security/secret_scan.py::redact` matches known credential shapes, not arbitrary user info, paths or queries; (2) `redact`; (3) control characters stripped; (4) `|` escaped for the table cell.
 
 **Adopting a rule.** Only a `rejected` outcome, by 3a or 3b, can back a rule. The rule's scope is exactly what the evidence covers:
 
@@ -133,25 +139,25 @@ The script outputs one Markdown table to paste into §6. It records the date, th
 
 | Top level | Nested | Rule |
 |---|---|---|
-| rejected | rejected | any depth |
+| rejected | rejected | **the two probed structures** |
 | rejected | accepted | **top level only** |
 | accepted | rejected | none (report only): no evidence for how such an endpoint walks the schema |
 | any `inconclusive` | | none (report only) |
 
-  A **top-level-only** rule excludes a tool only when one of its findings for that category sits directly in the input schema's `properties` map (`Finding.path == ("properties", name)`). A name deeper down, under `$defs`, `items` or a combinator, stays report-only, because only `properties.filter.properties` was shown to be accepted, not every other place.
+  A rule excludes a tool only for a finding of that category whose `Finding.path` has a probed shape. **Top level only:** `("properties", name)`. **The two probed structures:** that, or `("properties", <object property>, "properties", name)`. Every other place stays report-only, whatever the rule: a deeper `properties` chain, `$defs`, `items`, a combinator, a root `$ref`. Two rejections do not show that an endpoint checks everywhere. It may walk `properties` recursively and still skip an unreferenced `$defs` or an `items` schema, and the check here would then exclude a tool that works. A further structure is covered only once a probe group covers it (Q4).
 
-A PR that adopts a rule adds the row to §6 and the rule entry in the same change.
+A rule entry must point at a result row in §6. The row may land first, in its own change; the PR that adopts the rule then cites that merged row.
 
-**Consequences for the code (not part of this draft's change):**
-- `scripts/probe_tool_schema_compat.py`: three more nested groups (ten in all), rule 3b in `classify`, the `rejected (constraint)` cell, and a table header with one column per group.
+**Consequences for the code.** The script items are done (revision 5); the phase B item is still open:
+- `scripts/probe_tool_schema_compat.py` (done): the `empty` group was tightened. The revision 4 script read `Invalid API key: empty value` and `API key must not be empty` as `rejected`, because `_EMPTY_NAME` took a bare "key" near "empty" for an empty property name, and that hit then triggered rule 1's exemption for errors that name the property, so the credentials phrases were never checked. Now an empty-name statement must say "property" ("property name", "property key"), and for the `empty` group rule 1's exemption does not apply; an empty-segment path still counts. Rule 3 reads error paths from the error body's own `message` and `param`, not from the `repr` of the body, so quotes that the `repr` adds cannot change a path, and it removes URLs before it looks for paths. Also: three more nested groups (ten in all), rule 3b in `classify`, the `rejected (constraint)` cell, and a table header with one column per group. A `--show-base-url` flag prints the canonical `base_url` (D3) in place of the host, for a run whose result is to back a rule. For a `base_url` with no canonical form it prints the host and marks the row as unable to back a rule. It is off by default, because a path can carry a tenant; the maintainer turns it on only for an endpoint whose path is not secret. A rule row in §6 must come from such a run.
 - Phase B's report: say at which depth each finding sits. Where a verified rule exists for the current key, say whether that endpoint is known to accept the name there. For Anthropic, today's warnings about nested names describe something that endpoint accepts.
 
 ## 6. Results
 
-The table the script prints. `tests/test_probe_tool_schema_compat.py` pins its header to the first `| Date |` line of this doc, so it stays first in §6 until the script changes.
+The table the script prints. `tests/test_probe_tool_schema_compat.py` pins its header to the first `| Date |` line of this doc, so it stays first in §6. It has one column per group of revision 5.
 
-| Date | Endpoint | api_format | Model | `$` top | `$` nested | `<` top | `<` nested | non_ascii | too_long | empty |
-|---|---|---|---|---|---|---|---|---|---|---|
+| Date | Endpoint | api_format | Model | `$` top | `$` nested | `<` top | `<` nested | non_ascii top | non_ascii nested | too_long top | too_long nested | empty top | empty nested |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 
 **Run 1, 2026-12-12.** `--provider CLAUDE`, 19 requests. agentao 0.5.25.dev0, openai 2.24.0, anthropic 1.7.0. Outcomes are as the script classified them under the **revision 4 rules**. The column on the right shows what rule 3b of this draft would give. Nested `non_ascii`, `too_long` and `empty` were not probed in this run.
 
@@ -175,21 +181,52 @@ What the run shows:
 - **The endpoint checks top-level property names only.** `$` and `<` are refused at the top level and accepted one level down, in `filter.properties`. The error path, `input_schema.properties`, says the same thing.
 - **Its constraint is the pattern pi uses.** The error quotes `^[a-zA-Z0-9_.-]{1,64}$` exactly, which matches §3's report rule for the top-level map.
 
-**Rules this run would back under revision 5**, once this draft is reviewed. Key: `(anthropic-messages, https://api.anthropic.com, claude-sonnet-5-5)`.
-- `other_char` `$`: top level only.
-- `other_char` `<`: top level only.
-- `non_ascii`, `too_long`, `empty`: none yet. They are rejected at the top level, but their nested pair has not been probed (run 2).
+**Rules run 1 pointed to.** Run 1 suggested top-level-only rules for `$` and `<`, and could not say anything about the other three categories, whose nested pair it did not probe. Its configured `base_url` was `https://api.anthropic.com/v1`, whose canonical form (D3) is the host alone; run 2 confirmed that key.
 
-Verified rules: none. Adoption waits for the review of revision 5, then a second run with all ten groups.
+**Run 2, 2026-12-13.** `--provider CLAUDE --show-base-url`, all ten groups, 25 requests (ten controls, ten tests, one repeat for each of the five refusals). Revision 5 script. agentao 0.5.25.dev0, openai 2.24.0, anthropic 1.7.0. The configured `base_url` was again `https://api.anthropic.com/v1`; the endpoint column is its canonical form.
+
+| Date | Endpoint | api_format | Model | `$` top | `$` nested | `<` top | `<` nested | non_ascii top | non_ascii nested | too_long top | too_long nested | empty top | empty nested |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | rejected (constraint) | accepted | rejected (constraint) | accepted | rejected (constraint) | accepted | rejected (constraint) | accepted | rejected (constraint) | accepted |
+
+Every refusal had the same message as in run 1, twice per group; the two refusals differed only in their request id:
+
+```text
+400 invalid_request_error: tools.0.custom.input_schema.properties: Property keys should match pattern '^[a-zA-Z0-9_.-]{1,64}$'
+```
+
+What run 2 shows:
+- **All five categories of tested name are refused at the top level and accepted in `properties.filter.properties`.** Other nested structures (a deeper `properties` chain, `$defs`, `items`, combinators, a root `$ref`) are not yet verified (Q4).
+- **The result repeats run 1** for the seven groups both runs probed.
+
+**Rules run 2 backs** under the depth table of §5 (top level rejected, nested accepted: **top level only**). Key: `(anthropic-messages, https://api.anthropic.com, claude-sonnet-5-5)`.
+
+| Category | Rule |
+|---|---|
+| `other_char` `$` | top level only |
+| `other_char` `<` | top level only |
+| `non_ascii` | top level only |
+| `too_long` | top level only |
+| `empty` | top level only |
+
+`other_char` covers only the two characters probed (D2). A tool with any other ASCII character outside the rule, such as `:` or a space, stays report-only on this key.
+
+Verified rules: the five above, for that key only. None is in effect yet: phase C, which reads them, is not built (§2). Its PR adds the rule entries and points them at this row.
 
 ## 7. Tests
 
 - **Probe script, offline:**
   - without `--yes` it sends no request (a transport that fails on any call).
   - each row of the outcome order in §5 is decided right, including the overlaps: the test succeeds while the control fails (`inconclusive`), and two 429s whose text names `parameters` (`inconclusive`).
-  - the report drops user info, path and query from the endpoint, and escapes `|` and control characters in error text.
+  - the report drops user info, path and query from the endpoint, and escapes `|` and control characters in error text. With `--show-base-url` it prints the canonical form (D3); a `base_url` with user info, a query or a fragment prints the host only, marked as unable to back a rule.
+  - rule 3b: Anthropic's run 1 text is `rejected (constraint)` for a top-level group and `inconclusive` for a nested one (its path stops at the top-level map); a text that points at the right level but states no name constraint ("invalid tool schema") is `inconclusive`; a text naming the property is still 3a, `rejected`.
+  - the depth table of §5: each of its four rows gives the documented rule.
+  - two refusals with the same status, path and constraint but a different request id are `rejected` (3a and 3b alike); two with a different `properties` path are `inconclusive`.
+  - 3a with structured paths: `input_schema.properties.$vectorSearch: invalid key` then `input_schema.properties.filter.properties.$vectorSearch: invalid key` is `inconclusive` (paths differ); the second text twice is `inconclusive` for the top-level `$` group (wrong location) and `rejected` for the nested one.
+  - 3b with the same path but a different constraint in the two texts is `inconclusive`.
+  - the `empty` group: `Invalid API key: empty value` and `API key must not be empty` are `inconclusive` (credentials), not `rejected`; `Property names must be non-empty` is still `rejected`.
   - an error text that echoes the full `base_url` (user info, a tenant path, a query) comes out with scheme and host only.
-  - an `empty`-group error that does not state an empty name is `inconclusive`, though the empty string is a substring of it.
+  - an `empty`-group error that neither states an empty name nor meets 3b is `inconclusive`, though the empty string is a substring of it. The run 1 text, which meets 3b, is `rejected (constraint)` for the top-level `empty` group and `inconclusive` for the nested one.
 - **`find_undeclarable`:**
   - finds a bad name at the top level, nested in `properties`, under `items`, under each of `allOf` / `anyOf` / `oneOf`, and under `$defs`.
   - finds it under definitions named `default`, `enum`, `const` and `properties`, and under `patternProperties.default`. These are the cases pi misses.
@@ -203,6 +240,9 @@ Verified rules: none. Adoption waits for the review of revision 5, then a second
 - **Refresh:** the check runs again only for a server with `"refresh_tools": true`.
 - **Phase C, with a rule table that a test injects:**
   - The tool is left out of the request for the affected key and offered for other keys, including another `base_url` with the same `api_format`.
+  - Canonical `base_url` (D3): with a rule for `https://api.anthropic.com`, a configured `https://API.anthropic.com:443/v1/` matches on `anthropic-messages`, and `https://api.anthropic.com/v1` on `openai-completions` does not (that wire keeps its path). `…/v1?tenant=A`, `https://user:pw@api.anthropic.com` and a URL with a fragment match no rule; `/gateway/` and `/gateway` share a key on Chat Completions, `/gateway//` has none; `/gateway/v1` gives `/gateway` on Messages, `/gateway///v1` has none; the canonicalizing function and the adapter's trimming agree on every case (one function).
+  - A **top-level-only** rule excludes a tool with a bad name directly in `properties`, and offers a tool whose only bad name sits under `properties.filter.properties`, `$defs`, `items` or a root `allOf`.
+  - A **two-structures** rule also excludes `properties.filter.properties.<name>`, and still offers a tool whose only bad name sits three `properties` levels down, under `$defs`, under `items` or in a root `allOf`.
   - A `/provider` or `/model` switch changes which tools are offered, starting with the next request.
   - An exact call to an excluded tool is refused and keeps its name. With `mcp_demo_deploy` offered and `mcp_demo_deploy_tool` excluded, a call to `mcp_demo_deploy_tool` is refused, not run as `mcp_demo_deploy`. This holds in history (`normalize_tool_calls`) and in the planner alike.
   - The four D7 cases (prefix `mcp_demo_` omitted), each in history (`normalize_tool_calls`) and in the planner:
@@ -232,4 +272,5 @@ Verified rules: none. Adoption waits for the review of revision 5, then a second
   - **Why the table:** its evidence can be audited, it costs no failed request, and it is not coupled to the retry path.
   - **What it costs:** it covers only the endpoints the maintainers probed, and goes stale as models change.
   - **A runtime latch, like the tool-image one (`_tool_image_latch`), is deferred.** It would conflict with D11, because the tool list would change after a failed request. It would also add a third reading of a 400 next to the existing image recovery and tool-schema error check (`runtime/chat_loop/_runner.py:1637–1652`, `_is_tool_schema_error`), and that interaction needs a design of its own.
+- **Q4. Structures the probe has not covered.** The probe covers two: a name directly in `properties`, and one in an object property's `properties`. Run 1 shows Anthropic checks the first and accepts the second. No run yet shows what happens to a bad name in a deeper `properties` chain, under `$defs`, under `items`, in a root `allOf` / `anyOf` / `oneOf` branch, or behind a root `$ref`. Every rule leaves such a tool offered and report-only, which is today's behaviour: if the endpoint does check there, the request fails as it does now. A probe group per structure can settle it.
 - Not built: rewriting names (D1), routing excluded tools through code mode, and checking schema features other than property names.

@@ -56,6 +56,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from ._cancellable import CancellableStream
 from ._api_format import ANTHROPIC_MESSAGES
+from ._base_url import anthropic_sdk_base_url
 from ._cache_control import apply_cache_control
 from ._image_parts import (
     describe_part,
@@ -569,14 +570,13 @@ class AnthropicMessagesAdapter:
                 "environment: pip install 'anthropic>=1.6.0'"
             ) from exc
         base_url = self._owner.base_url
-        # The SDK posts to ``<base_url>/v1/messages``. A base URL carried over
-        # from the OpenAI-compatible endpoint ends in ``/v1`` and would 404 as
-        # ``/v1/v1/messages``.
+        # The SDK posts to ``<base_url>/v1/messages``; a trailing ``/v1``
+        # would 404 as ``/v1/v1/messages``. One function decides, shared with
+        # whatever keys state on the endpoint (``_base_url.py``).
         # ``reconfigure(base_url=None)`` is a documented path ("clears it to
         # the SDK default"); the SDK takes ``None`` to mean exactly that.
-        trimmed = base_url.rstrip("/") if isinstance(base_url, str) else None
-        if trimmed is not None and trimmed.endswith("/v1"):
-            trimmed = trimmed[: -len("/v1")]
+        trimmed, dropped_v1 = anthropic_sdk_base_url(base_url)
+        if dropped_v1:
             self._owner.logger.info(
                 "anthropic-messages: dropped the trailing /v1 from base_url "
                 "(the SDK appends /v1/messages itself)"

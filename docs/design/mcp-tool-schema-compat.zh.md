@@ -1,6 +1,6 @@
 # 服务商可能拒绝的 MCP 工具 Schema
 
-状态：实现中。阶段 A 和 B 已实现，尚未发布：B 在 `agentao/mcp/schema_compat.py`，A 在 `scripts/probe_tool_schema_compat.py`（首次线上运行已记录在 §6；据此起草的 §5 第 5 版待评审）。阶段 A 和 B 已通过设计评审。目标版本：0.5.26 交付阶段 A 和 B；阶段 C 有条件进入（§2）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。
+状态：实现中。阶段 A 和 B 已实现，尚未发布：B 在 `agentao/mcp/schema_compat.py`，A 在 `scripts/probe_tool_schema_compat.py`（首次线上运行已记录在 §6）。§5 第 5 版已完成三轮设计评审，实现它的探测脚本经过了四轮代码评审。第 2 次运行（§6）探测了全部十组，为一个键支撑五条只限顶层的规则；阶段 C 实现之前，它们都不生效。D3 的规范化 `base_url` 在 `agentao/llm/_base_url.py`，与 Messages 适配器共用。阶段 A 和 B 已通过设计评审。目标版本：0.5.26 交付阶段 A 和 B；阶段 C 有条件进入（§2）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。
 英文版：[mcp-tool-schema-compat.md](mcp-tool-schema-compat.md)。
 
 第 2 版（评审后修订）：
@@ -31,6 +31,18 @@
 - Anthropic 的拒绝报错从不点名属性，只给出 `properties` 映射的路径和名称约束，所以 §5 新增第二条判为 `rejected` 的途径（规则 3b）。
 - Anthropic 只检查顶层属性名，所以证据支持时，规则可以只限顶层；每个类别都改为两种位置都探测（共十组）。
 - §6 记录这次运行。
+- 规则的 `base_url` 按规范形式匹配：运行时的键是配置里的原始字符串，而同一个端点有好几种写法（D3）。
+
+第 5 版第 2 轮（评审后修订）：
+- 带用户信息、查询参数或片段的 `base_url` 没有规范形式，既不能支撑规则，也不匹配任何规则（D3）。原先先去掉查询参数，会把不同的请求目标合并成一个。
+- 两种探测位置都被拒绝，只覆盖这两种结构，不再推出"任意位置"（§5）。
+- 规则 3b 比较状态码、错误路径和名称约束，不比较全文，因为全文里带请求 ID（§5）。
+- §7 消除了 `empty` 组与 3b 的冲突。
+
+第 5 版第 3 轮（评审后修订）：
+- 规范化最多去掉一个末尾的 `/`；路径里有空段的 URL 没有规范形式（D3）。
+- 按 3a，若文本给出指向属性的结构化路径，两次的路径都必须是被测位置；按 3b，两次说明的名称约束必须相同（§5）。
+- `empty` 组不再把凭据错误当成空属性名（§5"对代码的影响"）。
 
 ## 1. 问题
 
@@ -42,7 +54,7 @@ Agentao 把 MCP 工具的 `inputSchema` 原样发给模型：
 
 pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` 这类参数名，Anthropic 就拒绝了**整个请求**，即使模型根本不打算调用这个工具。一个 MCP 服务器带了这样的 schema，会让会话里的每个请求都失败。
 
-本地已验证的部分：用 Python MCP SDK 构造三个工具（`q`、顶层 `$vectorSearch`、嵌套 `filter.StartTime<`），它们都原样进入了 Anthropic 请求体。拒绝本身还没有对线上 API 复现。
+本地已验证的部分：用 Python MCP SDK 构造三个工具（`q`、顶层 `$vectorSearch`、嵌套 `filter.StartTime<`），它们都原样进入了 Anthropic 请求体。第 1 次探测（§6）已对线上 API 复现了**顶层**属性名的拒绝；同样的字符放到下一层则被接受。
 
 工具**名**不在本问题之内：`mcp/tool.py` 已经清洗工具名，并限制在 64 个字符以内（`MAX_TOOL_NAME_LEN`）。本设计只处理 **schema 里的属性名**。
 
@@ -98,7 +110,7 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 |---|---|---|
 | D1 | 永不改写属性名 | 服务器只认它自己的名字。改了名的参数会改变调用的含义，或在服务器端失败 |
 | D2 | 每个类别、以及 `other_char` 中的每个字符，单独判定。`$` 被拒，不说明 `:` 或 `non_ascii` 会被拒 | 有的服务商接受非 ASCII 参数名。按比证据更宽的规则排除，会让本来能用的工具不可用 |
-| D3 | **线路选择不变；兼容性按端点区分**，键为 `(api_format, base_url, model)`，与工具图片闩锁现有的键相同（`runtime/chat_loop/_runner.py:1824`，`_tool_image_latch_key`）。规则从不作用于未证实拒绝的键。以 `anthropic-messages` 访问、但没探测过的网关只报告 | `llm/CLAUDE.md` 禁止从 URL、服务商名或模型名推断**线路**，但不禁止按端点记录**已证实的能力**，图片闩锁就是这样做的。按线路定规则，会在接受这些工具或从没测过的网关上也排除它们 |
+| D3 | **线路选择不变；兼容性按端点区分**，键为 `(api_format, base_url, model)`，与工具图片闩锁现有的键相同（`runtime/chat_loop/_runner.py:1824`，`_tool_image_latch_key`）。规则从不作用于未证实拒绝的键。以 `anthropic-messages` 访问、但没探测过的网关只报告。**规则按规范化的 `base_url` 匹配，而不是配置里的原始字符串。**只有不含用户信息、查询参数和片段的 URL 才有规范形式。规范化分两步：（1）对配置里的原始字符串做该线路自己的裁剪，与适配器完全一致（`anthropic-messages` 见 `llm/_anthropic_messages.py:571–586`：先去掉末尾的 `/`，再去掉末尾的 `/v1`），适配器和查表调用同一个函数；（2）协议和主机名转小写，去掉默认端口。如果此时路径里有空段（任意位置出现 `//`，包括末尾），该 URL 没有规范形式；否则去掉**一个**末尾的 `/`。带用户信息、查询参数或片段、或者无法解析的 `base_url` **没有**规范形式：不匹配任何规则，对它的探测也不能支撑规则，只报告。规则表存规范形式，运行时查表前也把 `llm.base_url` 按同样方式规范化 | `llm/CLAUDE.md` 禁止从 URL、服务商名或模型名推断**线路**，但不禁止按端点记录**已证实的能力**，图片闩锁就是这样做的。按线路定规则，会在接受这些工具或从没测过的网关上也排除它们。不能为了匹配而去掉查询参数：适配器在原始字符串上判断 `/v1`，所以 `…/v1?tenant=A` 不会被裁剪，SDK 发往的目标与 `…/v1?tenant=B`、`…/v1` 都不同。先去掉查询参数，一条规则就会覆盖没人探测过的端点。斜杠也是同类情况：SDK 会保留重复的斜杠，所以 `/gateway/` 和 `/gateway//`（Chat Completions），或 `/gateway/v1` 和 `/gateway///v1`（Messages，适配器会把后者裁剪成 `/gateway//`），请求的路径都不同。去掉所有末尾 `/` 会把它们合并 |
 | D4 | 检查在注册工具的地方运行，即 `tooling/mcp_tools.py::_register_entries`，首次注册和刷新共用这一处。检查本身从不触发 `tools/list` | 只有声明了 `"refresh_tools": true` 的服务器才会被重新列出（`mcp-tool-list-changed.md` D1）。兼容性检查不能自己打开动态刷新 |
 | D5 | 阶段 B 在两处报告，都把属性名当作不可信文本。**`agentao.log`**：注册时每个受影响的工具一条警告，控制字符转义，保证一条警告只占一行。**`/mcp verbose`**：每个受影响的工具一行，经过现有的 `cli/commands/mcp_verbose.py::_clean`，它已经去掉终端控制字符并调用了 `rich.markup.escape`，不要再转义一次。两处都把路径截到 120 个字符、每个工具最多列 5 条，并注明省略了几条。启动时不往控制台打印 | 这些名字是服务器公开的，但仍可能含换行、终端控制序列、Rich 标记或超长字符串。对 `_clean` 的输出再 `escape` 一次，会把反斜杠显示出来。只报告的阶段不应给每个会话添噪音 |
 | D6 | 阶段 C：`McpTool.declarable(key) -> bool` 根据 `schema_findings` 和该 `key` 下记录的规则作答。`ToolRegistry.to_openai_format` 新增 `key=` 参数，不可声明的工具不放进列表。所有调用方都传这个参数：`_runner.py:471`、`_runner.py:559`、`agent.py:2000` | 一个判定函数，只在构建请求工具列表的那一处读取。`/provider` 或 `/model` 切换会改变键，下一次请求即生效 |
@@ -137,14 +149,16 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 
 1. **`inconclusive`：** 对照失败，或任一请求遇到 429、5xx、超时、网络错误，或者错误**没有**点名被测属性、且读来是限流、额度、计费、凭据或模型不存在的错误。后几类按具体短语匹配，不按单个词匹配，因为 schema 拒绝也可能出现"not supported""permission"之类的词。点名了被测属性的 400 / 422 一律视为与 schema 有关，不论其他措辞。
 2. **`accepted`：** 对照和测试请求都成功。
-3. **`rejected`：** 对照成功，测试请求两次都以同一个 400 或 422 失败，且两次的错误文本满足以下**之一**：
+3. **`rejected`：** 对照成功，测试请求两次都以同一个状态码（400 或 422）失败，且两次的错误文本满足 a、b 中的**同一条**，证据也相同。按 3a，两次都点名被测属性；若文本给出指向该属性、或指向容纳它的 `properties` 映射的结构化路径，该路径必须是被测位置（顶层组为 `…properties.<name>`，前面不再有别的 `properties` 段；嵌套组为 `…properties.filter.properties.<name>`），且两次相同。只点名属性、不带路径的文本仍然算数，但必须**有上下文**：名字带引号，或紧跟在 "property"、"field"、"key"、"parameter"、"argument" 之后，或跟在 `properties.` 之后。先去掉 URL，规则 1 的豁免也用同一套判断，所以 `查询模型失败` 不算点名 `查询`，链接里的名字也不算点名。
+
+   **证据从哪里读。** 路径从错误正文的 `message` 和 `param` 里分字段读取，再合并：两处给出的相同路径只算一次；只要出现被测映射、或经过被测属性的路径**以外**的任何路径，这次尝试对 3a 和 3b 都作废。不带 schema 根的路径同样算数：从 `properties` 开始的，按从 schema 根开始读取，和其他路径一样检查位置；从别处开始的，位置无法确定，这次尝试作废。明确给出的工具索引必须是 `0`，因为探测只发一个工具。只读这些形式；不够确定的一律判 `inconclusive`。路径在专为找路径而规范化的副本里查找；约束从原始的 `message` 里读。按 3b，两次给出同一条 `properties` 路径（规范化为点分段后比较，如 `tools.0.custom.input_schema.properties`），且说明了**相同的**名称约束：错误正文里完整的 `message`，完全按服务端写的原样比较，空白、引号内的内容和大小写都保留（它不含请求 ID；没有正文时，用完整的错误文本）。无法完整读出的约束（以 `:` 结尾、引号没闭合、或 "pattern" 后面没有引用的内容）判为 `inconclusive`。**文本的其余部分不比较：**两次相同的拒绝，请求 ID 不同，时间戳或追踪 ID 也可能不同。
    - **a. 点名了被测属性**或它的 JSON 路径。`empty` 组的属性名是空字符串，用子串判断会在任何文本里"找到"它。该组只认明确说明属性名为空的错误，或末段为空的结构化错误路径。
-   - **b. 指向被测那一层的属性名约束。** 两次文本都 (i) 给出**被测深度**上 `properties` 映射的错误路径：顶层组要求路径以 `input_schema.properties`（或该线路的等价写法，如 `parameters.properties`）结尾，后面不再有 `properties` 段；嵌套组要求路径继续进入 `properties.filter.properties`。并且 (ii) 说明了对属性**名或键**的约束：出现 "property key(s)" 或 "property name(s)"，并伴有 "pattern"、"match" 或 "must"，或者直接引用了正则字符串。单元格显示 `rejected (constraint)`，便于和 3a 区分。
+   - **b. 指向被测那一层的属性名约束。** 两次文本都 (i) 给出**被测深度**上 `properties` 映射的错误路径：顶层组要求路径以 `input_schema.properties`（或该线路的等价写法，如 `parameters.properties`）结尾，后面不再有 `properties` 段；嵌套组要求路径继续进入 `properties.filter.properties`。并且 (ii) 说明了对属性**名或键**的约束：出现 "property key(s)" 或 "property name(s)"，并伴有 "pattern"、"match" 或 "must"。单独引用的正则不算数，因为没有东西把它和属性名联系起来（"Model ID must match '^[A-Z]+$'"）。单元格显示 `rejected (constraint)`，便于和 3a 区分。
 4. **`inconclusive`：** 其余所有情况，包括既没点名被测属性、也没指向被测那一层名称约束的 schema 类错误。
 
-为什么规则 3b 的证据足够：对照和测试只差一个属性名，别的完全相同。对照成功，测试两次失败，状态码和文本完全一样。文本把错误定位到恰好那一层的 `properties` 映射，并说明是名称约束。端点不复述出错的名字，是报告不完整，不是原因不明。规则 3b 仍然拒绝两种更弱的情况：错误指向别的层级，以及只说"invalid tool schema"、没有说明名称约束的笼统错误。这两种都仍是 `inconclusive`。
+为什么规则 3b 的证据足够：对照和测试只差一个属性名，别的完全相同。对照成功，测试两次失败，状态码、错误路径和名称约束都相同。文本把错误定位到恰好那一层的 `properties` 映射，并说明是名称约束。端点不复述出错的名字，是报告不完整，不是原因不明。规则 3b 仍然拒绝两种更弱的情况：错误指向别的层级，以及只说"invalid tool schema"、没有说明名称约束的笼统错误。这两种都仍是 `inconclusive`。
 
-脚本输出一张 Markdown 表，直接贴进 §6。表中记录日期、SDK 版本，拒绝时还记录状态码和错误信息的前 200 个字符。报告里端点只显示协议和主机名，去掉用户信息、路径和查询参数，因为兼容网关可能在其中带凭据或租户信息。完整的 `base_url` 只用于规则键（D3），从不打印。错误文本依次经过四步：（1）文本里的每个 URL 都缩减为协议和主机名，与端点列相同，因为网关可能回显完整的 `base_url`，而 `security/secret_scan.py::redact` 只匹配已知的凭据格式，识别不了任意的用户信息、路径和查询参数；（2）`redact`；（3）去掉控制字符；（4）为表格单元格转义 `|`。
+脚本输出一张 Markdown 表，直接贴进 §6。表中记录日期、SDK 版本，拒绝时还记录状态码和错误信息的前 200 个字符。报告里端点只显示协议和主机名，去掉用户信息、路径和查询参数，因为兼容网关可能在其中带凭据或租户信息。配置里的 `base_url` 从不打印。唯一的例外是 `--show-base-url`：它打印规范形式（D3），不含用户信息、查询参数和片段，而且只对有规范形式的 `base_url` 打印。错误文本依次经过四步：（1）文本里的每个 URL 都缩减为协议和主机名，与端点列相同，因为网关可能回显完整的 `base_url`，而 `security/secret_scan.py::redact` 只匹配已知的凭据格式，识别不了任意的用户信息、路径和查询参数；（2）`redact`；（3）去掉控制字符；（4）为表格单元格转义 `|`。
 
 **采纳规则。** 只有 `rejected`（无论按 3a 还是 3b）能支撑一条规则。规则的范围严格等于证据覆盖的范围：
 
@@ -154,25 +168,25 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 
 | 顶层 | 嵌套 | 规则 |
 |---|---|---|
-| rejected | rejected | 任意位置 |
+| rejected | rejected | **探测过的两种结构** |
 | rejected | accepted | **只限顶层** |
 | accepted | rejected | 无（只报告）：没有证据说明这种端点如何遍历 schema |
 | 任一为 `inconclusive` | | 无（只报告） |
 
-  **只限顶层**的规则，只在工具该类别的某条发现直接位于输入 schema 的 `properties` 映射里时（`Finding.path == ("properties", name)`）才排除该工具。更深的名字，比如在 `$defs`、`items` 或组合关键字下，仍然只报告，因为证实被接受的只有 `properties.filter.properties` 这一处，不是所有其他位置。
+  规则只针对该类别中 `Finding.path` 形状探测过的发现排除工具。**只限顶层：**`("properties", name)`。**探测过的两种结构：**前者，或 `("properties", <对象属性>, "properties", name)`。其他位置无论哪种规则都只报告：更深的 `properties` 链、`$defs`、`items`、组合关键字、根级 `$ref`。两次拒绝不能说明端点处处都检查：它可能递归检查 `properties`，却跳过未引用的 `$defs` 或 `items` 里的 schema，这时本检查就会排除一个其实能用的工具。别的结构要等有探测组覆盖后才算在内（Q4）。
 
-采纳规则的 PR 在同一次改动里同时加 §6 的结果行和规则条目。
+规则条目必须指向 §6 里的一行结果。结果行可以先单独合入；采纳规则的 PR 再引用这行已合入的结果。
 
-**对代码的影响（不在本草稿的改动范围内）：**
-- `scripts/probe_tool_schema_compat.py`：再加三个嵌套组（共十组），`classify` 加规则 3b，新增 `rejected (constraint)` 单元格，表头改为每组一列。
+**对代码的影响。** 脚本部分已完成（第 5 版）；阶段 B 那一项仍未做：
+- `scripts/probe_tool_schema_compat.py`（已完成）：收紧了 `empty` 组。第 4 版脚本会把 `Invalid API key: empty value` 和 `API key must not be empty` 判为 `rejected`：`_EMPTY_NAME` 把 "empty" 附近单独出现的 "key" 当成空属性名，这一命中又触发了规则 1 对"点名属性的错误"的豁免，于是凭据短语根本没被检查。现在空名称的说法必须带 "property"（"property name"、"property key"），且 `empty` 组不适用规则 1 的这项豁免；末段为空的路径仍然算数。规则 3 从错误正文自己的 `message` 和 `param` 里读路径，而不是从正文的 `repr` 里读，所以 `repr` 加上的引号改变不了路径；找路径之前先去掉 URL。另外：再加三个嵌套组（共十组），`classify` 加规则 3b，新增 `rejected (constraint)` 单元格，表头改为每组一列。新增 `--show-base-url` 开关：打印规范化的 `base_url`（D3）而不是只打印主机名，用于要支撑规则的那次运行。对没有规范形式的 `base_url`，只打印主机名，并把该行标为不能支撑规则。默认关闭，因为路径里可能带租户信息；只有端点路径不涉密时，维护者才打开它。§6 里支撑规则的结果行必须来自这样的运行。
 - 阶段 B 的报告：说明每条发现位于哪一层。当前键存在已证实规则时，说明该端点是否已知会在那个位置接受这个名字。对 Anthropic 来说，目前关于嵌套名字的警告，描述的是该端点其实会接受的情况。
 
 ## 6. 结果
 
-脚本输出的表格。`tests/test_probe_tool_schema_compat.py` 把它的表头钉在英文版第一行 `| Date |` 上，所以在脚本改动之前，它一直放在 §6 最前面。
+脚本输出的表格。`tests/test_probe_tool_schema_compat.py` 把它的表头钉在英文版第一行 `| Date |` 上，所以它一直放在 §6 最前面。它按第 5 版每组一列。
 
-| 日期 | 端点 | api_format | 模型 | `$` 顶层 | `$` 嵌套 | `<` 顶层 | `<` 嵌套 | non_ascii | too_long | empty |
-|---|---|---|---|---|---|---|---|---|---|---|
+| 日期 | 端点 | api_format | 模型 | `$` 顶层 | `$` 嵌套 | `<` 顶层 | `<` 嵌套 | non_ascii 顶层 | non_ascii 嵌套 | too_long 顶层 | too_long 嵌套 | empty 顶层 | empty 嵌套 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 
 **第 1 次运行，2026-12-12。** `--provider CLAUDE`，19 个请求。agentao 0.5.25.dev0，openai 2.24.0，anthropic 1.7.0。"第 4 版结果"一列是脚本按**第 4 版规则**给出的判定；最右一列是按本草稿规则 3b 会得到的结果。这次没有探测嵌套的 `non_ascii`、`too_long`、`empty`。
 
@@ -196,21 +210,52 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 - **该端点只检查顶层属性名。** `$` 和 `<` 在顶层被拒，放到下一层的 `filter.properties` 里就被接受。错误路径 `input_schema.properties` 说明的也是这一点。
 - **它的约束就是 pi 用的那个正则。** 报错原样引用了 `^[a-zA-Z0-9_.-]{1,64}$`，与 §3 对顶层映射的报告规则一致。
 
-**本草稿评审通过后，这次运行可支撑的规则**，键为 `(anthropic-messages, https://api.anthropic.com, claude-sonnet-5-5)`：
-- `other_char` `$`：只限顶层。
-- `other_char` `<`：只限顶层。
-- `non_ascii`、`too_long`、`empty`：暂无。它们在顶层被拒，但嵌套配对还没探测（第 2 次运行）。
+**第 1 次运行指向的规则。** 第 1 次运行提示 `$` 和 `<` 可以定"只限顶层"的规则；另外三个类别没有探测嵌套配对，什么也说明不了。那次配置的 `base_url` 是 `https://api.anthropic.com/v1`，规范形式（D3）就是主机名本身；第 2 次运行确认了这个键。
 
-已证实规则：无。采纳要等第 5 版评审通过，再用全部十组跑第二次。
+**第 2 次运行，2026-12-13。** `--provider CLAUDE --show-base-url`，全部十组，25 个请求（十个对照、十个测试，五个被拒的组各重发一次）。使用第 5 版脚本。agentao 0.5.25.dev0，openai 2.24.0，anthropic 1.7.0。配置的 `base_url` 仍是 `https://api.anthropic.com/v1`，端点列是它的规范形式。
+
+| 日期 | 端点 | api_format | 模型 | `$` 顶层 | `$` 嵌套 | `<` 顶层 | `<` 嵌套 | non_ascii 顶层 | non_ascii 嵌套 | too_long 顶层 | too_long 嵌套 | empty 顶层 | empty 嵌套 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | rejected (constraint) | accepted | rejected (constraint) | accepted | rejected (constraint) | accepted | rejected (constraint) | accepted | rejected (constraint) | accepted |
+
+所有拒绝的报错与第 1 次运行相同，每组两次，两次之间只有请求 ID 不同：
+
+```text
+400 invalid_request_error: tools.0.custom.input_schema.properties: Property keys should match pattern '^[a-zA-Z0-9_.-]{1,64}$'
+```
+
+第 2 次运行说明：
+- **五类被测属性名在顶层均被拒绝，在 `properties.filter.properties` 均被接受。** 其他嵌套结构（更深的 `properties` 链、`$defs`、`items`、组合关键字、根级 `$ref`）尚未验证（Q4）。
+- **两次运行都探测过的七组，结果一致。**
+
+**第 2 次运行支撑的规则**，按 §5 的位置表（顶层拒绝、嵌套接受：**只限顶层**）。键为 `(anthropic-messages, https://api.anthropic.com, claude-sonnet-5-5)`。
+
+| 类别 | 规则 |
+|---|---|
+| `other_char` `$` | 只限顶层 |
+| `other_char` `<` | 只限顶层 |
+| `non_ascii` | 只限顶层 |
+| `too_long` | 只限顶层 |
+| `empty` | 只限顶层 |
+
+`other_char` 只覆盖探测过的这两个字符（D2）。名字里含有其他规则外 ASCII 字符（如 `:` 或空格）的工具，在这个键上仍然只报告。
+
+已证实规则：上面五条，只适用于这一个键。目前都还没有生效：读取它们的阶段 C 还没实现（§2）。阶段 C 的 PR 会加入这些规则条目，并指向这一行结果。
 
 ## 7. 测试
 
 - **探测脚本（离线）：**
   - 不带 `--yes` 时不发任何请求（用一个任何调用都会失败的 transport 验证）。
   - §5 判定顺序的每一条都判得对，包括重叠情况：对照失败而测试成功（`inconclusive`），以及两次 429、错误文本提到 `parameters`（`inconclusive`）。
-  - 报告里的端点去掉了用户信息、路径和查询参数；错误文本里的 `|` 和控制字符已转义。
+  - 报告里的端点去掉了用户信息、路径和查询参数；错误文本里的 `|` 和控制字符已转义。加 `--show-base-url` 时打印规范形式（D3）；带用户信息、查询参数或片段的 `base_url` 只打印主机名，并标为不能支撑规则。
+  - 规则 3b：第 1 次运行中 Anthropic 的报错文本，对顶层组判为 `rejected (constraint)`，对嵌套组判为 `inconclusive`（它的路径停在顶层映射）；指向正确层级、但没有说明名称约束的文本（"invalid tool schema"）判为 `inconclusive`；点名了属性的文本仍按 3a 判为 `rejected`。
+  - §5 的位置表：四行各自得出文档规定的规则。
+  - 两次拒绝状态码、路径和约束相同、只有请求 ID 不同，判为 `rejected`（3a、3b 都一样）；`properties` 路径不同则判为 `inconclusive`。
+  - 带结构化路径的 3a：先 `input_schema.properties.$vectorSearch: invalid key`、再 `input_schema.properties.filter.properties.$vectorSearch: invalid key`，判为 `inconclusive`（路径不同）；后者出现两次时，对顶层 `$` 组判 `inconclusive`（位置不对），对嵌套组判 `rejected`。
+  - 3b 两次路径相同、但约束不同，判为 `inconclusive`。
+  - `empty` 组：`Invalid API key: empty value` 和 `API key must not be empty` 判为 `inconclusive`（凭据错误），不是 `rejected`；`Property names must be non-empty` 仍判 `rejected`。
   - 回显了完整 `base_url`（用户信息、租户路径、查询参数）的错误文本，输出里只剩协议和主机名。
-  - `empty` 组里没有说明属性名为空的错误判为 `inconclusive`，尽管空字符串是它的子串。
+  - `empty` 组里既没有说明属性名为空、也不满足 3b 的错误判为 `inconclusive`，尽管空字符串是它的子串。第 1 次运行的报错满足 3b，对顶层 `empty` 组判为 `rejected (constraint)`，对嵌套 `empty` 组判为 `inconclusive`。
 - **`find_undeclarable`：**
   - 能找到顶层、`properties` 嵌套、`items` 下、`allOf` / `anyOf` / `oneOf` 各自之下、以及 `$defs` 下的不合规名字。
   - 能找到名为 `default`、`enum`、`const`、`properties` 的定义之下，以及 `patternProperties.default` 之下的不合规名字。这些正是 pi 漏掉的情况。
@@ -224,6 +269,9 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 - **刷新：** 只有 `"refresh_tools": true` 的服务器才会重新检查。
 - **阶段 C，使用测试注入的规则表：**
   - 受影响的键下请求里没有该工具；其他键照常提供，包括 `api_format` 相同但 `base_url` 不同的键。
+  - 规范化的 `base_url`（D3）：有一条针对 `https://api.anthropic.com` 的规则时，在 `anthropic-messages` 上配置 `https://API.anthropic.com:443/v1/` 能匹配；在 `openai-completions` 上配置 `https://api.anthropic.com/v1` 不匹配（该线路保留路径）。`…/v1?tenant=A`、`https://user:pw@api.anthropic.com` 和带片段的 URL 不匹配任何规则；Chat Completions 上 `/gateway/` 与 `/gateway` 共用一个键，`/gateway//` 没有键；Messages 上 `/gateway/v1` 得到 `/gateway`，`/gateway///v1` 没有键；规范化函数与适配器的裁剪在所有用例上一致（同一个函数）。
+  - **只限顶层**的规则会排除坏名字直接位于 `properties` 下的工具；坏名字只在 `properties.filter.properties`、`$defs`、`items` 或根级 `allOf` 下的工具照常提供。
+  - **两种结构**的规则还会排除 `properties.filter.properties.<name>`；坏名字只在第三层 `properties`、`$defs`、`items` 或根级 `allOf` 下的工具仍照常提供。
   - `/provider` 或 `/model` 切换后，从下一次请求起改变提供的工具。
   - 精确调用被排除的工具会被拒绝，并保留原名。`mcp_demo_deploy` 可用、`mcp_demo_deploy_tool` 被排除时，调用 `mcp_demo_deploy_tool` 被拒绝，不会作为 `mcp_demo_deploy` 执行。写入历史（`normalize_tool_calls`）和 planner 两处都如此。
   - D7 的四个案例（省略前缀 `mcp_demo_`），写入历史（`normalize_tool_calls`）和 planner 两处都要验证：
@@ -253,4 +301,5 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
   - **选它的理由：** 证据可审计，不需要先失败一次请求，与重试路径没有耦合。
   - **代价：** 只覆盖维护者探测过的端点，模型更新后会过时。
   - **像工具图片那样的运行时闩锁（`_tool_image_latch`）推迟。** 它与 D11 冲突，因为工具列表会在一次请求失败之后改变。它还会在现有的图片错误恢复和工具 schema 错误识别（`runtime/chat_loop/_runner.py:1637–1652`，`_is_tool_schema_error`）之外，再加一种解读 400 的方式，这种交互需要单独设计。
+- **Q4. 探测尚未覆盖的结构。** 探测覆盖两种结构：直接位于 `properties` 的名字，和对象属性的 `properties` 里的名字。第 1 次运行说明 Anthropic 检查前者、接受后者。还没有运行能说明以下位置的坏名字会怎样：更深的 `properties` 链、`$defs`、`items`、根级 `allOf` / `anyOf` / `oneOf` 分支、根级 `$ref`。任何规则对这类工具都照常提供、只报告，也就是今天的行为：如果端点确实检查那里，请求会和现在一样失败。每种结构加一个探测组就能确定。
 - 不做：改写属性名（D1）、经 code mode 调用被排除的工具、检查属性名以外的 schema 特性。
