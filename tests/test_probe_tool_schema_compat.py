@@ -687,3 +687,141 @@ def test_whitespace_inside_a_pattern_is_compared():
     second = "input_schema.properties: Property names must match '^[a-z]  [a-z]$'"
     assert script._cell(_through_sdk("dollar_top", first, second)) == "inconclusive"
     assert script._cell(_through_sdk("dollar_top", first, first)) == "rejected (constraint)"
+
+
+# ── --sweep-other-char (design §9 R1) ───────────────────────────────────────
+
+
+def test_the_sweep_covers_every_printable_ascii_character_outside_the_set():
+    allowed = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")
+    expected = [chr(c) for c in range(0x20, 0x7F) if chr(c) not in allowed]
+    assert list(script.SWEEP_CHARS) == expected
+    # The design lists them: the space and 29 marks.
+    assert script.SWEEP_CHARS == " " + "!\"#$%&'()*+,/:;<=>?@[\\]^`{|}~"
+    assert len(script.SWEEP_CHARS) == 30
+
+
+def test_each_character_is_probed_at_both_depths_inside_a_fixed_stem():
+    assert len(script.SWEEP_GROUPS) == 60
+    assert len({g[0] for g in script.SWEEP_GROUPS}) == 60
+    for gid, label, category, test, control, nested in script.SWEEP_GROUPS:
+        char = test[len("probe"):-len("name")]
+        assert test == f"probe{char}name" and char in script.SWEEP_CHARS
+        assert control == "probe_name" and len(control) == len(test)
+        assert category == "other_char"
+        assert gid == f"char_{ord(char):04x}_{'nested' if nested else 'top'}"
+        assert label.startswith(f"U+{ord(char):04X} ")
+    assert {(g[1], g[5]) for g in script.SWEEP_GROUPS} == {
+        (script.sweep_label(c), nested) for c in script.SWEEP_CHARS for nested in (False, True)
+    }
+
+
+def test_the_sweep_plans_without_sending(capsys):
+    def no_sender(**_kw):
+        pytest.fail("built a sender")
+
+    assert script.main(["--provider", "GW", "--sweep-other-char"], env=ENV, make_sender=no_sender) == 0
+    out = capsys.readouterr().out
+    assert "30 characters × 2 depths = 60 paired groups" in out
+    assert "120–180 in all if every control succeeds" in out and "180 at most" in out
+    assert "--yes" in out
+
+
+def test_a_failed_control_spends_one_request_per_group():
+    """The plan's lower bound holds only when controls succeed: a failed
+    control skips its test, so a sweep can cost 60, and never more than 180."""
+    sent = []
+
+    def make_sender(**_kw):
+        def send(tool):
+            sent.append(tool)
+            return _http(401, "authentication_error: invalid x-api-key")
+        return send
+
+    assert script.main(["--provider", "GW", "--yes", "--sweep-other-char"],
+                       env=ENV, make_sender=make_sender) == 0
+    assert len(sent) == 60
+
+
+def _sweep_group(char: str, nested: bool):
+    gid = f"char_{ord(char):04x}_{'nested' if nested else 'top'}"
+    return next(g for g in script.SWEEP_GROUPS if g[0] == gid)
+
+
+@pytest.mark.parametrize("char", list(script.SWEEP_CHARS), ids=lambda c: f"U+{ord(c):04X}")
+def test_anthropics_refusal_of_any_swept_character_is_a_constraint_rejection(char):
+    """Run 2's message, sent back for each character: 3b reads the tested
+    map and the pattern, whatever punctuation the name holds."""
+    top = _sweep_group(char, nested=False)
+    wire = Wire(_ok(), *[(400, {"type": "error", "request_id": f"req_{i}",
+                                "error": {"type": "invalid_request_error", "message": ANTHROPIC_MESSAGE}})
+                         for i in range(2)])
+    result = script.run_group(script.sender_for(_client(wire)), top)
+    assert (result.outcome, result.basis) == (REJECTED, "constraint")
+    control, test, _repeat = wire.requests
+    assert control["tools"][0]["input_schema"]["properties"] == {"probe_name": {"type": "string"}}
+    assert test["tools"][0]["input_schema"]["properties"] == {f"probe{char}name": {"type": "string"}}
+    # The same message for the nested group points at another map.
+    assert script._cell(_through_sdk_group(_sweep_group(char, nested=True), ANTHROPIC_MESSAGE)) == INCONCLUSIVE
+
+
+def _through_sdk_group(group, *messages: str) -> "script.GroupResult":
+    refusals = [(400, {"type": "error", "request_id": f"req_{i}",
+                       "error": {"type": "invalid_request_error", "message": text}})
+                for i, text in enumerate(messages * 2 if len(messages) == 1 else messages)]
+    wire = Wire(_ok(), *refusals)
+    return script.run_group(script.sender_for(_client(wire)), group)
+
+
+@pytest.mark.parametrize("char, message, cell", [
+    # The name, quoted, at the tested map: 3a.
+    (":", "tools.0.custom.input_schema.properties: property 'probe:name' is not allowed", "rejected (400)"),
+    ("'", "tools.0.custom.input_schema.properties: property \"probe'name\" is not allowed", "rejected (400)"),
+    # A path that runs through a name with a separator in it cannot be placed:
+    # never a rejection on the strength of it.
+    ("/", "Invalid key at tools.0.custom.input_schema.properties.probe/name", "inconclusive"),
+    # Another name than the one sent.
+    ("#", "tools.0.custom.input_schema.properties: property 'probe$name' is not allowed", "inconclusive"),
+], ids=["colon-named", "quote-named", "slash-path", "another-name"])
+def test_swept_names_are_read_like_any_other(char, message, cell):
+    assert script._cell(_through_sdk_group(_sweep_group(char, nested=False), message)) == cell
+
+
+def _sweep_run(capsys, refuse_nested=()):
+    """A whole sweep against a stand-in endpoint that refuses every swept
+    name at the top level with run 2's message, and accepts it nested
+    unless listed in ``refuse_nested``."""
+    def make_sender(**_kw):
+        def send(tool):
+            props = tool["function"]["parameters"]["properties"]
+            nested = "filter" in props
+            names = set(props["filter"]["properties"] if nested else props)
+            if names == {"probe_name"}:
+                return OK
+            (name,) = names
+            if nested and name[5:-4] not in refuse_nested:
+                return OK
+            where = "properties.filter.properties" if nested else "properties"
+            return _http(400, f"tools.0.custom.input_schema.{where}: Property keys should match "
+                              "pattern '^[a-zA-Z0-9_.-]{1,64}$'")
+        return send
+
+    assert script.main(["--provider", "GW", "--yes", "--sweep-other-char"],
+                       env=ENV, make_sender=make_sender) == 0
+    return capsys.readouterr().out
+
+
+def test_a_sweep_prints_one_row_per_character(capsys):
+    out = _sweep_run(capsys)
+    lines = out.splitlines()
+    assert lines[0] == "| " + " | ".join(script.SWEEP_HEADER) + " |"
+    rows = lines[2:32]
+    assert len(rows) == 30 and lines[32] == ""
+    for char, row in zip(script.SWEEP_CHARS, rows):
+        cells = [c.strip() for c in __import__("re").split(r"(?<!\\)\|", row)[1:-1]]
+        assert len(cells) == 7, row
+        assert cells[4].split()[0] == f"U+{ord(char):04X}"
+        assert cells[5:] == ["rejected (constraint)", "accepted"]
+    assert "U+007C \\|" in out and "U+0020 (space)" in out
+    for secret in ("hunter2", "tenant-acme", "customer", "sk-test"):
+        assert secret not in out

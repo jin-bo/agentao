@@ -32,6 +32,7 @@ from agentao.mcp.schema_compat import (
 from agentao.mcp.schema_rules import (
     ACCEPTED,
     REFUSED,
+    RULES,
     TOP_LEVEL_ONLY,
     TWO_STRUCTURES,
     UNVERIFIED,
@@ -52,6 +53,10 @@ def _obj(**props: Any) -> Dict[str, Any]:
     return {"type": "object", "properties": dict(props)}
 
 
+#: Run 2's five rules alone: `$` and `<` the only characters covered.
+RUN_2 = tuple(r for r in RULES if r.category != "other_char" or r.chars in (("$",), ("<",)))
+
+
 def _status(schema: Any, key=KEY, rules=None) -> List[str]:
     kwargs = {} if rules is None else {"rules": rules}
     return [finding_status(f, key, **kwargs) for f in find_undeclarable(schema)]
@@ -67,19 +72,33 @@ def _status(schema: Any, key=KEY, rules=None) -> List[str]:
     ({"type": "object", "$defs": {"F": _obj(**{"$x": S})}}, [UNVERIFIED]),
     (_obj(list={"type": "array", "items": _obj(**{"$x": S})}), [UNVERIFIED]),
     ({"type": "object", "allOf": [_obj(**{"$x": S})]}, [UNVERIFIED]),
-    (_obj(**{"a:b": S}), [UNVERIFIED]),
-    (_obj(**{"a b": S}), [UNVERIFIED]),
+    # Run 3: each swept character at both depths.
+    (_obj(**{"a:b": S}), [REFUSED]),
+    (_obj(**{"a b": S}), [REFUSED]),
+    (_obj(filter=_obj(**{"a:b": S})), [ACCEPTED]),
     # Every category run 2 probed, one object down.
     (_obj(filter=_obj(**{"查询": S})), [ACCEPTED]),
     (_obj(filter=_obj(**{"a" * 65: S})), [ACCEPTED]),
     (_obj(filter=_obj(**{"": S})), [ACCEPTED]),
+    # Both characters accepted one down.
+    (_obj(filter=_obj(**{"a:$b": S})), [ACCEPTED]),
+    (_obj(**{"a:$b": S}), [REFUSED]),
+])
+def test_each_finding_reads_as_the_rules_say(schema, expected):
+    assert _status(schema) == expected
+
+
+@pytest.mark.parametrize("schema,expected", [
+    (_obj(**{"a:b": S}), [UNVERIFIED]),
+    (_obj(**{"a b": S}), [UNVERIFIED]),
     # `$` is accepted one down, `:` was never probed: not verified as a whole.
     (_obj(filter=_obj(**{"a:$b": S})), [UNVERIFIED]),
     # Refused for the `$`, whatever else the name holds.
     (_obj(**{"a:$b": S}), [REFUSED]),
 ])
-def test_each_finding_reads_as_the_rules_say(schema, expected):
-    assert _status(schema) == expected
+def test_on_partial_evidence_an_unprobed_character_is_not_verified(schema, expected):
+    """A key whose evidence covers `$` and `<` only: run 2's rules alone."""
+    assert _status(schema, rules=RUN_2) == expected
 
 
 def test_a_name_in_two_categories_gets_a_status_for_each():
@@ -159,6 +178,15 @@ def _agent(tmp_path: Path, servers=None, **kw: Any) -> Agentao:
     return Agentao(**args)
 
 
+@pytest.fixture
+def run_2_only(monkeypatch):
+    """The rule table as run 2 left it: `$` and `<` the only characters. The
+    report paths for a top-level name nobody probed need a key like that."""
+    from agentao.mcp import schema_rules
+
+    monkeypatch.setattr(schema_rules, "RULES", RUN_2)
+
+
 def _schema_logs(caplog) -> List[str]:
     return [
         r.getMessage() for r in caplog.records
@@ -175,7 +203,7 @@ ENTRIES = [
 
 
 @pytestmark_live
-def test_registration_logs_what_the_endpoint_does_with_each_tool(tmp_path, caplog):
+def test_registration_logs_what_the_endpoint_does_with_each_tool(tmp_path, caplog, run_2_only):
     config, _ = changing_tools_server(tmp_path, ENTRIES)
     with caplog.at_level(logging.INFO, logger=LOGGER):
         agent = _agent(tmp_path, {"srv": config})
@@ -221,7 +249,7 @@ def _verbose(agent: Agentao, capsys) -> str:
 
 
 @pytestmark_live
-def test_mcp_verbose_names_the_excluded_tool_and_each_names_status(tmp_path, capsys):
+def test_mcp_verbose_names_the_excluded_tool_and_each_names_status(tmp_path, capsys, run_2_only):
     config, _ = changing_tools_server(tmp_path, ENTRIES)
     agent = _agent(tmp_path, {"srv": config})
     try:
@@ -435,8 +463,8 @@ def test_the_refusing_finding_is_never_folded_away():
 
     schema = _obj(**{f"a:{i}": S for i in range(5)}, **{"$blocked": S})
     findings = find_undeclarable(schema)
-    refused, _rule = refusing_rule(findings, KEY)
-    shown, left_out = describe(findings, status=lambda f: finding_status(f, KEY), pin=refused)
+    refused, _rule = refusing_rule(findings, KEY, RUN_2)
+    shown, left_out = describe(findings, status=lambda f: finding_status(f, KEY, RUN_2), pin=refused)
     assert len(shown) == 5 and left_out == 1
     assert shown[0] == f"/properties/$blocked (other_char '$'; top level; {REFUSED})"
     # Without a pin, document order decides and the refused one folds away.
@@ -444,7 +472,7 @@ def test_the_refusing_finding_is_never_folded_away():
 
 
 @pytestmark_live
-def test_the_report_shows_the_refusing_name_first(tmp_path, caplog, capsys):
+def test_the_report_shows_the_refusing_name_first(tmp_path, caplog, capsys, run_2_only):
     props = {f"a:{i}": S for i in range(5)}
     props["$blocked"] = S
     config, _ = changing_tools_server(tmp_path, [_entry("many", {"type": "object", "properties": props})])

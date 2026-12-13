@@ -98,15 +98,30 @@ def _in_scope(path: Tuple[str, ...], scope: str) -> bool:
 
 _ANTHROPIC = ("anthropic-messages", "https://api.anthropic.com", "claude-sonnet-5-5")
 
-#: Every verified rule. Run 2 (§6, 2026-12-13) backs five, all top level only:
-#: refused directly in ``properties``, accepted in ``properties.filter.properties``.
+#: The characters run 3 (§6, ``--sweep-other-char``, 2026-12-13) probed besides
+#: ``$`` and ``<``: every other printable ASCII character outside
+#: ``[A-Za-z0-9_.-]``. Each backs its own rule (D2).
+_RUN_3_CHARS = " !\"#%&'()*+,/:;=>?@[\\]^`{|}~"
+
+#: Every verified rule, all top level only: refused directly in
+#: ``properties``, accepted in ``properties.filter.properties``. Run 2 (§6,
+#: 2026-12-13) backs five; run 3, the same day, backs one per character.
 RULES: Tuple[SchemaRule, ...] = (
     SchemaRule(*_ANTHROPIC, OTHER_CHAR, ("$",), TOP_LEVEL_ONLY, "2026-12-13"),
     SchemaRule(*_ANTHROPIC, OTHER_CHAR, ("<",), TOP_LEVEL_ONLY, "2026-12-13"),
     SchemaRule(*_ANTHROPIC, NON_ASCII, (), TOP_LEVEL_ONLY, "2026-12-13"),
     SchemaRule(*_ANTHROPIC, TOO_LONG, (), TOP_LEVEL_ONLY, "2026-12-13"),
     SchemaRule(*_ANTHROPIC, EMPTY, (), TOP_LEVEL_ONLY, "2026-12-13"),
+    *(
+        SchemaRule(*_ANTHROPIC, OTHER_CHAR, (c,), TOP_LEVEL_ONLY, "2026-12-13")
+        for c in _RUN_3_CHARS
+    ),
 )
+
+
+def _table(rules: Optional[Iterable[SchemaRule]]) -> Iterable[SchemaRule]:
+    """``rules``, or :data:`RULES` as it stands now (read at call time)."""
+    return RULES if rules is None else rules
 
 
 def _is_key(key: object) -> bool:
@@ -120,7 +135,7 @@ def _is_key(key: object) -> bool:
 def refusing_rule(
     findings: Optional[Iterable[Finding]],
     key: Optional[RuleKey],
-    rules: Iterable[SchemaRule] = RULES,
+    rules: Optional[Iterable[SchemaRule]] = None,
 ) -> Optional[Tuple[Finding, SchemaRule]]:
     """The first finding a rule for ``key`` refuses, with that rule; else ``None``.
 
@@ -131,7 +146,7 @@ def refusing_rule(
     """
     if findings is None or not _is_key(key):
         return None
-    for_key = [rule for rule in rules if rule.key == key]
+    for_key = [rule for rule in _table(rules) if rule.key == key]
     if not for_key:
         return None
     for finding in findings:
@@ -144,7 +159,7 @@ def refusing_rule(
 def declarable(
     findings: Optional[Iterable[Finding]],
     key: Optional[RuleKey],
-    rules: Iterable[SchemaRule] = RULES,
+    rules: Optional[Iterable[SchemaRule]] = None,
 ) -> bool:
     """Whether a tool with ``findings`` may be offered on ``key``.
 
@@ -161,17 +176,17 @@ ACCEPTED = "accepted on this endpoint"
 UNVERIFIED = "not verified on this endpoint"
 
 
-def rules_for(key: Optional[RuleKey], rules: Iterable[SchemaRule] = RULES) -> Tuple[SchemaRule, ...]:
+def rules_for(key: Optional[RuleKey], rules: Optional[Iterable[SchemaRule]] = None) -> Tuple[SchemaRule, ...]:
     """The rules recorded for exactly ``key``; none for no key or a malformed one."""
     if not _is_key(key):
         return ()
-    return tuple(rule for rule in rules if rule.key == key)
+    return tuple(rule for rule in _table(rules) if rule.key == key)
 
 
 def finding_status(
     finding: Finding,
     key: Optional[RuleKey],
-    rules: Iterable[SchemaRule] = RULES,
+    rules: Optional[Iterable[SchemaRule]] = None,
 ) -> Optional[str]:
     """:data:`REFUSED`, :data:`ACCEPTED` or :data:`UNVERIFIED`; ``None`` without rules.
 
