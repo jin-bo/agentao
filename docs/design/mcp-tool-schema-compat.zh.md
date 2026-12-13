@@ -1,6 +1,6 @@
 # 服务商可能拒绝的 MCP 工具 Schema
 
-状态：实现中。阶段 A 和 B 已实现，尚未发布：B 在 `agentao/mcp/schema_compat.py`，A 在 `scripts/probe_tool_schema_compat.py`（首次线上运行已记录在 §6）。§5 第 5 版已完成三轮设计评审，实现它的探测脚本经过了四轮代码评审。第 2 次运行（§6）探测了全部十组，为一个键支撑五条只限顶层的规则，自阶段 C 第二步起生效。阶段 C 的设计（第 6 版，§9）已通过评审。第一步和第二步已实现：规则表（`agentao/mcp/schema_rules.py`）和 `McpTool.declarable()`，以及 D6 的请求过滤和 D7 的执行保护，每个模型响应共用一个可用性判定（`agentao/runtime/tool_availability.py`）。第三步 D8 的报告（`/mcp verbose`、日志、CLI 提示）也已实现。D3 的规范化 `base_url` 在 `agentao/llm/_base_url.py`，与 Messages 适配器共用。阶段 A 和 B 已通过设计评审。目标版本：0.5.26 交付阶段 A 和 B；阶段 C 有条件进入（§2）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。
+状态：实现中。阶段 A 和 B 已实现，尚未发布：B 在 `agentao/mcp/schema_compat.py`，A 在 `scripts/probe_tool_schema_compat.py`（首次线上运行已记录在 §6）。§5 第 5 版已完成三轮设计评审，实现它的探测脚本经过了四轮代码评审。第 2 次运行（§6）探测了全部十组，为一个键支撑五条只限顶层的规则，自阶段 C 第二步起生效。阶段 C 的设计（第 6 版，§9）已通过评审。第一步和第二步已实现：规则表（`agentao/mcp/schema_rules.py`）和 `McpTool.declarable()`，以及 D6 的请求过滤和 D7 的执行保护，每个模型响应共用一个可用性判定（`agentao/runtime/tool_availability.py`）。第三步 D8 的报告（`/mcp verbose`、日志、CLI 提示）也已实现。第五步的 `--sweep-other-char` 已实现（§5）；它的运行（§6 第 3 次运行）为 30 个字符各支撑一条只限顶层的规则，这个键共有 33 条规则。D3 的规范化 `base_url` 在 `agentao/llm/_base_url.py`，与 Messages 适配器共用。阶段 A 和 B 已通过设计评审。目标版本：0.5.26 交付阶段 A 和 B；阶段 C 有条件进入（§2）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。
 英文版：[mcp-tool-schema-compat.md](mcp-tool-schema-compat.md)。
 
 第 2 版（评审后修订）：
@@ -147,6 +147,8 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 
 每个请求的提示都是 "Reply with OK"，`max_tokens` 取小值，`tool_choice` 保持默认。
 
+**字符扫描**（`--sweep-other-char`，§9 R1）用另一批组代替上面十组：`[A-Za-z0-9_.-]` 以外的每个可打印 ASCII 字符，共 30 个，每个测两种位置，60 组。测试名是 `probeXname`，只替换 `X`；对照名是同样长度的 `probe_name`；结构与上表相同。判定规则不变。它的结果表每个字符一行：`| Date | Endpoint | api_format | Model | Character | top | nested |`（中文版表头为 `| 日期 | 端点 | api_format | 模型 | 字符 | 顶层 | 嵌套 |`），*Character* 一列写码点和字符（`U+003A :`、`U+0020 (space)`、`U+007C \|`）。证据测试只读码点，不读字形，并把每一行当作该字符的两列。同一天、同一个键上的字符扫描和类别探测，对 `$` 和 `<` 的结果必须一致，否则两者都不能支撑规则。
+
 **每组的结果。** 按以下顺序判定，先满足的规则生效：
 
 1. **`inconclusive`：** 对照失败，或任一请求遇到 429、5xx、超时、网络错误，或者错误**没有**点名被测属性、且读来是限流、额度、计费、凭据或模型不存在的错误。后几类按具体短语匹配，不按单个词匹配，因为 schema 拒绝也可能出现"not supported""permission"之类的词。点名了被测属性的 400 / 422 一律视为与 schema 有关，不论其他措辞。
@@ -240,9 +242,56 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 | `too_long` | 只限顶层 |
 | `empty` | 只限顶层 |
 
-`other_char` 只覆盖探测过的这两个字符（D2）。名字里含有其他规则外 ASCII 字符（如 `:` 或空格）的工具，在这个键上仍然只报告。
+`other_char` 只覆盖探测过的这两个字符（D2）。按第 2 次运行，名字里含有其他规则外 ASCII 字符（如 `:` 或空格）的工具，在这个键上只报告；这些字符由下面的第 3 次运行探测。
 
 已证实规则：上面五条，只适用于这一个键。自阶段 C 第二步起生效：规则条目在 `agentao/mcp/schema_rules.py`，每条都指向这一行结果，`tests/test_mcp_schema_rules.py` 逐条对照检查。
+
+**第 3 次运行，2026-12-13。** `--provider CLAUDE --show-base-url --sweep-other-char`，全部 60 组，150 个请求（60 个对照、60 个测试、30 次拒绝各重发一次）。agentao 0.5.25.dev0、openai 2.24.0、anthropic 1.7.0。配置的 `base_url` 仍是 `https://api.anthropic.com/v1`，端点一列是它的规范形式。
+
+| 日期 | 端点 | api_format | 模型 | 字符 | 顶层 | 嵌套 |
+|---|---|---|---|---|---|---|
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0020 (space) | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0021 ! | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0022 " | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0023 # | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0024 $ | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0025 % | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0026 & | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0027 ' | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0028 ( | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0029 ) | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+002A * | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+002B + | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+002C , | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+002F / | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+003A : | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+003B ; | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+003C < | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+003D = | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+003E > | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+003F ? | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0040 @ | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+005B [ | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+005C \ | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+005D ] | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+005E ^ | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0060 ` | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+007B { | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+007C \| | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+007D } | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+007E ~ | rejected (constraint) | accepted |
+
+每次拒绝都是第 2 次运行的那条报错，每组两次，只有 request id 不同：
+
+```text
+400 invalid_request_error: tools.0.custom.input_schema.properties: Property keys should match pattern '^[a-zA-Z0-9_.-]{1,64}$'
+```
+
+第 3 次运行说明：
+- **`[A-Za-z0-9_.-]` 以外的每个可打印 ASCII 字符，在顶层都被拒绝，在 `properties.filter.properties` 都被接受**（同样包在 `probeXname` 里）。拒绝报错引用的正则，现在对每个字符都有了单独的证据，符合 D2。
+- **`$` 和 `<` 的结果与第 2 次运行一致**（测试名不同，结论相同），两行结果一致，都支撑这两条规则。
+
+**第 3 次运行支撑的规则：** 30 个字符各一条 `other_char` **只限顶层**规则，键相同。加上第 2 次运行的五条，这个键共有 33 条规则：每个字符一条，另有 `non_ascii`、`too_long`、`empty`。这个键拒绝的顶层名字现在都会被排除；往下一层的名字仍然提供，其他嵌套位置仍未验证（Q4）。
 
 ## 7. 测试
 
@@ -316,7 +365,7 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 
 ### 9.2 证据覆盖的范围
 
-一个键、五条规则，全部**只限顶层**。`other_char` 只覆盖 `$` 和 `<`（D2）。拒绝报错原样引用了端点自己的正则 `^[a-zA-Z0-9_.-]{1,64}$`，暗示正则以外的字符都会被拒；按 D2，这只是推断，不是证据。顶层带 `:` 或空格的工具仍可能导致请求失败。由于这些字符尚未探测，阶段 C 暂时不会排除它们。
+一个键、五条规则，全部**只限顶层**。`other_char` 只覆盖 `$` 和 `<`（D2）。拒绝报错原样引用了端点自己的正则 `^[a-zA-Z0-9_.-]{1,64}$`，暗示正则以外的字符都会被拒；按 D2，这只是推断，不是证据。顶层带 `:` 或空格的工具仍可能导致请求失败。由于这些字符尚未探测，阶段 C 暂时不会排除它们。*（此后：第 3 次运行（§6）探测了全部 30 个字符，每个字符都支撑一条只限顶层的规则。）*
 
 ### 9.3 决定
 
@@ -366,7 +415,8 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 | `filter.$vectorSearch`（`properties.filter.properties`） | 该端点接受（已证实） | 提供 |
 | `filter.range.$vectorSearch`（更深的链） | 未验证 | 提供 |
 | `$defs`、`items`、`allOf` 或其他组合关键字下的名字 | 未验证 | 提供 |
-| 顶层的 `:` 或空格 | 未验证 | 提供 |
+| 顶层的 `:` 或空格 | 该端点拒绝（第 3 次运行证实；只有第 2 次运行的规则时为未验证） | 不提供 |
+| 顶层的制表符 `\t`（没有运行探测过控制字符） | 未验证 | 提供 |
 
 每条发现单独判定。一个工具的发现分布在多个位置时，只要有一条命中排除规则就排除整个工具，不管其他发现如何；报告仍逐条列出每条发现各自的状态。
 
@@ -395,4 +445,4 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 2. 规则表和 `declarable()`，连同读证据内容的测试。
 3. **同一个功能 PR** 里同时做 D6 的过滤和 D7 的执行保护，不让任何一半单独上线。
 4. CLI 提示和日志（R5）。
-5. 单独做：`--sweep-other-char`、运行它、以及它支撑的规则。
+5. 单独做：`--sweep-other-char`、运行它、以及它支撑的规则。已完成：第 3 次运行（§6），30 条规则。

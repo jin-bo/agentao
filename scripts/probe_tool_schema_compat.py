@@ -7,7 +7,7 @@ shown to refuse them. This script is how it is shown, one endpoint, one model,
 one kind of name at a time. Its table goes into §6 of the design doc.
 
 **It spends money.** Without ``--yes`` it prints the plan and sends nothing.
-Each group costs two to four tiny requests (``max_tokens`` 16).
+Each group costs two or three tiny requests (``max_tokens`` 16).
 
 Usage::
 
@@ -19,6 +19,15 @@ Usage::
         --provider ANTHROPIC --provider OPENAI:gpt-5.6 --provider OPENAI_RESPONSES
 
 ``--provider NAME[:MODEL]`` may repeat; ``:MODEL`` overrides ``{NAME}_MODEL``.
+
+``--sweep-other-char`` runs a different set of groups (design §9 R1): every
+printable ASCII character outside ``[A-Za-z0-9_.-]``, 30 in all, each at both
+depths, 60 groups and 120–180 requests per endpoint when every control
+succeeds (a failed control skips its test; 180 at most). The test name wraps the
+character in a fixed stem, ``probeXname`` with only ``X`` replaced, so no bare
+punctuation sits at a name's edge; the control is ``probe_name``, the same
+length. Its table has one row per character (:func:`render_sweep`), so a rule
+for each character can name its own evidence (D2).
 Nothing else from the environment is used: no ``LLM_EXTRA_BODY``, no
 temperature, no prompt-cache marks, so the requests differ only in the name
 under test.
@@ -100,6 +109,30 @@ _PAIRS: List[Tuple[str, str, str, str, str]] = [
 GROUPS: List[Tuple[str, str, str, str, str, bool]] = [
     (f"{stem}_{where}", f"{header} {where}", category, test, control, where == "nested")
     for stem, header, category, test, control in _PAIRS
+    for where in ("top", "nested")
+]
+
+#: Every printable ASCII character a property name may not hold under
+#: ``[A-Za-z0-9_.-]``: the space and 29 punctuation marks (design §9 R1).
+SWEEP_CHARS: str = "".join(
+    c for c in map(chr, range(0x20, 0x7F))
+    if not (c.isascii() and (c.isalnum() or c in "_.-"))
+)
+SWEEP_STEM = ("probe", "name")
+SWEEP_CONTROL = "probe_name"
+
+
+def sweep_label(char: str) -> str:
+    """``U+003A :``, the cell that names a character; ``U+0020 (space)``."""
+    shown = "(space)" if char == " " else char.replace("|", "\\|")
+    return f"U+{ord(char):04X} {shown}"
+
+
+#: (id, label, category, test name, control name, nested), one pair per character.
+SWEEP_GROUPS: List[Tuple[str, str, str, str, str, bool]] = [
+    (f"char_{ord(c):04x}_{where}", sweep_label(c), "other_char",
+     f"{SWEEP_STEM[0]}{c}{SWEEP_STEM[1]}", SWEEP_CONTROL, where == "nested")
+    for c in SWEEP_CHARS
     for where in ("top", "nested")
 ]
 
@@ -601,8 +634,11 @@ def resolve_target(spec: str, env: Dict[str, str]) -> Target:
     )
 
 
-def run_target(target: Target, send: Sender) -> List[GroupResult]:
-    return [run_group(send, group) for group in GROUPS]
+def run_target(
+    target: Target, send: Sender,
+    groups: Optional[List[Tuple[str, str, str, str, str, bool]]] = None,
+) -> List[GroupResult]:
+    return [run_group(send, group) for group in (GROUPS if groups is None else groups)]
 
 
 def _cell(r: GroupResult) -> str:
@@ -646,7 +682,38 @@ def render(
         cells = [date, endpoint_label(target, show_base_url).replace("|", "\\|"), target.api_format,
                  target.model.replace("|", "\\|"), *(_cell(r) for r in results)]
         lines.append("| " + " | ".join(cells) + " |")
-    lines += ["", f"SDK versions: {_versions()}."]
+    return "\n".join(lines + _footer(rows, show_base_url))
+
+
+#: The sweep table's header. One row per character; ``top`` and ``nested``
+#: are its two groups (``tests/test_mcp_schema_rules.py`` reads it).
+SWEEP_HEADER = ["Date", "Endpoint", "api_format", "Model", "Character", "top", "nested"]
+
+
+def render_sweep(
+    rows: List[Tuple[Target, List[GroupResult]]], *, date: str, show_base_url: bool = False,
+) -> str:
+    """``--sweep-other-char``'s table: one row per endpoint and character."""
+    labels = {g[0]: g[1] for g in SWEEP_GROUPS}
+    lines = [
+        "| " + " | ".join(SWEEP_HEADER) + " |",
+        "|" + "---|" * len(SWEEP_HEADER),
+    ]
+    for target, results in rows:
+        by_id = {r.group: r for r in results}
+        for char in SWEEP_CHARS:
+            top = by_id[f"char_{ord(char):04x}_top"]
+            nested = by_id[f"char_{ord(char):04x}_nested"]
+            cells = [date, endpoint_label(target, show_base_url).replace("|", "\\|"),
+                     target.api_format, target.model.replace("|", "\\|"),
+                     labels[top.group], _cell(top), _cell(nested)]
+            lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines + _footer(rows, show_base_url))
+
+
+def _footer(rows: List[Tuple[Target, List[GroupResult]]], show_base_url: bool) -> List[str]:
+    """The SDK versions, then one line per group that was not accepted."""
+    lines = ["", f"SDK versions: {_versions()}."]
     notes = [
         f"- {endpoint_label(t, show_base_url)} {t.model.replace('|', '/')} · {r.group}: "
         f"{r.outcome} — {r.reason}"
@@ -656,7 +723,7 @@ def render(
     ]
     if notes:
         lines += ["", "Not accepted:", *notes]
-    return "\n".join(lines)
+    return lines
 
 
 # ── command line ────────────────────────────────────────────────────────────
@@ -674,6 +741,11 @@ def _parse(argv: Optional[List[str]]) -> argparse.Namespace:
         help="print the canonical base_url (design D3) instead of the host; only for an "
              "endpoint whose path is not secret",
     )
+    parser.add_argument(
+        "--sweep-other-char", action="store_true",
+        help="probe every printable ASCII character outside [A-Za-z0-9_.-] at both depths "
+             "(60 groups) instead of the ten category groups",
+    )
     return parser.parse_args(argv)
 
 
@@ -686,9 +758,14 @@ def main(
     args = _parse(argv)
     targets = [resolve_target(spec, dict(os.environ if env is None else env))
                for spec in args.provider]
+    groups = SWEEP_GROUPS if args.sweep_other_char else GROUPS
     if not args.yes:
-        print(f"Plan: {len(GROUPS)} paired groups × {len(targets)} endpoint(s), "
-              f"2–4 requests per group (max_tokens {MAX_TOKENS}):")
+        what = (f"{len(SWEEP_CHARS)} characters × 2 depths = " if args.sweep_other_char else "")
+        print(f"Plan: {what}{len(groups)} paired groups × {len(targets)} endpoint(s), "
+              f"2–3 requests per group, {2 * len(groups) * len(targets)}–"
+              f"{3 * len(groups) * len(targets)} in all if every control succeeds "
+              f"(a failed control skips its test), {3 * len(groups) * len(targets)} "
+              f"at most (max_tokens {MAX_TOKENS}):")
         for t in targets:
             print(f"  {t.provider}: {endpoint_label(t, args.show_base_url)} {t.api_format} {t.model}")
         print("This spends money; re-run with --yes to send.")
@@ -698,8 +775,9 @@ def main(
         print(f"{t.provider}: {endpoint_label(t, args.show_base_url)} {t.model} …", file=sys.stderr)
         send = make_sender(api_key=t.api_key, base_url=t.base_url,
                            model=t.model, api_format=t.api_format)
-        rows.append((t, run_target(t, send)))
-    print(render(rows, date=_dt.date.today().isoformat(), show_base_url=args.show_base_url))
+        rows.append((t, run_target(t, send, groups)))
+    show = render_sweep if args.sweep_other_char else render
+    print(show(rows, date=_dt.date.today().isoformat(), show_base_url=args.show_base_url))
     return 0
 
 

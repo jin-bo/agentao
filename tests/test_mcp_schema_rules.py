@@ -11,6 +11,7 @@ widened by hand (a `$` result used for `:`, ``top_level`` written as
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -51,6 +52,11 @@ def _tool(schema: Any, name: str = "search") -> McpTool:
     return McpTool("srv", mcp.types.Tool(name=name, inputSchema=schema), call_fn=None)
 
 
+#: Run 2's five rules alone: `$` and `<` the only characters covered. For
+#: tests about a key whose evidence covers some characters and not others.
+RUN_2 = tuple(r for r in RULES if r.category != OTHER_CHAR or r.chars in (("$",), ("<",)))
+
+
 def _findings(schema: Any) -> Tuple[Finding, ...]:
     return find_undeclarable(schema)
 
@@ -58,7 +64,10 @@ def _findings(schema: Any) -> Tuple[Finding, ...]:
 # ── reading §6 ─────────────────────────────────────────────────────────────
 
 #: The localized words of the zh header, mapped to the en ones.
-_HEADER_WORDS = {"日期": "Date", "端点": "Endpoint", "模型": "Model", "顶层": "top", "嵌套": "nested"}
+_HEADER_WORDS = {
+    "日期": "Date", "端点": "Endpoint", "模型": "Model", "字符": "Character",
+    "顶层": "top", "嵌套": "nested",
+}
 
 
 def _cells(line: str) -> List[str]:
@@ -71,10 +80,34 @@ def _normalize_header(cell: str) -> str:
     return cell
 
 
+def _sweep_char(cell: str) -> str:
+    """``U+003A :`` → ``:``: the code point decides, never the glyph."""
+    code = cell.split()[0]
+    assert re.fullmatch(r"U\+[0-9A-F]{4}", code), f"malformed sweep character {cell!r}"
+    return chr(int(code[2:], 16))
+
+
+def _as_columns(row: Dict[str, str]) -> Dict[str, str]:
+    """A ``--sweep-other-char`` row (one character, two depths) as the
+    category tables' columns: `` `:` top `` and `` `:` nested ``."""
+    char = _sweep_char(row.pop("Character"))
+    row[f"`{char}` top"] = row.pop("top")
+    row[f"`{char}` nested"] = row.pop("nested")
+    return row
+
+
 def _results(doc: str) -> List[Dict[str, str]]:
-    """Every data row of the §6 per-group result tables, keyed by en header."""
+    """Every data row of the §6 result tables, keyed by en header.
+
+    Two shapes are read: the category tables (one column per group) and the
+    ``--sweep-other-char`` tables (one row per character), whose rows come
+    back in the category tables' column names.
+    """
     text = (DOCS / doc).read_text(encoding="utf-8")
-    section = text[text.index("\n## 6."):text.index("\n## 7.")]
+    return _rows_of(text[text.index("\n## 6."):text.index("\n## 7.")], doc)
+
+
+def _rows_of(section: str, doc: str = "") -> List[Dict[str, str]]:
     rows: List[Dict[str, str]] = []
     header: Optional[List[str]] = None
     for line in section.split("\n"):
@@ -84,14 +117,16 @@ def _results(doc: str) -> List[Dict[str, str]]:
         cells = _cells(line)
         if header is None:
             header = [_normalize_header(c) for c in cells]
-            if "`$` top" not in header:  # run 1's long table, or another table
+            sweep = header[4:] == ["Character", "top", "nested"]
+            if "`$` top" not in header and not sweep:  # run 1's long table, or another
                 header = []
             continue
         if not header or set(line) <= set("|- "):
             continue
         # zip() would silently cut a row with a stray or missing cell.
         assert len(cells) == len(header), f"malformed §6 row in {doc}: {line}"
-        rows.append(dict(zip(header, cells)))
+        row = dict(zip(header, cells))
+        rows.append(_as_columns(row) if "Character" in row else row)
     return rows
 
 
@@ -106,18 +141,21 @@ def _outcome(cell: Optional[str]) -> Optional[str]:
 
 def _evidence_problems(rule: SchemaRule, rows: List[Dict[str, str]]) -> List[str]:
     """Why ``rule`` is not what its §6 row shows; empty when it is."""
+    top, nested = _column(rule, "top"), _column(rule, "nested")
     found = [
         r for r in rows
         if r.get("Date") == rule.evidence
         and (r.get("api_format"), r.get("Endpoint"), r.get("Model")) == rule.key
+        and top in r and nested in r
     ]
-    if len(found) != 1:
-        return [f"{len(found)} §6 rows for {rule.evidence} on {rule.key}"]
-    row = found[0]
-    top, nested = _column(rule, "top"), _column(rule, "nested")
-    if top not in row or nested not in row:
-        return [f"no §6 columns {top!r} / {nested!r}"]
-    pair = (_outcome(row[top]), _outcome(row[nested]))
+    if not found:
+        return [f"no §6 row with {top!r} / {nested!r} for {rule.evidence} on {rule.key}"]
+    pairs = {(_outcome(r[top]), _outcome(r[nested])) for r in found}
+    if len(pairs) != 1:
+        # A category run and a sweep on the same day can both probe `$`:
+        # they must agree, or neither backs a rule.
+        return [f"{top}: §6 rows for {rule.evidence} disagree: {sorted(pairs)}"]
+    [pair] = pairs
     if "inconclusive" in pair:
         return [f"{top}: {pair}: an inconclusive pair backs no rule"]
     # Every place the rule excludes needs `rejected`; `accepted` only bounds it.
@@ -138,14 +176,18 @@ def test_every_rule_matches_its_evidence(doc):
     assert {r: p for r, p in problems.items() if p} == {}
 
 
-def test_the_table_holds_run_2s_five_rules():
+def test_the_table_holds_the_rules_runs_2_and_3_back():
+    """Run 2's five, and run 3's one per printable ASCII character outside
+    ``[A-Za-z0-9_.-]``: 33 in all, every one top level only."""
+    swept = _probe_script().SWEEP_CHARS
+    assert len(swept) == 30
     assert {(r.category, r.chars, r.scope) for r in RULES} == {
-        (OTHER_CHAR, ("$",), TOP_LEVEL_ONLY),
-        (OTHER_CHAR, ("<",), TOP_LEVEL_ONLY),
         (NON_ASCII, (), TOP_LEVEL_ONLY),
         (TOO_LONG, (), TOP_LEVEL_ONLY),
         (EMPTY, (), TOP_LEVEL_ONLY),
+        *((OTHER_CHAR, (c,), TOP_LEVEL_ONLY) for c in swept),
     }
+    assert len(RULES) == 33
     assert {r.key for r in RULES} == {KEY}
     assert len(set(RULES)) == len(RULES)
 
@@ -159,8 +201,8 @@ _RUN_2 = SchemaRule(*KEY, OTHER_CHAR, ("$",), TOP_LEVEL_ONLY, "2026-12-13")
 
 
 @pytest.mark.parametrize("wrong", [
-    # A character nobody probed, on the strength of the `$` result.
-    SchemaRule(*KEY, OTHER_CHAR, (":",), TOP_LEVEL_ONLY, "2026-12-13"),
+    # A character no run probed (the sweep covers printable ASCII only).
+    SchemaRule(*KEY, OTHER_CHAR, ("\t",), TOP_LEVEL_ONLY, "2026-12-13"),
     # Nested was accepted, so two structures has no `rejected` behind it.
     SchemaRule(*KEY, OTHER_CHAR, ("$",), TWO_STRUCTURES, "2026-12-13"),
     SchemaRule(*KEY, NON_ASCII, (), TWO_STRUCTURES, "2026-12-13"),
@@ -226,6 +268,9 @@ def test_a_malformed_rule_is_refused(kwargs):
     _obj(**{"a" * 65: S}),
     _obj(**{"": S}),
     _obj(q=S, **{"$top": S}),
+    # Run 3: every printable ASCII character outside the set, each on its own.
+    _obj(**{"a:b": S}),
+    _obj(**{"a b": S}),
 ])
 def test_a_top_level_name_a_rule_covers_is_not_declarable(schema):
     tool = _tool(schema)
@@ -242,9 +287,8 @@ def test_a_top_level_name_a_rule_covers_is_not_declarable(schema):
     {"type": "object", "$defs": {"F": _obj(**{"$x": S})}, "properties": {"f": {"$ref": "#/$defs/F"}}},
     _obj(list={"type": "array", "items": _obj(**{"$x": S})}),
     {"type": "object", "allOf": [_obj(**{"$x": S})]},
-    # A character nobody probed, even at the top level (D2).
-    _obj(**{"a:b": S}),
-    _obj(**{"a b": S}),
+    # Accepted in run 3: one object down.
+    _obj(filter=_obj(**{"a:b": S, "a b": S, "a|b": S})),
 ])
 def test_names_no_rule_covers_leave_the_tool_declarable(schema):
     tool = _tool(schema)
@@ -253,11 +297,18 @@ def test_names_no_rule_covers_leave_the_tool_declarable(schema):
 
 
 def test_one_refused_name_excludes_whatever_else_the_name_holds():
-    # `:` is unprobed, `$` is refused: the `$` decides.
+    # On run 2's rules `:` is unprobed and `$` is refused: the `$` decides.
     tool = _tool(_obj(**{"a:$b": S}))
-    finding, rule = refusing_rule(tool.schema_findings, KEY)
+    finding, rule = refusing_rule(tool.schema_findings, KEY, RUN_2)
     assert rule.chars == ("$",) and finding.chars == ("$", ":")
-    assert tool.declarable(KEY) is False
+    assert declarable(tool.schema_findings, KEY, RUN_2) is False
+
+
+def test_a_character_only_some_evidence_covers_leaves_the_tool_declarable():
+    """D2 on a key whose evidence covers `$` and `<` only (run 2 alone)."""
+    for name in ("a:b", "a b"):
+        assert declarable(_findings(_obj(**{name: S})), KEY, RUN_2) is True
+        assert declarable(_findings(_obj(**{name: S})), KEY) is False
 
 
 def test_one_matching_finding_among_several_places_excludes_the_tool():
@@ -266,7 +317,7 @@ def test_one_matching_finding_among_several_places_excludes_the_tool():
         **{"a:b": S, "$top": S},
     )
     tool = _tool(schema)
-    finding, _ = refusing_rule(tool.schema_findings, KEY)
+    finding, _ = refusing_rule(tool.schema_findings, KEY, RUN_2)
     assert finding.path == ("properties", "$top")
     assert tool.declarable(KEY) is False
 
@@ -367,3 +418,120 @@ def test_the_shape_is_read_from_path_segments_not_their_text():
     assert declarable((finding,), KEY, _TWO) is True
     finding = Finding(("properties", "x", "items", "$a"), "$a", OTHER_CHAR, ("$",))
     assert declarable((finding,), KEY, _TWO) is True
+
+
+# ── --sweep-other-char tables (design §9 R1) ───────────────────────────────
+
+def _probe_script():
+    import importlib.util
+    import sys
+
+    path = Path(__file__).resolve().parent.parent / "scripts" / "probe_tool_schema_compat.py"
+    spec = importlib.util.spec_from_file_location("probe_tool_schema_compat", path)
+    module = sys.modules.get(spec.name)
+    if module is None:
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+    return module
+
+
+def _sweep_table(outcome) -> str:
+    """The table the script prints for a sweep whose outcome per character and
+    depth ``outcome(char, nested)`` gives."""
+    script = _probe_script()
+    target = script.Target("CLAUDE", "k", "https://api.anthropic.com/v1", KEY[2], KEY[0])
+    results = []
+    for gid, _label, _cat, test, _control, nested in script.SWEEP_GROUPS:
+        out, basis = outcome(test[len("probe"):-len("name")], nested)
+        results.append(script.GroupResult(group=gid, outcome=out, reason="", basis=basis, status=400))
+    return script.render_sweep([(target, results)], date="2026-12-20", show_base_url=True)
+
+
+def _top_only(_char, nested):
+    return ("accepted", "") if nested else ("rejected", "constraint")
+
+
+@pytest.mark.parametrize("char", list(" :|`\\'\""))
+def test_a_sweep_row_backs_a_rule_for_its_own_character(char):
+    rows = _rows_of(_sweep_table(_top_only))
+    assert len(rows) == 30
+    rule = SchemaRule(*KEY, OTHER_CHAR, (char,), TOP_LEVEL_ONLY, "2026-12-20")
+    assert _evidence_problems(rule, rows) == []
+    assert _evidence_problems(dataclasses.replace(rule, scope=TWO_STRUCTURES), rows) != []
+
+
+def test_a_sweep_row_backs_nothing_for_another_character_or_category():
+    def colon_only(char, nested):
+        return _top_only(char, nested) if char == ":" else ("inconclusive", "")
+
+    rows = _rows_of(_sweep_table(colon_only))
+    assert _evidence_problems(SchemaRule(*KEY, OTHER_CHAR, (":",), TOP_LEVEL_ONLY, "2026-12-20"), rows) == []
+    for wrong in (
+        SchemaRule(*KEY, OTHER_CHAR, (";",), TOP_LEVEL_ONLY, "2026-12-20"),
+        SchemaRule(*KEY, NON_ASCII, (), TOP_LEVEL_ONLY, "2026-12-20"),
+        SchemaRule(*KEY, OTHER_CHAR, (":",), TOP_LEVEL_ONLY, "2026-12-13"),
+    ):
+        assert _evidence_problems(wrong, rows) != []
+
+
+def test_a_sweep_and_a_category_run_must_agree_on_a_character():
+    run_2 = _results("mcp-tool-schema-compat.md")
+    rule = SchemaRule(*KEY, OTHER_CHAR, ("$",), TOP_LEVEL_ONLY, "2026-12-13")
+    same_day = _sweep_table(_top_only).replace("2026-12-20", "2026-12-13")
+    assert _evidence_problems(rule, run_2 + _rows_of(same_day)) == []
+
+    def nested_too(char, nested):
+        return ("rejected", "constraint")
+
+    disagreeing = _sweep_table(nested_too).replace("2026-12-20", "2026-12-13")
+    assert any("disagree" in p for p in _evidence_problems(rule, run_2 + _rows_of(disagreeing)))
+
+
+def test_the_zh_sweep_header_reads_the_same():
+    table = _sweep_table(_top_only).replace(
+        "| Date | Endpoint | api_format | Model | Character | top | nested |",
+        "| 日期 | 端点 | api_format | 模型 | 字符 | 顶层 | 嵌套 |",
+    )
+    rule = SchemaRule(*KEY, OTHER_CHAR, ("~",), TOP_LEVEL_ONLY, "2026-12-20")
+    assert _evidence_problems(rule, _rows_of(table)) == []
+
+
+def test_every_swept_character_at_the_top_level_excludes_a_tool():
+    for char in _probe_script().SWEEP_CHARS:
+        name = f"probe{char}name"
+        assert _tool(_obj(**{name: S})).declarable(KEY) is False, repr(char)
+        # One object down, the endpoint accepted it.
+        assert _tool(_obj(filter=_obj(**{name: S}))).declarable(KEY) is True, repr(char)
+
+
+def _run_3_table(doc: str) -> List[List[str]]:
+    """The data rows of §6's run 3 table, as cells."""
+    text = (DOCS / doc).read_text(encoding="utf-8")
+    section = text[text.index("\n## 6."):text.index("\n## 7.")]
+    marker = "**Run 3, " if doc.endswith(".md") and not doc.endswith(".zh.md") else "**第 3 次运行，"
+    after = section[section.index(marker):]
+    lines = after.split("\n")
+    start = next(i for i, l in enumerate(lines) if l.startswith("|"))
+    table = []
+    for line in lines[start + 2:]:
+        if not line.startswith("|"):
+            break
+        table.append(_cells(line))
+    return table
+
+
+@pytest.mark.parametrize("doc", ["mcp-tool-schema-compat.md", "mcp-tool-schema-compat.zh.md"])
+def test_run_3s_table_is_whole(doc):
+    """The sweep's own record, apart from what the rules need: `$` and `<`
+    are backed by run 2 as well, so the evidence test would not miss them."""
+    swept = _probe_script().SWEEP_CHARS
+    table = _run_3_table(doc)
+    assert len(table) == 30
+    chars = [_sweep_char(row[4]) for row in table]
+    assert sorted(chars) == sorted(swept) and len(set(chars)) == 30
+    for row, char in zip(table, chars):
+        assert row[:4] == ["2026-12-13", KEY[1], KEY[0], KEY[2]]
+        # The glyph shown is the code point's.
+        assert row[4] == _probe_script().sweep_label(char)
+        assert row[5:] == ["rejected (constraint)", "accepted"]

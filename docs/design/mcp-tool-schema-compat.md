@@ -1,6 +1,6 @@
 # MCP tool schemas that a provider may refuse
 
-Status: Implementation in progress. Phases A and B are implemented, unreleased: B in `agentao/mcp/schema_compat.py`, A in `scripts/probe_tool_schema_compat.py` (first live run recorded in §6). Revision 5 of §5 has finished three rounds of design review, and the script that implements it four rounds of code review. Run 2 (§6) probed all ten groups and backs five top-level-only rules for one key, in effect since phase C step 2. Phase C's design (revision 6, §9) passed review. Steps 1 and 2 are implemented: the rule table (`agentao/mcp/schema_rules.py`) and `McpTool.declarable()`, then D6's request filtering and D7's execution guard, with one availability answer per model response (`agentao/runtime/tool_availability.py`). Step 3, D8's report (`/mcp verbose`, the log lines, the CLI notice), is implemented too. The canonical `base_url` of D3 is `agentao/llm/_base_url.py`, shared with the Messages adapter. Phases A and B passed design review. Target: 0.5.26 delivers phases A and B. Phase C is conditional (§2). Borrowed from pi-mono `3775f0fa2` ("declarability check").
+Status: Implementation in progress. Phases A and B are implemented, unreleased: B in `agentao/mcp/schema_compat.py`, A in `scripts/probe_tool_schema_compat.py` (first live run recorded in §6). Revision 5 of §5 has finished three rounds of design review, and the script that implements it four rounds of code review. Run 2 (§6) probed all ten groups and backs five top-level-only rules for one key, in effect since phase C step 2. Phase C's design (revision 6, §9) passed review. Steps 1 and 2 are implemented: the rule table (`agentao/mcp/schema_rules.py`) and `McpTool.declarable()`, then D6's request filtering and D7's execution guard, with one availability answer per model response (`agentao/runtime/tool_availability.py`). Step 3, D8's report (`/mcp verbose`, the log lines, the CLI notice), is implemented too. Step 5's `--sweep-other-char` is built (§5); its run (run 3, §6) backs a top-level-only rule for each of the 30 characters, so the key has 33 rules. The canonical `base_url` of D3 is `agentao/llm/_base_url.py`, shared with the Messages adapter. Phases A and B passed design review. Target: 0.5.26 delivers phases A and B. Phase C is conditional (§2). Borrowed from pi-mono `3775f0fa2` ("declarability check").
 Twin: [mcp-tool-schema-compat.zh.md](mcp-tool-schema-compat.zh.md).
 
 Revision 2 (after review): the rule scope is per endpoint, not per wire (D3). The probe uses paired requests and has an `inconclusive` outcome (§5). Name repair can no longer reach around an exclusion (D7). The walk tells schema keywords from definition names (§3). The schema is checked and sent from one snapshot (§3). Output of untrusted names is bounded (D5). Thinking-binding tests cover both directions (§7).
@@ -118,6 +118,8 @@ A name can fall into more than one category. It is reported under each. These ca
 
 Each request is the prompt "Reply with OK", with a small `max_tokens` and `tool_choice` left at the default.
 
+**The character sweep** (`--sweep-other-char`, §9 R1) runs other groups in place of these ten: every printable ASCII character outside `[A-Za-z0-9_.-]`, 30 in all, each at both depths, 60 groups. The test name is `probeXname` with only `X` replaced; the control is `probe_name`, the same length; the structures are the ones above. The outcome rules are the same. Its table has one row per character, `| Date | Endpoint | api_format | Model | Character | top | nested |`, where *Character* is the code point and the character (`U+003A :`, `U+0020 (space)`, `U+007C \|`). The evidence test reads the code point, never the glyph, and takes each row as that character's two columns. A sweep and a category run on the same day and key must agree on `$` and `<`, or neither backs a rule.
+
 **Outcomes per group.** Decided in this order. The first rule that applies wins:
 
 1. **`inconclusive`:** the control failed, or either request hit a 429, a 5xx, a timeout or a network error, or an error that does **not** name the tested property and reads as a rate limit, quota, billing, credentials or a missing model. Those are matched by specific phrases, never by single words, because a schema refusal can say "not supported" or "permission" too. A 400 / 422 that names the tested property is about the schema, whatever else it says.
@@ -211,9 +213,56 @@ What run 2 shows:
 | `too_long` | top level only |
 | `empty` | top level only |
 
-`other_char` covers only the two characters probed (D2). A tool with any other ASCII character outside the rule, such as `:` or a space, stays report-only on this key.
+`other_char` covers only the two characters probed (D2). Run 2 left a tool with any other ASCII character outside the rule, such as `:` or a space, report-only on this key; run 3 (below) probed those.
 
 Verified rules: the five above, for that key only. In effect since phase C step 2: `agentao/mcp/schema_rules.py` holds them, each pointing at this row, and `tests/test_mcp_schema_rules.py` checks every entry against it.
+
+**Run 3, 2026-12-13.** `--provider CLAUDE --show-base-url --sweep-other-char`, all 60 groups, 150 requests (60 controls, 60 tests, one repeat for each of the 30 refusals). agentao 0.5.25.dev0, openai 2.24.0, anthropic 1.7.0. The configured `base_url` was again `https://api.anthropic.com/v1`; the endpoint column is its canonical form.
+
+| Date | Endpoint | api_format | Model | Character | top | nested |
+|---|---|---|---|---|---|---|
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0020 (space) | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0021 ! | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0022 " | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0023 # | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0024 $ | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0025 % | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0026 & | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0027 ' | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0028 ( | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0029 ) | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+002A * | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+002B + | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+002C , | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+002F / | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+003A : | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+003B ; | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+003C < | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+003D = | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+003E > | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+003F ? | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0040 @ | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+005B [ | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+005C \ | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+005D ] | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+005E ^ | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+0060 ` | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+007B { | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+007C \| | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+007D } | rejected (constraint) | accepted |
+| 2026-12-13 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | U+007E ~ | rejected (constraint) | accepted |
+
+Every refusal had run 2's message, twice per group, differing only in the request id:
+
+```text
+400 invalid_request_error: tools.0.custom.input_schema.properties: Property keys should match pattern '^[a-zA-Z0-9_.-]{1,64}$'
+```
+
+What run 3 shows:
+- **Every printable ASCII character outside `[A-Za-z0-9_.-]` is refused at the top level and accepted in `properties.filter.properties`**, inside the same stem `probeXname`. The pattern the refusal quotes is now evidence for each character on its own, as D2 asks.
+- **It repeats run 2 for `$` and `<`** (other test names, same outcomes), so the two rows agree and both back those rules.
+
+**Rules run 3 backs:** `other_char` **top level only** for each of the 30 characters, on the same key. With run 2's five, the key has 33 rules: one per character, plus `non_ascii`, `too_long` and `empty`. A top-level name this key refuses is now always left out; names one object down stay offered, and other nested places stay not verified (Q4).
 
 ## 7. Tests
 
@@ -287,7 +336,7 @@ On the key `(anthropic-messages, https://api.anthropic.com, claude-sonnet-5-5)`,
 
 ### 9.2 What the evidence covers
 
-Five rules for one key, all **top level only**. `other_char` covers `$` and `<` only (D2). The refusal quotes the endpoint's own pattern, `^[a-zA-Z0-9_.-]{1,64}$`, which suggests every character outside it is refused too; under D2 that is an inference, not evidence. A tool with a top-level `:` or space may still make requests fail. Those characters are not probed yet, so phase C does not exclude such a tool for now.
+Five rules for one key, all **top level only**. `other_char` covers `$` and `<` only (D2). The refusal quotes the endpoint's own pattern, `^[a-zA-Z0-9_.-]{1,64}$`, which suggests every character outside it is refused too; under D2 that is an inference, not evidence. A tool with a top-level `:` or space may still make requests fail. Those characters are not probed yet, so phase C does not exclude such a tool for now. *(Since then: run 3, §6, probed all 30 characters, and each backs its own top-level-only rule.)*
 
 ### 9.3 Decisions
 
@@ -337,7 +386,8 @@ The model is compared as an exact string, so a dated id or an alias matches noth
 | `filter.$vectorSearch` (`properties.filter.properties`) | accepted on this endpoint (verified) | offered |
 | `filter.range.$vectorSearch` (a deeper chain) | not verified | offered |
 | a name under `$defs`, `items`, `allOf` or another combinator | not verified | offered |
-| a top-level `:` or space | not verified | offered |
+| a top-level `:` or space | refused on this endpoint (verified by run 3; not verified under run 2's rules alone) | not offered |
+| a top-level tab `\t` (no run probed control characters) | not verified | offered |
 
 Each finding is judged on its own. A tool with findings in several places is excluded as soon as one finding matches an exclusion rule, whatever its other findings say; the report still lists every finding with its own state.
 
@@ -366,4 +416,4 @@ Round 3: approved, with three details folded in: the missing-versus-invalid `mod
 2. The rule table and `declarable()`, with the evidence test.
 3. **One feature PR** for D6's filtering and D7's execution guard together, so neither half ships alone.
 4. The CLI notice and the log lines (R5).
-5. On its own: `--sweep-other-char`, its run, and the rules it backs.
+5. On its own: `--sweep-other-char`, its run, and the rules it backs. Done: run 3 (§6), 30 rules.
