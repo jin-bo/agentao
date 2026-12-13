@@ -190,6 +190,43 @@ def test_describe_never_returns_a_line_break():
     assert "\n" not in shown[0] and "\\u000a" in shown[0]
 
 
+@pytest.mark.parametrize(
+    "path, where",
+    [
+        (("properties", "$x"), schema_compat.TOP_LEVEL),
+        (("properties", "filter", "properties", "$x"), schema_compat.NESTED),
+        (("properties", "a", "properties", "b", "properties", "$x"), schema_compat.NESTED),
+        (("$defs", "Range", "properties", "$x"), schema_compat.ELSEWHERE),
+        (("properties", "list", "items", "properties", "$x"), schema_compat.ELSEWHERE),
+        (("allOf", "0", "properties", "$x"), schema_compat.ELSEWHERE),
+        # A property literally named "properties" is still one level down.
+        (("properties", "properties", "properties", "$x"), schema_compat.NESTED),
+    ],
+)
+def test_placement(path, where):
+    assert schema_compat.placement(path) == where
+
+
+def test_the_walk_places_each_finding():
+    schema = _obj(**{"$top": S, "filter": _obj(**{"$nested": S})})
+    schema["$defs"] = {"R": _obj(**{"$def": S})}
+    by_name = {f.name: f.placement for f in find_undeclarable(schema)}
+    assert by_name == {"$top": "top level", "$nested": "nested", "$def": "elsewhere"}
+
+
+def test_describe_shows_top_level_findings_first():
+    schema = _obj(filter=_obj(**{f"n{i}$": S for i in range(6)}), **{"$top": S})
+    shown, left_out = describe(find_undeclarable(schema))
+    assert shown[0] == "/properties/$top (other_char '$'; top level)"
+    assert left_out == 2
+
+
+def test_has_top_level():
+    assert schema_compat.has_top_level(find_undeclarable(_obj(**{"$x": S})))
+    assert not schema_compat.has_top_level(find_undeclarable(_obj(f=_obj(**{"$x": S}))))
+    assert not schema_compat.has_top_level(None)
+
+
 # ── the wrapper's snapshot ──────────────────────────────────────────────────
 
 
@@ -262,7 +299,7 @@ def _warnings(caplog):
     return [
         r.getMessage() for r in caplog.records
         if r.name == LOGGER and r.levelno == logging.WARNING
-        and "model APIs" in r.getMessage()
+        and "property names" in r.getMessage()
     ]
 
 
@@ -281,8 +318,30 @@ def test_a_tool_with_a_bad_name_is_registered_offered_and_reported_once(tmp_path
         assert "mcp_srv_plain" in offered
         (warning,) = _warnings(caplog)
         assert "mcp_srv_vector" in warning and "'srv'" in warning
-        assert "/properties/$vectorSearch (other_char '$')" in warning
+        assert "/properties/$vectorSearch (other_char '$'; top level)" in warning
+        assert "likely cause" in warning
         assert "\n" not in warning and "a\\u000ab" in warning
+    finally:
+        agent.close()
+
+
+@pytestmark_live
+def test_a_tool_with_nested_names_only_gets_the_milder_report(tmp_path, caplog, capsys):
+    from agentao.cli.commands.mcp import handle_mcp_command
+
+    nested = _entry("nested", _obj(filter=_obj(**{"StartTime<": S})))
+    config, _marks = changing_tools_server(tmp_path, [nested])
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        agent = _agent(tmp_path, {"srv": config})
+    try:
+        (warning,) = _warnings(caplog)
+        assert "none in its top-level properties" in warning
+        assert "/properties/filter/properties/StartTime< (other_char '<'; nested)" in warning
+        assert "likely cause" not in warning
+        handle_mcp_command(SimpleNamespace(agent=agent), "verbose")
+        out = " ".join(capsys.readouterr().out.split())
+        assert "Property names below the top level in mcp_srv_nested:" in out
+        assert "Property names some model APIs refuse" not in out
     finally:
         agent.close()
 
@@ -321,7 +380,7 @@ def test_mcp_verbose_lists_the_names_escaped_once(tmp_path, capsys):
         handle_mcp_command(SimpleNamespace(agent=agent), "verbose")
         out = " ".join(capsys.readouterr().out.split())
         assert "Property names some model APIs refuse in mcp_srv_vector:" in out
-        assert "/properties/$vectorSearch (other_char '$')" in out
+        assert "/properties/$vectorSearch (other_char '$'; top level)" in out
         # Shown literally: escaped once, so neither styled nor backslashed.
         # The ``/`` is JSON-Pointer escaped as ``~1``.
         assert "/properties/[bold]x[~1bold]" in out

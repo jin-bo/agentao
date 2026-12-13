@@ -257,7 +257,7 @@ def _log_schema_report(agent: "Agentao", server_name: str, tool: "McpTool") -> N
     server-supplied text, so it is escaped to one line and capped
     (``schema_compat.summary``); ``%r`` does the same for the server name.
     """
-    from ..mcp.schema_compat import one_line, summary
+    from ..mcp.schema_compat import has_top_level, one_line, summary
 
     error = tool.schema_check_error
     if error is not None:
@@ -269,6 +269,17 @@ def _log_schema_report(agent: "Agentao", server_name: str, tool: "McpTool") -> N
         return
     text = summary(tool.schema_findings)
     if text is None:
+        return
+    if not has_top_level(tool.schema_findings):
+        agent.llm.logger.warning(
+            "MCP: tool %s from server %r has property names outside "
+            "[A-Za-z0-9_.-]{1,64}, none in its top-level properties: %s. It is "
+            "offered as is. The one model API probed so far (Anthropic) refuses "
+            "such names only at the top level and accepted them in a nested "
+            "object's properties; other places are untested "
+            "(docs/design/mcp-tool-schema-compat.md §6).",
+            tool.name, server_name, text,
+        )
         return
     agent.llm.logger.warning(
         "MCP: tool %s from server %r has property names some model APIs "

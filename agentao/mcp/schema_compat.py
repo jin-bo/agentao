@@ -63,6 +63,14 @@ TOO_LONG = "too_long"
 EMPTY = "empty"
 TOO_DEEP = "too_deep"
 
+#: Where a name sits (:func:`placement`). Probe run 2 (design §6) found
+#: Anthropic refuses such names at the top level and accepts them in a nested
+#: object's ``properties``; nothing is known yet about the other places.
+TOP_LEVEL = "top level"
+NESTED = "nested"
+ELSEWHERE = "elsewhere"
+_PLACEMENT_ORDER = {TOP_LEVEL: 0, NESTED: 1, ELSEWHERE: 2}
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -79,6 +87,37 @@ class Finding:
     name: str
     category: str
     chars: Tuple[str, ...] = ()
+
+    @property
+    def placement(self) -> str:
+        """:data:`TOP_LEVEL`, :data:`NESTED` or :data:`ELSEWHERE` (:func:`placement`)."""
+        return placement(self.path)
+
+
+def placement(path: Tuple[str, ...]) -> str:
+    """Where a property name sits in the input schema.
+
+    * :data:`TOP_LEVEL` — directly in the root's ``properties``:
+      ``("properties", name)``. The place a provider was seen to refuse.
+    * :data:`NESTED` — in a chain of object properties only:
+      ``("properties", "filter", "properties", name)`` and deeper.
+    * :data:`ELSEWHERE` — anything else: under ``$defs``, ``items``, a
+      combinator, ``patternProperties``, or a path no name ends.
+    """
+    if len(path) == 2 and path[0] == "properties":
+        return TOP_LEVEL
+    if len(path) >= 4 and len(path) % 2 == 0 and all(
+        path[i] == "properties" for i in range(0, len(path), 2)
+    ):
+        return NESTED
+    return ELSEWHERE
+
+
+def has_top_level(findings: Optional[Iterable["Finding"]]) -> bool:
+    """Whether any finding about a name sits at the top level."""
+    return any(
+        f.category != TOO_DEEP and f.placement == TOP_LEVEL for f in findings or ()
+    )
 
 
 def name_categories(name: str) -> List[Tuple[str, Tuple[str, ...]]]:
@@ -184,10 +223,14 @@ def describe(
     """Display strings for ``findings``: ``(shown, left_out)``.
 
     Each string is one line of plain text (control characters escaped), with
-    the path clipped to ``max_path`` characters; at most ``max_items`` are
-    shown. A caller that renders Rich markup still has to escape them.
+    the path clipped to ``max_path`` characters, and where the name sits
+    (:func:`placement`); at most ``max_items`` are shown, top-level ones first.
+    A caller that renders Rich markup still has to escape them.
     """
-    items = list(findings)
+    items = sorted(
+        findings,
+        key=lambda f: (f.category == TOO_DEEP, _PLACEMENT_ORDER[f.placement]),
+    )
     shown: List[str] = []
     for f in items[:max_items]:
         if f.category == TOO_DEEP:
@@ -199,7 +242,10 @@ def describe(
         what = f.category
         if f.chars:
             what += " " + " ".join(repr(c) for c in f.chars)
-        shown.append(f"{_clip(one_line(format_path(f.path)), max_path)} ({one_line(what)})")
+        shown.append(
+            f"{_clip(one_line(format_path(f.path)), max_path)} "
+            f"({one_line(what)}; {f.placement})"
+        )
     return shown, max(0, len(items) - max_items)
 
 
