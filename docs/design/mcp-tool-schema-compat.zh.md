@@ -1,6 +1,6 @@
 # 服务商可能拒绝的 MCP 工具 Schema
 
-状态：草案，尚未实现；阶段 A 和 B 已通过设计评审，可以实施。目标版本：0.5.26 交付阶段 A 和 B；阶段 C 有条件进入（§2）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。
+状态：实现中。阶段 B 已实现（`agentao/mcp/schema_compat.py`，尚未发布）；阶段 A 尚未实现。阶段 A 和 B 已通过设计评审。目标版本：0.5.26 交付阶段 A 和 B；阶段 C 有条件进入（§2）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。
 英文版：[mcp-tool-schema-compat.md](mcp-tool-schema-compat.md)。
 
 第 2 版（评审后修订）：
@@ -71,7 +71,7 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 
 遍历用显式栈迭代实现，最多下探 64 层 schema。更深的 schema 只记一条 `too_deep`，不再往下检查。525 层的 schema 能通过 Python 的 JSON 解析和 SDK 的构造，但会让递归遍历或 `copy.deepcopy` 抛出 `RecursionError`。
 
-**结果。** `Finding(path, name, category)`。`path` 是分段的元组，例如 `("properties", "filter", "properties", "StartTime<")`、`("$defs", "Range", "properties", "end<")`，只在显示时才格式化。这样，一个字面上就叫 `filter.StartTime<` 的属性不会和两层嵌套混淆。`category` 取以下之一：
+**结果。** `Finding(path, name, category)`。`path` 是分段的元组，例如 `("properties", "filter", "properties", "StartTime<")`、`("$defs", "Range", "properties", "end<")`，只在显示时才格式化为 JSON Pointer（RFC 6901，`/properties/filter/properties/StartTime<`）。这样，一个字面上就叫 `filter.StartTime<` 的属性不会和两层嵌套混淆。`category` 取以下之一：
 
 | 类别 | 含义 |
 |---|---|

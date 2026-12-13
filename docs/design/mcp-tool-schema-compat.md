@@ -1,6 +1,6 @@
 # MCP tool schemas that a provider may refuse
 
-Status: Draft, not yet implemented. Phases A and B passed design review and are ready to implement. Target: 0.5.26 delivers phases A and B. Phase C is conditional (§2). Borrowed from pi-mono `3775f0fa2` ("declarability check").
+Status: Implementation in progress. Phase B is implemented (`agentao/mcp/schema_compat.py`, unreleased); phase A is not yet built. Phases A and B passed design review. Target: 0.5.26 delivers phases A and B. Phase C is conditional (§2). Borrowed from pi-mono `3775f0fa2` ("declarability check").
 Twin: [mcp-tool-schema-compat.zh.md](mcp-tool-schema-compat.zh.md).
 
 Revision 2 (after review): the rule scope is per endpoint, not per wire (D3). The probe uses paired requests and has an `inconclusive` outcome (§5). Name repair can no longer reach around an exclusion (D7). The walk tells schema keywords from definition names (§3). The schema is checked and sent from one snapshot (§3). Output of untrusted names is bounded (D5). Thinking-binding tests cover both directions (§7).
@@ -53,7 +53,7 @@ An unknown keyword is treated as data, so a vendor extension that happens to con
 
 The walk is iterative, with an explicit stack, and stops at 64 nested schema levels. A deeper schema gets one `too_deep` finding and is not checked further. A 525-level schema passes Python's JSON parser and the SDK's constructor but makes a recursive walk or `copy.deepcopy` raise `RecursionError`.
 
-**Finding.** `Finding(path, name, category)`. `path` is a tuple of segments, such as `("properties", "filter", "properties", "StartTime<")` or `("$defs", "Range", "properties", "end<")`. It is formatted only for display, so a property literally named `filter.StartTime<` is not confused with two nested levels. `category` is one of:
+**Finding.** `Finding(path, name, category)`. `path` is a tuple of segments, such as `("properties", "filter", "properties", "StartTime<")` or `("$defs", "Range", "properties", "end<")`. It is formatted only for display, as a JSON Pointer (RFC 6901, `/properties/filter/properties/StartTime<`), so a property literally named `filter.StartTime<` is not confused with two nested levels. `category` is one of:
 
 | Category | Meaning |
 |---|---|
