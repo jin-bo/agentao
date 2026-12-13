@@ -1,6 +1,6 @@
 # 服务商可能拒绝的 MCP 工具 Schema
 
-状态：实现中。阶段 A 和 B 已实现，尚未发布：B 在 `agentao/mcp/schema_compat.py`，A 在 `scripts/probe_tool_schema_compat.py`（首次线上运行已记录在 §6）。§5 第 5 版已完成三轮设计评审，实现它的探测脚本经过了四轮代码评审。第 2 次运行（§6）探测了全部十组，为一个键支撑五条只限顶层的规则；阶段 C 实现之前，它们都不生效。D3 的规范化 `base_url` 在 `agentao/llm/_base_url.py`，与 Messages 适配器共用。阶段 A 和 B 已通过设计评审。目标版本：0.5.26 交付阶段 A 和 B；阶段 C 有条件进入（§2）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。
+状态：实现中。阶段 A 和 B 已实现，尚未发布：B 在 `agentao/mcp/schema_compat.py`，A 在 `scripts/probe_tool_schema_compat.py`（首次线上运行已记录在 §6）。§5 第 5 版已完成三轮设计评审，实现它的探测脚本经过了四轮代码评审。第 2 次运行（§6）探测了全部十组，为一个键支撑五条只限顶层的规则；阶段 C 实现之前，它们都不生效。阶段 C 的设计（第 6 版，§9）已通过评审，尚未开始实现。D3 的规范化 `base_url` 在 `agentao/llm/_base_url.py`，与 Messages 适配器共用。阶段 A 和 B 已通过设计评审。目标版本：0.5.26 交付阶段 A 和 B；阶段 C 有条件进入（§2）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。
 英文版：[mcp-tool-schema-compat.md](mcp-tool-schema-compat.md)。
 
 第 2 版（评审后修订）：
@@ -43,6 +43,8 @@
 - 规范化最多去掉一个末尾的 `/`；路径里有空段的 URL 没有规范形式（D3）。
 - 按 3a，若文本给出指向属性的结构化路径，两次的路径都必须是被测位置；按 3b，两次说明的名称约束必须相同（§5）。
 - `empty` 组不再把凭据错误当成空属性名（§5"对代码的影响"）。
+
+第 6 版（2026-12-13；三轮评审后通过）：§2 要求的阶段 C 复审，对照第 2 次运行得到的五条规则。复审记录在 §9，结论已并入决策表的 D2、D3、D6、D7、D8。第 2 轮（评审后修订）：R1 选方案 A，且不阻塞阶段 C；规则键用请求实际写的模型，宿主自行提供 `tools` 数组或目标无法确定时不排除任何工具（R2）；请求、历史规范化和规划器共用一个可用性判定（R4）；报告和过滤读同样的路径形状，`nested` 不等于"已证实"（R5）；排除集合变化时给一条 CLI 提示（R5）。第 3 轮（通过，附三处细节）：区分缺少 `model` 键和值不是字符串，`tools` 只要键存在就算（R2）；被排除的位置必须有 `rejected` 证据，`accepted` 只用于限定规则范围（R3）；一条发现命中就排除工具，刷新时被移除的工具不会被报告为恢复可用（R5）。
 
 ## 1. 问题
 
@@ -109,13 +111,13 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 | # | 决策 | 理由 |
 |---|---|---|
 | D1 | 永不改写属性名 | 服务器只认它自己的名字。改了名的参数会改变调用的含义，或在服务器端失败 |
-| D2 | 每个类别、以及 `other_char` 中的每个字符，单独判定。`$` 被拒，不说明 `:` 或 `non_ascii` 会被拒 | 有的服务商接受非 ASCII 参数名。按比证据更宽的规则排除，会让本来能用的工具不可用 |
-| D3 | **线路选择不变；兼容性按端点区分**，键为 `(api_format, base_url, model)`，与工具图片闩锁现有的键相同（`runtime/chat_loop/_runner.py:1824`，`_tool_image_latch_key`）。规则从不作用于未证实拒绝的键。以 `anthropic-messages` 访问、但没探测过的网关只报告。**规则按规范化的 `base_url` 匹配，而不是配置里的原始字符串。**只有不含用户信息、查询参数和片段的 URL 才有规范形式。规范化分两步：（1）对配置里的原始字符串做该线路自己的裁剪，与适配器完全一致（`anthropic-messages` 见 `llm/_anthropic_messages.py:571–586`：先去掉末尾的 `/`，再去掉末尾的 `/v1`），适配器和查表调用同一个函数；（2）协议和主机名转小写，去掉默认端口。如果此时路径里有空段（任意位置出现 `//`，包括末尾），该 URL 没有规范形式；否则去掉**一个**末尾的 `/`。带用户信息、查询参数或片段、或者无法解析的 `base_url` **没有**规范形式：不匹配任何规则，对它的探测也不能支撑规则，只报告。规则表存规范形式，运行时查表前也把 `llm.base_url` 按同样方式规范化 | `llm/CLAUDE.md` 禁止从 URL、服务商名或模型名推断**线路**，但不禁止按端点记录**已证实的能力**，图片闩锁就是这样做的。按线路定规则，会在接受这些工具或从没测过的网关上也排除它们。不能为了匹配而去掉查询参数：适配器在原始字符串上判断 `/v1`，所以 `…/v1?tenant=A` 不会被裁剪，SDK 发往的目标与 `…/v1?tenant=B`、`…/v1` 都不同。先去掉查询参数，一条规则就会覆盖没人探测过的端点。斜杠也是同类情况：SDK 会保留重复的斜杠，所以 `/gateway/` 和 `/gateway//`（Chat Completions），或 `/gateway/v1` 和 `/gateway///v1`（Messages，适配器会把后者裁剪成 `/gateway//`），请求的路径都不同。去掉所有末尾 `/` 会把它们合并 |
+| D2 | 每个类别、以及 `other_char` 中的每个字符，单独判定。`$` 被拒，不说明 `:` 或 `non_ascii` 会被拒 | 有的服务商接受非 ASCII 参数名。按比证据更宽的规则排除，会让本来能用的工具不可用。`$` 和 `<` 以外的字符，只能由可选的 `--sweep-other-char` 探测得出规则，绝不从拒绝报错引用的正则推出（§9 R1） |
+| D3 | **线路选择不变；兼容性按端点区分**，键为 `(api_format, base_url, model)`。工具图片闩锁的键形状相同（`runtime/chat_loop/_runner.py:1824`，`_tool_image_latch_key`），但有意保留配置里的原始字符串：它是本进程从这一个确切配置学到的。**`model` 是请求实际写的模型**（§9 R2）：`extra_body` 没有 `model` 键时用 `llm.model`；有且是字符串时用 `extra_body["model"]`；否则（`None`、数字等）目标未知，不适用任何规则。`extra_body` 有 `tools` 键时（即使是 `tools=[]`），它会替换过滤后的数组，所以不排除任何工具，并在 `agentao.log` 记一次"宿主自行提供了工具定义"。子代理继承 `extra_body`，它的键同样适用。规则从不作用于未证实拒绝的键。以 `anthropic-messages` 访问、但没探测过的网关只报告。**规则按规范化的 `base_url` 匹配，而不是配置里的原始字符串。**只有不含用户信息、查询参数和片段的 URL 才有规范形式。规范化分两步：（1）对配置里的原始字符串做该线路自己的裁剪，与适配器完全一致（`anthropic-messages` 见 `llm/_anthropic_messages.py:571–586`：先去掉末尾的 `/`，再去掉末尾的 `/v1`），适配器和查表调用同一个函数；（2）协议和主机名转小写，去掉默认端口。如果此时路径里有空段（任意位置出现 `//`，包括末尾），该 URL 没有规范形式；否则去掉**一个**末尾的 `/`。带用户信息、查询参数或片段、或者无法解析的 `base_url` **没有**规范形式：不匹配任何规则，对它的探测也不能支撑规则，只报告。规则表存规范形式，运行时查表前也把 `llm.base_url` 按同样方式规范化 | `llm/CLAUDE.md` 禁止从 URL、服务商名或模型名推断**线路**，但不禁止按端点记录**已证实的能力**，图片闩锁就是这样做的。按线路定规则，会在接受这些工具或从没测过的网关上也排除它们。不能为了匹配而去掉查询参数：适配器在原始字符串上判断 `/v1`，所以 `…/v1?tenant=A` 不会被裁剪，SDK 发往的目标与 `…/v1?tenant=B`、`…/v1` 都不同。先去掉查询参数，一条规则就会覆盖没人探测过的端点。斜杠也是同类情况：SDK 会保留重复的斜杠，所以 `/gateway/` 和 `/gateway//`（Chat Completions），或 `/gateway/v1` 和 `/gateway///v1`（Messages，适配器会把后者裁剪成 `/gateway//`），请求的路径都不同。去掉所有末尾 `/` 会把它们合并 |
 | D4 | 检查在注册工具的地方运行，即 `tooling/mcp_tools.py::_register_entries`，首次注册和刷新共用这一处。检查本身从不触发 `tools/list` | 只有声明了 `"refresh_tools": true` 的服务器才会被重新列出（`mcp-tool-list-changed.md` D1）。兼容性检查不能自己打开动态刷新 |
 | D5 | 阶段 B 在两处报告，都把属性名当作不可信文本。**`agentao.log`**：注册时每个受影响的工具一条警告，控制字符转义，保证一条警告只占一行。**`/mcp verbose`**：每个受影响的工具一行，经过现有的 `cli/commands/mcp_verbose.py::_clean`，它已经去掉终端控制字符并调用了 `rich.markup.escape`，不要再转义一次。两处都把路径截到 120 个字符、每个工具最多列 5 条，并注明省略了几条。每条发现都注明位置（`schema_compat.placement`）：**top level**（直接位于根的 `properties`）、**nested**（只经过对象 `properties` 链）或 **elsewhere**（`$defs`、`items`、组合关键字等）；顶层的发现排在前面。有顶层发现的工具，给出"它的 schema 可能让请求失败"的警告；发现都在顶层以下的工具，给出较轻的提示：目前唯一探测过的 API 只拒绝顶层名字（§6），其他位置未经测试。启动时不往控制台打印 | 这些名字是服务器公开的，但仍可能含换行、终端控制序列、Rich 标记或超长字符串。对 `_clean` 的输出再 `escape` 一次，会把反斜杠显示出来。只报告的阶段不应给每个会话添噪音 |
-| D6 | 阶段 C：`McpTool.declarable(key) -> bool` 根据 `schema_findings` 和该 `key` 下记录的规则作答。`ToolRegistry.to_openai_format` 新增 `key=` 参数，不可声明的工具不放进列表。所有调用方都传这个参数：`_runner.py:471`、`_runner.py:559`、`agent.py:2000` | 一个判定函数，只在构建请求工具列表的那一处读取。`/provider` 或 `/model` 切换会改变键，下一次请求即生效 |
-| D7 | 阶段 C：**精确命中可用工具名时一律接受；拼出任一被排除工具的名字（包括歧义匹配）一律拒绝；不会越过被排除工具修复到可用工具上。** `ToolRunner.normalize_tool_calls`（`runtime/tool_runner.py:226–247`，写入历史前）和 planner（`runtime/tool_planning.py:577–592`）共用以下顺序：（1）清洗模型返回的名字。（2）若它精确命中一个已注册工具：该工具在当前键下可用就直接采用，被排除就拒绝。（3）否则，若 `spells_any(name, excluded_names)` 为真，拒绝。（4）否则，只针对可用工具，照现有方式用 `repair_tool_name` 修复。被拒绝的调用保留原名，返回的结果写明该工具在本端点不提供。`ToolRegistry.get` 的"未找到"消息（`tools/base.py:357–368`）只列当前键下提供的工具。`spells_any` 是 `runtime/name_repair.py` 里的新函数，与 `repair_tool_name` 共用候选生成：被问名字的各级拼写，以及目标名字的变体索引，都提取到同一个辅助函数里，两者不会走样。只要有**任何**命中就返回 `True`，包括两个目标名字共用同一个键的情况。`repair_tool_name` 行为不变，由现有测试固定 | 每一步都对应一个已验证的案例（省略公共前缀 `mcp_demo_`）。第 2 步放在最前，是因为精确的可用工具名必须能用：`deploy_tool` 可用、`deploy` 或 `deployTool` 被排除时，调用 `deploy_tool` 正是请求里提供的工具，但拿被排除的名字去修复，会把它读成 `deploy` / `deployTool`。第 3 步不能用 `repair_tool_name(...) is not None`，因为 `None` 既表示"没有匹配"，也表示"有歧义"：`Deploy_tool` 和 `DEPLOY_TOOL` 都被排除时，它对 `deploy_tool` 返回 `None`，接着针对可用的 `deploy` 修复，就会执行 `deploy`。只检查修复*结果*也不够：`deploy` 可用、`deployTool` 被排除时，去后缀（`runtime/name_repair.py:144–166`）的优先级高于反向规范化（`:169–190`），不论拿完整注册表还是只拿可用工具，`repair_tool_name("deploy_tool", …)` 都返回 `deploy`。第 3 步按失败即拒绝处理：一个本来也可能指可用工具的拼写会被拒绝，模型随后可以用精确名字调用那个工具，第 2 步会接受它 |
-| D8 | 被排除的工具在该端点上**完全不可用**。`/mcp verbose` 和 `agentao.log` 的警告用这几个字直说 | pi 还能从 code mode 调用这类工具；Agentao 没有 code mode，这不是降级，是工具没了 |
+| D6 | 阶段 C：规则放在 `agentao/mcp/schema_rules.py`（只依赖标准库），每条是不可变的 `(api_format, base_url, model, category, chars, scope, evidence)`，`scope` 为 `top_level` 或 `two_structures`。只要有一条发现匹配 `key` 下的规则，`McpTool.declarable(key) -> bool` 就是 `False`：类别相同，`other_char` 有共同字符，路径符合规则的形状（§9 R3）；`too_deep` 从不匹配，检查失败的工具仍可提供。`ToolRegistry.to_openai_format` 新增 `key=None`；`None` 不排除任何工具，直接调用它的宿主看不到变化。仓库内每个调用方都显式传键（`_runner.py:471`、`_runner.py:559`、`agent.py:2000`），有测试在调用点没传时失败。另一个测试解析每条规则指向的 §6 那一行：键、类别和字符相同；每个被排除的位置都有 `rejected` 证据；`accepted` 只用于限定规则；任一位置为 `inconclusive` 时不建规则 | 一个判定函数，只在构建请求工具列表的那一处读取。`/provider` 或 `/model` 切换会改变键，下一次请求即生效 |
+| D7 | 阶段 C：**精确命中可用工具名时一律接受；拼出任一被排除工具的名字（包括歧义匹配）一律拒绝；不会越过被排除工具修复到可用工具上。** `ToolRunner.normalize_tool_calls`（`runtime/tool_runner.py:226–247`，写入历史前）和 planner（`runtime/tool_planning.py:577–592`）共用以下顺序：（1）清洗模型返回的名字。（2）若它精确命中一个已注册工具：该工具在当前键下可用就直接采用，被排除就拒绝。（3）否则，若 `spells_any(name, excluded_names)` 为真，拒绝。（4）否则，只针对可用工具，照现有方式用 `repair_tool_name` 修复。被拒绝的调用保留原名，返回的结果写明该工具在本端点不提供。**一个可用性判定**（§9 R4）：请求、历史规范化和 planner 都向同一个函数询问 `(tool, key)`；每个模型响应只算一次，同一个响应的规范化和执行使用相同的键和排除集合。被排除的工具留在注册表里，所以换一个键会重新提供它，子代理也按自己的键判定。plan mode、`enabled_tools` 和权限引擎的语义不变；排除在它们之前判定，表现为"未提供"，绝不表现为拒绝。有一个测试走完整条路径：历史保留原名、planner 拒绝、不询问权限引擎、MCP 服务器收不到调用。`ToolRegistry.get` 的"未找到"消息（`tools/base.py:357–368`）只列当前键下提供的工具。`spells_any` 是 `runtime/name_repair.py` 里的新函数，与 `repair_tool_name` 共用候选生成：被问名字的各级拼写，以及目标名字的变体索引，都提取到同一个辅助函数里，两者不会走样。只要有**任何**命中就返回 `True`，包括两个目标名字共用同一个键的情况。`repair_tool_name` 行为不变，由现有测试固定 | 每一步都对应一个已验证的案例（省略公共前缀 `mcp_demo_`）。第 2 步放在最前，是因为精确的可用工具名必须能用：`deploy_tool` 可用、`deploy` 或 `deployTool` 被排除时，调用 `deploy_tool` 正是请求里提供的工具，但拿被排除的名字去修复，会把它读成 `deploy` / `deployTool`。第 3 步不能用 `repair_tool_name(...) is not None`，因为 `None` 既表示"没有匹配"，也表示"有歧义"：`Deploy_tool` 和 `DEPLOY_TOOL` 都被排除时，它对 `deploy_tool` 返回 `None`，接着针对可用的 `deploy` 修复，就会执行 `deploy`。只检查修复*结果*也不够：`deploy` 可用、`deployTool` 被排除时，去后缀（`runtime/name_repair.py:144–166`）的优先级高于反向规范化（`:169–190`），不论拿完整注册表还是只拿可用工具，`repair_tool_name("deploy_tool", …)` 都返回 `deploy`。第 3 步按失败即拒绝处理：一个本来也可能指可用工具的拼写会被拒绝，模型随后可以用精确名字调用那个工具，第 2 步会接受它 |
+| D8 | 被排除的工具在该端点上**完全不可用**。`/mcp verbose` 和 `agentao.log` 的警告用这几个字直说。每条发现单独判定，一条发现命中规则就排除整个工具。在有规则的键上，按与过滤相同的路径形状，发现报告为已证实拒绝、已证实接受或未验证；阶段 B 的 `nested` 标签绝不等于接受（§9 R5）。`/mcp verbose` 把被排除的工具列为 **Not offered on this endpoint**，注明规则类别和 §6 的日期。`agentao.log` 在注册时每个被排除的工具一行，键变化改变排除集合时再记一行。CLI 只在该集合变化时打印简短提示（`MCP: N tools unavailable on this endpoint. Run /mcp verbose for details.` / `MCP: N tools are available again.`）；只有仍然注册着的工具才算恢复可用，刷新时被移除的工具不会被提示 | pi 还能从 code mode 调用这类工具；Agentao 没有 code mode，这不是降级，是工具没了 |
 | D9 | 权限规则不变。`permissions.json` 里指名被排除工具的规则匹配不到任何调用，这不是错误 | 没有调用到达权限引擎，规则无事可判 |
 | D10 | 子代理共享父代理的 `McpTool` 实例及其 `schema_findings`，但按**自己的**键判定 | 子代理继承父代理的线路和端点，但它的定义可以覆盖模型（`agents/tools/_wrapper.py:689–700`）。按 D3，父子代理对同一工具可能得出不同结论。`declarable()` 把键作为参数，不存储键，所以子代理的 runner 传入子代理自己的 `(api_format, base_url, model)` |
 | D11 | 排除不会在会话中途新增让 `tools` 数组变化的时机。它只在注册、刷新、provider 或模型切换时生效，这三处本来就会改变数组或 thinking 状态 | `tools` 数组一变，prompt cache 就要重来。对把 thinking 块绑定到前缀的 Anthropic 模型，它还可能让重放的签名推理块被拒绝（`llm/_anthropic_messages.py:119–127`，已有恢复逻辑）。模型或 provider 切换本来就会清除 thinking 产物（`runtime/model.py::purge_thinking_artifacts`） |
@@ -303,3 +305,94 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
   - **像工具图片那样的运行时闩锁（`_tool_image_latch`）推迟。** 它与 D11 冲突，因为工具列表会在一次请求失败之后改变。它还会在现有的图片错误恢复和工具 schema 错误识别（`runtime/chat_loop/_runner.py:1637–1652`，`_is_tool_schema_error`）之外，再加一种解读 400 的方式，这种交互需要单独设计。
 - **Q4. 探测尚未覆盖的结构。** 探测覆盖两种结构：直接位于 `properties` 的名字，和对象属性的 `properties` 里的名字。第 1 次运行说明 Anthropic 检查前者、接受后者。还没有运行能说明以下位置的坏名字会怎样：更深的 `properties` 链、`$defs`、`items`、根级 `allOf` / `anyOf` / `oneOf` 分支、根级 `$ref`。任何规则对这类工具都照常提供、只报告，也就是今天的行为：如果端点确实检查那里，请求会和现在一样失败。每种结构加一个探测组就能确定。
 - 不做：改写属性名（D1）、经 code mode 调用被排除的工具、检查属性名以外的 schema 特性。
+
+## 9. 阶段 C 复审（第 6 版）
+
+按 §2，阶段 C 要等拒绝得到证实、**并且**对照证据重新评审 D3、D6、D7 之后才能开始。第 2 次运行（§6）证实了五条规则。本节就是这次复审，对照的是 `main` 的 `349283a3`。第 2 轮记录了评审对三个问题的回答（§9.4），并处理了第 1 轮的发现。第 3 轮通过了设计，附带的三处细节已并入下文；各项决定也已写入 D2、D3、D6、D7、D8。
+
+### 9.1 为什么仍然需要阶段 C
+
+在键 `(anthropic-messages, https://api.anthropic.com, claude-sonnet-5-5)` 上，只要有一个 MCP 工具在顶层带 `$vectorSearch`，会话里的**每一次**请求都会以 400 失败。目前没有任何恢复：`_is_tool_schema_error`（`llm/_retry.py:336`）只用来防止图片回退把这种 400 误读（`runtime/chat_loop/_runner.py:1646`）。阶段 B 的警告会点出这个工具，但用户仍得手动移除那个服务器。
+
+### 9.2 证据覆盖的范围
+
+一个键、五条规则，全部**只限顶层**。`other_char` 只覆盖 `$` 和 `<`（D2）。拒绝报错原样引用了端点自己的正则 `^[a-zA-Z0-9_.-]{1,64}$`，暗示正则以外的字符都会被拒；按 D2，这只是推断，不是证据。顶层带 `:` 或空格的工具仍可能导致请求失败。由于这些字符尚未探测，阶段 C 暂时不会排除它们。
+
+### 9.3 决定
+
+**R1. 字符覆盖范围：方案 A，不阻塞阶段 C。** D2 不变：每个字符都需要自己的证据。现有五条规则足够作为阶段 C 的第一批规则。可选的 `--sweep-other-char` 单独实现、单独运行：规则字符集以外的每个可打印 ASCII 字符（空格和 `` !"#$%&'()*+,/:;<=>?@[\]^`{\|}~ ``，共 30 个），每个测两种位置，60 组，120–180 个请求（对照、测试，被拒时再重发一次）。测试名用固定的前后缀包住被测字符，即 `probeXname`，只替换 `X`，这样名字两端没有裸标点，报错文本不会因此产生歧义。方案 B（采纳拒绝报错里引用的正则）不采用：它相信的是关于没人发过的名字的报错文本。
+
+**R2. D3：键是请求实际的目标。** 查规则用 `(api_format, canonical_base_url(api_format, llm.base_url), model)`，其中 `model` 是请求实际写的模型：
+- `LLMClient.extra_body` 以后写覆盖的方式合并进请求体（`llm/client.py::_warn_structural_overlap`），所以宿主可以在那里写另一个模型。实际生效的模型取决于键是否存在，而不只看值：
+
+  | `extra_body` | 生效模型 |
+  |---|---|
+  | 不含 `model` 键 | `llm.model` |
+  | `model` 存在且为字符串 | `extra_body["model"]` |
+  | `model` 存在但不是字符串（`None`、数字等） | 未知：不适用任何规则 |
+
+  SDK 会把 `None` 和数字原样发出，所以存在但不是字符串的值，与缺少这个键不是一回事。
+- `extra_body` 只要有 `tools` 键，不论值是什么（包括 `tools=[]`），都会整体替换过滤后的 `tools` 数组。这时阶段 C 对提供了哪些工具不作任何保证：不排除任何工具，并在 `agentao.log` 里记一次"宿主自行提供了工具定义"。
+- 子代理继承父代理的 `extra_body`（`agents/tools/_wrapper.py:713–742`），以上两条同样适用于它的键。
+- 没有规范形式的 `base_url`，或任何无法确定的目标，都不匹配规则，只报告。
+
+模型按字符串精确比较，所以带日期的 ID 或别名在探测之前都不匹配（Q3 说的"会过时"的代价，失败方向是回到今天的行为）。`_tool_image_latch_key` 有意保留配置里的原始字符串：它是本进程从这一个确切配置学到的闩锁。两个键本来就该不同。
+
+**R3. D6：规则表、判定和调用方。**
+- **规则表：**`agentao/mcp/schema_rules.py`，只依赖标准库，一个由不可变条目组成的元组 `(api_format, base_url, model, category, chars, scope, evidence)`。`scope` 是 `top_level` 或 `two_structures`（§5）。`evidence` 指向 §6 的某一行。
+- **规则表的测试要读证据内容。** 它解析条目所指的 §6 那一行，检查：该行的端点、`api_format` 和模型与条目的键相同；该行有条目类别的列，`other_char` 还要有那个具体字符的列；`scope` 能由该列的两种位置按 §5 的表推出（`top_level` 要求顶层 `rejected`、嵌套 `accepted`；`two_structures` 要求两者都 `rejected`）；条目排除的每个位置都有 `rejected` 证据。`accepted` 只用于限定规则范围，从不支撑排除。配对的任一位置为 `inconclusive` 时，不建立规则。
+- **判定：**只要有一条发现匹配 `key` 下的某个条目，`McpTool.declarable(key)` 就是 `False`：类别相同；对 `other_char`，发现的字符里有条目的某个字符；路径符合条目的形状，`top_level` 是 `("properties", name)`，`two_structures` 是前者或 `("properties", x, "properties", name)`。`too_deep` 发现从不匹配。检查失败的工具仍可提供（§3）。
+- **调用方：**`ToolRegistry.to_openai_format(plan_mode=, key=None)`。`key=None` 不排除任何工具，所以直接调用它的宿主看不到变化。仓库内的每个调用方都要显式传入算好的键（R2）：`runtime/chat_loop/_runner.py:471`、`:559` 和 `agent.py:2000`。有一个测试列出仓库内的调用点，发现有调用点没传 `key=` 就失败，免得以后新增的调用点无意中绕过过滤。
+
+**R4. D7，以及所有路径共用一个可用性判定。** D7 的名字解析顺序不变（§4）。第 1 轮漏掉的是：目前决定模型能用什么的三条路径，读的是三样不同的东西。
+
+| 路径 | 目前读取 |
+|---|---|
+| 发送的 `tools` 数组 | `ToolRegistry.to_openai_format()` |
+| 进入历史前的名字修复（`ToolRunner.normalize_tool_calls`，`runtime/tool_runner.py:226–247`） | `self._tools.tools` |
+| 规划器的查找和修复（`runtime/tool_planning.py:577–591`） | `self._tools.get()`、`self._tools.tools` |
+
+`ToolRunner` 构造时不带键（`agent.py:963`）。如果只改 D6 的调用点，工具虽然从请求里消失了，对它的调用（来自历史，或记得它的模型）仍会经完整注册表执行。所以：
+- **一个判定。** 请求、历史规范化和规划器都向同一个可用性函数询问 `(tool, key)`。每个模型响应只计算一次；同一个响应的规范化和执行，使用相同的键和相同的排除集合。
+- **不从注册表里删除。** 被排除的工具仍然注册着，所以切换回别的模型时会重新提供它，子代理也按自己的键判定（D10）。
+- **其他关卡的语义不变。** plan mode、宿主白名单（`enabled_tools`）和权限引擎都不变；排除在它们之前判定，表现为"未提供"，绝不表现为权限拒绝。
+- **一个完整路径的测试。** 模型调用一个被排除的工具：历史保留它写的名字；规划器按 D7 拒绝，结果是"该端点不提供此工具"；不询问权限引擎；MCP 服务器收不到调用。§7 里 D7 的单元测试保留。
+
+**R5. D8 和报告：两者用同一种路径解读。** 报告和过滤读同样的路径形状（R3）。`schema_compat.placement` 仍只是阶段 B 的标签；`nested` 覆盖所有对象 `properties` 链，而第 2 次运行只验证了其中一种形状，所以不能把 `nested` 读成"已知会被接受"。在有规则的键上：
+
+| 发现 | 报告为 | 工具 |
+|---|---|---|
+| 顶层 `$vectorSearch` | 该端点拒绝（已证实） | 不提供 |
+| `filter.$vectorSearch`（`properties.filter.properties`） | 该端点接受（已证实） | 提供 |
+| `filter.range.$vectorSearch`（更深的链） | 未验证 | 提供 |
+| `$defs`、`items`、`allOf` 或其他组合关键字下的名字 | 未验证 | 提供 |
+| 顶层的 `:` 或空格 | 未验证 | 提供 |
+
+每条发现单独判定。一个工具的发现分布在多个位置时，只要有一条命中排除规则就排除整个工具，不管其他发现如何；报告仍逐条列出每条发现各自的状态。
+
+没有规则的键、目标无法确定（R2）、或宿主自行提供 `tools` 数组时，报告保持阶段 B 的样子。报告出现在：
+- **`/mcp verbose`**：按上表的说法列出每个工具的发现，被排除的工具列为 **Not offered on this endpoint**，注明规则的类别和 §6 那行结果的日期。
+- **`agentao.log`**：注册时每个被排除的工具一行；键变化改变了排除集合时，再记一行，写明哪些工具被移出、哪些恢复。
+- **CLI**：**只在排除集合变化时**打印一条简短提示，不在每轮重复：工具被移出时 `MCP: 2 tools unavailable on this endpoint. Run /mcp verbose for details.`，恢复时 `MCP: 2 tools are available again.`。只有原先被排除、**仍然注册着**、现在可以提供的工具才算恢复。`refresh_mcp_tools`（`tooling/mcp_tools.py`）会注销服务器移除的工具，单纯对比前后排除集合的差集，会把这样的工具提示为恢复可用；被移除的工具两种提示都不给。嵌入式宿主和 ACP 走各自的输出机制，这条提示只属于 CLI。
+
+**R6. D11：不变。** 排除只在注册、刷新和键变化时改变 `tools` 数组，而这三处本来就会改变它。
+
+**R7. 第一版不做覆盖开关（Q1）。** 规则只作用于它被证实的那个确切的键；规则错了，就发一个版本，同时修正 §6 和规则表。不做运行时闩锁（Q3）。
+
+### 9.4 评审对第 1 轮问题的回答
+
+| 问题 | 回答 |
+|---|---|
+| R1：方案 A 还是 B | **A**，且不阻塞阶段 C（R1）。 |
+| R3：`key=None` 不排除任何工具 | **同意**，前提是仓库内每个调用方都显式传键（R3）。 |
+| R5：只记日志够不够 | **不够**：排除集合变化时给一条简短的 CLI 提示（R5）。 |
+
+第 3 轮：通过，附带三处细节，已并入正文：缺少与无效的 `model` 两种情况以及存在的 `tools` 键（R2）、`accepted` 的证据规则（R3）、混合发现与刷新（R5）。
+
+### 9.5 实施顺序
+
+1. ~~本修订：R2 的实际生效键、R4 的共用可用性判定、R5 的报告表。~~ 已完成（已通过评审，并入 §4）。
+2. 规则表和 `declarable()`，连同读证据内容的测试。
+3. **同一个功能 PR** 里同时做 D6 的过滤和 D7 的执行保护，不让任何一半单独上线。
+4. CLI 提示和日志（R5）。
+5. 单独做：`--sweep-other-char`、运行它、以及它支撑的规则。
