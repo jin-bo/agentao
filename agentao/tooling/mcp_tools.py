@@ -252,12 +252,21 @@ def _register_entries(
 def _log_schema_report(agent: "Agentao", server_name: str, tool: "McpTool") -> None:
     """One warning for a tool whose schema has names some model APIs refuse.
 
-    A report only: the tool is registered and offered as before
-    (docs/design/mcp-tool-schema-compat.md, phase B). Every name is
-    server-supplied text, so it is escaped to one line and capped
-    (``schema_compat.summary``); ``%r`` does the same for the server name.
+    The check itself changes nothing sent. On an endpoint with verified rules
+    (docs/design/mcp-tool-schema-compat.md D8), a tool one of them refuses is
+    logged as not offered there, and every name says what the rules say about
+    it; elsewhere the report is phase B's. Every name is server-supplied text,
+    so it is escaped to one line and capped (``schema_compat.summary``); ``%r``
+    does the same for the server name.
     """
-    from ..mcp.schema_compat import has_top_level, one_line, summary
+    from ..mcp.schema_compat import TOP_LEVEL, one_line, summary
+    from ..mcp.schema_rules import (
+        UNVERIFIED,
+        finding_status,
+        refusing_rule,
+        rules_for,
+    )
+    from ..runtime.tool_availability import effective_rule_key
 
     error = tool.schema_check_error
     if error is not None:
@@ -267,7 +276,88 @@ def _log_schema_report(agent: "Agentao", server_name: str, tool: "McpTool") -> N
             tool.name, server_name, one_line(error),
         )
         return
-    text = summary(tool.schema_findings)
+    findings = tool.schema_findings
+    try:
+        key = effective_rule_key(agent.llm)
+    except Exception:  # a report never breaks registration
+        key = None
+    if not rules_for(key):
+        _log_phase_b(agent, server_name, tool, summary(findings))
+        return
+    if not findings:
+        return
+    refused = refusing_rule(findings, key)
+    text = summary(
+        findings, status=lambda f: finding_status(f, key),
+        pin=refused[0] if refused is not None else None,
+    )
+    # The same answer ``ToolRegistry.excluded_names`` gets, so the log never
+    # says "not offered" about a tool the request carries.
+    try:
+        offered = tool.declarable(key) is not False
+    except Exception:
+        agent.llm.logger.warning(
+            "MCP: tool %s from server %r: could not decide whether it is "
+            "offered on this endpoint; it is offered. Names: %s.",
+            tool.name, server_name, text,
+        )
+        return
+    if not offered:
+        rule = refused[1] if refused is not None else None
+        agent.llm.logger.warning(
+            "MCP: tool %s from server %r is not offered on this endpoint: it "
+            "has a property name the model API refuses there (%s, by a rule "
+            "verified %s; docs/design/mcp-tool-schema-compat.md §6). It is "
+            "not available here at all. Names: %s.",
+            tool.name, server_name,
+            _rule_label(rule) if rule is not None else "a verified rule",
+            rule.evidence if rule is not None else "?", text,
+        )
+        _note_excluded(agent, tool.name)
+        return
+    risky = any(
+        f.placement == TOP_LEVEL and finding_status(f, key) == UNVERIFIED
+        for f in findings
+    )
+    if risky:
+        agent.llm.logger.warning(
+            "MCP: tool %s from server %r has top-level property names not "
+            "verified on this endpoint: %s. It is offered; if requests to the "
+            "model fail with a tool schema error, this tool is the likely cause.",
+            tool.name, server_name, text,
+        )
+        return
+    agent.llm.logger.info(
+        "MCP: tool %s from server %r has property names outside "
+        "[A-Za-z0-9_.-]{1,64}: %s. It is offered.",
+        tool.name, server_name, text,
+    )
+
+
+def _note_excluded(agent: "Agentao", name: str) -> None:
+    """Add ``name`` to the log's baseline of excluded tools, if there is one.
+
+    Registration has just logged the tool as not offered; the next request's
+    change line must not log it again (D8).
+    """
+    logged = getattr(agent, "_logged_excluded", None)
+    if isinstance(logged, frozenset):
+        agent._logged_excluded = logged | {name}
+
+
+def _rule_label(rule: Any) -> str:
+    """``other_char '$'``, ``non_ascii``: the rule's category, one line."""
+    from ..mcp.schema_compat import one_line
+
+    if rule.chars:
+        return one_line(f"{rule.category} {rule.chars[0]!r}")
+    return rule.category
+
+
+def _log_phase_b(agent: "Agentao", server_name: str, tool: "McpTool", text: Optional[str]) -> None:
+    """Phase B's report, for an endpoint with no verified rules."""
+    from ..mcp.schema_compat import has_top_level
+
     if text is None:
         return
     if not has_top_level(tool.schema_findings):

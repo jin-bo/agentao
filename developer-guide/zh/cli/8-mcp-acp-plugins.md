@@ -104,8 +104,11 @@ Use /mcp verbose [server] for config, auth, tools, resources and skills.
 
 - **Command**（参数按 shell 的方式加引号）或 **URL**，以及 **Cwd**。
 - **Auth**：`n/a (stdio)`、`Authorization header`、`off ("oauth": false)`，或 `OAuth: credentials stored` / `no credentials stored` / `login required — run /mcp login <name>`。"credentials stored" 只表示有凭据记录，不代表令牌仍然有效；连接是否正常看上面的摘要行。
-- **Tools** 列出模型能调用的全部工具。server 提供了但本会话没有注册的工具（被工具过滤、名字冲突）单独列出。
-- **Property names some model APIs refuse**：输入 schema 里有 `[A-Za-z0-9_.-]{1,64}` 以外属性名的工具，每个一行，列出每个名字的 JSON Pointer 路径和原因（`other_char` 附具体字符、`non_ascii`、`too_long`、`empty`），每个工具最多五条，并注明每个名字的位置：`top level`（直接位于 schema 的 `properties`）、`nested`（位于嵌套对象的 `properties`）或 `elsewhere`（`$defs`、`items`、组合关键字）。有的服务商会因为顶层的一个这样的名字拒绝整个请求，哪怕模型并不调用这个工具；请求因工具 schema 错误失败时，先看这里。名字都在顶层以下的工具，以暗色列为 **Property names below the top level**：目前唯一探测过的 API（Anthropic）接受嵌套对象 `properties` 里的这类名字，其他位置未经测试。工具照常提供：这只是报告，`agentao.log` 里有同样的警告。嵌套太深、无法检查的 schema 显示 `schema not checked`。
+- **Tools** 列出模型能调用的全部工具。server 提供了但本会话没有注册的工具（被工具过滤、名字冲突）单独列出，在当前端点上不提供的工具也单独列出（见下）。
+- **Property names some model APIs refuse**：输入 schema 里有 `[A-Za-z0-9_.-]{1,64}` 以外属性名的工具，每个一行，列出每个名字的 JSON Pointer 路径和原因（`other_char` 附具体字符、`non_ascii`、`too_long`、`empty`），每个工具最多五条，并注明每个名字的位置：`top level`（直接位于 schema 的 `properties`）、`nested`（位于嵌套对象的 `properties`）或 `elsewhere`（`$defs`、`items`、组合关键字）。有的服务商会因为顶层的一个这样的名字拒绝整个请求，哪怕模型并不调用这个工具；请求因工具 schema 错误失败时，先看这里。名字都在顶层以下的工具，以暗色列为 **Property names below the top level**：目前唯一探测过的 API（Anthropic）接受嵌套对象 `properties` 里的这类名字，其他位置未经测试。在没有已证实规则的端点上，这只是报告，工具照常提供；`agentao.log` 里有同样的警告。嵌套太深、无法检查的 schema 显示 `schema not checked`。
+- **Not offered on this endpoint**：用于有已证实规则的端点（目前只有一个：`https://api.anthropic.com` 上的 `anthropic-messages`、模型 `claude-sonnet-5-5`，它的 API 拒绝顶层的这类名字）。带有被规则拒绝的名字的工具，在那里不放进任何请求；模型仍然调用它时，会得到"该端点不提供此工具"的结果。这一行写明规则（`other_char '$'` 等）和证实日期。每个名字再注明 `refused on this endpoint`、`accepted on this endpoint`（往下一层对象，探测证实接受）或 `not verified on this endpoint`。仍然提供、但有未经验证的顶层名字的工具，列为 **Top-level property names not verified on this endpoint**；其他仍然提供的工具以暗色列为 **Property names in …**。工具仍然注册着：换一个模型或端点就会重新提供。
+
+不提供的工具集合发生变化时（启动时、`/model` 或 `/provider` 之后、server 刷新工具列表之后），CLI 每次变化只打印一次 `MCP: 2 tools unavailable on this endpoint. Run /mcp verbose for details.` 或 `MCP: 2 tools are available again.`。`agentao.log` 里写明是哪些工具。server 移除的工具不会被提示为恢复可用；`extra_body` 自行提供 `tools` 期间，两种提示都不会出现。
 - **Resources** 和 **Resource templates**（各列前 10 个）。列资源会向每个已连接且声明了资源的 server 发请求，所以这个视图比 `/mcp list` 慢。一个 server 失败只在它自己那一行显示。
 - **Skills**（开启了 `"skills": true` 的 server）：列出全部 skill，按本会话状态标上 `(active)` 或 `(disabled)`，无法加载的标 `(unavailable: …)`。
 

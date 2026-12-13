@@ -18,7 +18,7 @@ established gives no key, and no key excludes nothing: today's behaviour.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, FrozenSet, Iterable, Optional, Set
+from typing import TYPE_CHECKING, AbstractSet, Any, FrozenSet, Iterable, Optional, Set, Tuple
 
 from ..llm._base_url import canonical_base_url
 
@@ -109,6 +109,25 @@ def as_availability(value: Any) -> ToolAvailability:
     attribute, and a mock's ``excluded`` would claim to hold every name.
     """
     return value if isinstance(value, ToolAvailability) else OFFER_ALL
+
+
+def exclusion_change(
+    before: AbstractSet[str],
+    after: AbstractSet[str],
+    registered: AbstractSet[str],
+) -> Tuple[FrozenSet[str], FrozenSet[str]]:
+    """``(left, back)``: tools newly excluded, and tools offered again.
+
+    A tool is **back** only if it was excluded, is not now, and is **still
+    registered** (§9 R5): an MCP refresh can unregister a tool its server
+    dropped, and a plain difference of the two sets would announce that tool
+    as available again.
+    """
+    left = frozenset(after) - frozenset(before)
+    back = frozenset(
+        name for name in frozenset(before) - frozenset(after) if name in registered
+    )
+    return left, back
 
 
 def not_offered_message(name: str) -> str:

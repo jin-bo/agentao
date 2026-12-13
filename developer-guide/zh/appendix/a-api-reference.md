@@ -281,7 +281,8 @@ class Tool(ABC):
 | `unregister(name: str) -> bool` | 移除 `name`；返回是否存在过。纯 dict 操作 |
 | `get(name: str) -> Tool` | 不存在时抛 `KeyError`，带可用工具列表 |
 | `list_tools() -> list[Tool]` | |
-| `to_openai_format() -> list[dict]` | OpenAI function-calling schemas |
+| `to_openai_format(*, plan_mode=False, key=None, excluded=None) -> list[dict]` | OpenAI function-calling schemas，按名字排序。`key` 是 `(api_format, 规范化 base_url, model)`：已证实规则表明该端点会拒绝的 MCP 工具不放进列表（`excluded_names(key)`）。`key=None`（默认）不排除任何工具。`excluded` 直接传入已判定好的名字 |
+| `excluded_names(key) -> frozenset[str]` | 已证实规则表明端点 `key` 会拒绝的 MCP 工具（来源为 `mcp`）；`None` 时为空。见 [CLI › MCP](/zh/cli/8-mcp-acp-plugins) |
 
 ### Capabilities（`agentao.capabilities`）
 
