@@ -11,6 +11,8 @@ from ..tools.base import Tool
 from ._compat import annotations_dict, field
 from .resources import render_call_result_with_image, saver_for
 from .schema_compat import Finding, find_undeclarable
+from .schema_rules import RuleKey
+from .schema_rules import declarable as schema_declarable
 
 if TYPE_CHECKING:  # pragma: no cover
     from .._tool_image import _ToolImage
@@ -190,6 +192,17 @@ class McpTool(Tool):
         tool is registered and offered whatever this holds.
         """
         return self._schema_findings
+
+    def declarable(self, key: Optional[RuleKey]) -> bool:
+        """Whether this tool may be offered on ``key`` (design D6).
+
+        ``False`` only when a verified rule for that exact
+        ``(api_format, canonical base_url, model)`` refuses one of its
+        property names (:mod:`.schema_rules`). ``key=None``, an unknown key
+        and an unchecked schema (``schema_findings is None``) all answer
+        ``True``, as today. Nothing on the request path asks yet.
+        """
+        return schema_declarable(self._schema_findings, key)
 
     @property
     def schema_check_error(self) -> Optional[str]:

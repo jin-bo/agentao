@@ -1,6 +1,6 @@
 # 服务商可能拒绝的 MCP 工具 Schema
 
-状态：实现中。阶段 A 和 B 已实现，尚未发布：B 在 `agentao/mcp/schema_compat.py`，A 在 `scripts/probe_tool_schema_compat.py`（首次线上运行已记录在 §6）。§5 第 5 版已完成三轮设计评审，实现它的探测脚本经过了四轮代码评审。第 2 次运行（§6）探测了全部十组，为一个键支撑五条只限顶层的规则；阶段 C 实现之前，它们都不生效。阶段 C 的设计（第 6 版，§9）已通过评审，尚未开始实现。D3 的规范化 `base_url` 在 `agentao/llm/_base_url.py`，与 Messages 适配器共用。阶段 A 和 B 已通过设计评审。目标版本：0.5.26 交付阶段 A 和 B；阶段 C 有条件进入（§2）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。
+状态：实现中。阶段 A 和 B 已实现，尚未发布：B 在 `agentao/mcp/schema_compat.py`，A 在 `scripts/probe_tool_schema_compat.py`（首次线上运行已记录在 §6）。§5 第 5 版已完成三轮设计评审，实现它的探测脚本经过了四轮代码评审。第 2 次运行（§6）探测了全部十组，为一个键支撑五条只限顶层的规则；阶段 C 实现之前，它们都不生效。阶段 C 的设计（第 6 版，§9）已通过评审。第一步已实现：规则表（`agentao/mcp/schema_rules.py`）和 `McpTool.declarable()`；请求路径还没有调用它，D6 的请求过滤和 D7 的执行保护尚未接入。D3 的规范化 `base_url` 在 `agentao/llm/_base_url.py`，与 Messages 适配器共用。阶段 A 和 B 已通过设计评审。目标版本：0.5.26 交付阶段 A 和 B；阶段 C 有条件进入（§2）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。
 英文版：[mcp-tool-schema-compat.md](mcp-tool-schema-compat.md)。
 
 第 2 版（评审后修订）：
