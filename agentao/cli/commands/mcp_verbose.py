@@ -257,7 +257,7 @@ def _schema_lines(cli: AgentaoCLI, server: str) -> List[str]:
     through :func:`_clean` once (it already escapes Rich markup); the pieces
     come capped and one-line from ``schema_compat.describe``.
     """
-    from ...mcp.schema_compat import describe
+    from ...mcp.schema_compat import describe, has_top_level
 
     registry = cli.agent.tools
     lines: List[str] = []
@@ -279,10 +279,17 @@ def _schema_lines(cli: AgentaoCLI, server: str) -> List[str]:
         text = "; ".join(_clean(s) for s in shown)
         if left_out:
             text += f"; … {left_out} more"
-        lines.append(
-            f"    • [warning]Property names some model APIs refuse[/warning] "
-            f"in {_clean(tool.name)}: {text}"
-        )
+        if has_top_level(findings):
+            lines.append(
+                f"    • [warning]Property names some model APIs refuse[/warning] "
+                f"in {_clean(tool.name)}: {text}"
+            )
+        else:
+            # Below the top level only: the API probed so far accepted those.
+            lines.append(
+                f"    • [dim]Property names below the top level in "
+                f"{_clean(tool.name)}: {text}[/dim]"
+            )
     return lines
 
 
