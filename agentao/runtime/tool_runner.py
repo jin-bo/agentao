@@ -2,15 +2,16 @@
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional, TYPE_CHECKING, Tuple
+from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING, Tuple
 
 from ..capabilities.shell_spec import Deny
 from ..permissions import PermissionDecision, PermissionEngine, PermissionMode
 from ..sandbox import SandboxPolicy
 from ..tools import ToolRegistry
 from ..transport import AgentEvent, EventType
-from .name_repair import repair_tool_name
+from .name_repair import repair_tool_name, spells_any
 from .sanitize import normalize_tool_calls as _normalize_tool_calls
+from .tool_availability import OFFER_ALL, ToolAvailability, as_availability
 from .tool_executor import ToolExecutor
 from ..transport import confirmation as _confirmation
 from .tool_planning import (
@@ -91,6 +92,10 @@ class ToolRunner:
             transport, logger, working_directory=working_directory,
         )
         self.readonly_mode: bool = False
+        #: Answers which tools the current endpoint excludes, when a caller
+        #: passes no ``availability`` (docs/design/mcp-tool-schema-compat.md
+        #: D7). The agent sets it; ``None`` excludes nothing.
+        self.availability_provider: Optional[Callable[[], ToolAvailability]] = None
         #: The ``continue: false`` a ``PreToolUse`` / ``PostToolUse*`` hook
         #: returned for the batch that just ran, in **plan order**, or ``None``.
         #: Read by the chat loop immediately after ``execute()``; reset at the
@@ -223,7 +228,7 @@ class ToolRunner:
         # after setting it) must not stay pinned on the long-lived runner.
         self.last_tool_image = None
 
-    def normalize_tool_calls(self, tool_calls: Any):
+    def normalize_tool_calls(self, tool_calls: Any, availability: Any = None):
         """Surrogate-sanitize and name-repair tool_calls in one pass.
 
         Returns ``(cleaned_list, any_changed)``. The list is always safe
@@ -237,23 +242,67 @@ class ToolRunner:
         directly — otherwise frozen tool_calls leave history and
         execution divergent on id/name, which strict APIs reject.
         """
+        avail = self.resolve_availability(availability)
         valid = self._tools.tools
+        excluded = avail.excluded
+
+        def repair(name: str) -> Optional[str]:
+            # D7: an exact registered name is kept as written, offered or
+            # not (the planner refuses an excluded one); a name that spells
+            # an excluded tool is kept too, never repaired onto an offered
+            # tool past it; anything else is repaired against the offered
+            # tools only.
+            if name in valid:
+                return None
+            if not excluded:
+                return repair_tool_name(name, valid)
+            if spells_any(name, excluded):
+                return None
+            return repair_tool_name(name, avail.offered(valid))
+
         return _normalize_tool_calls(
-            tool_calls,
-            repair_name_fn=lambda n: (
-                None if n in valid else repair_tool_name(n, valid)
-            ),
-            logger=self._logger,
+            tool_calls, repair_name_fn=repair, logger=self._logger,
         )
 
-    def execute(self, tool_calls, cancellation_token=None) -> Tuple[bool, List[Dict[str, Any]]]:
-        """Run one batch; see :meth:`_execute`."""
+    def resolve_availability(self, availability: Any = None) -> ToolAvailability:
+        """``availability`` if given, else the provider's answer, else nothing excluded.
+
+        The chat loop passes the one it built the request from, so history
+        normalization and execution of that response agree with what was
+        offered (D7, §9 R4). A provider that raises, or answers anything but
+        a :class:`ToolAvailability`, excludes nothing.
+        """
+        if isinstance(availability, ToolAvailability):
+            return availability
+        provider = self.availability_provider
+        if provider is None:
+            return OFFER_ALL
+        try:
+            return as_availability(provider())
+        except Exception:
+            self._logger.warning(
+                "Could not tell which tools this endpoint offers; offering all",
+                exc_info=True,
+            )
+            return OFFER_ALL
+
+    def execute(
+        self, tool_calls, cancellation_token=None, availability: Any = None,
+    ) -> Tuple[bool, List[Dict[str, Any]]]:
+        """Run one batch; see :meth:`_execute`.
+
+        ``availability`` is the one the request was built from; without it,
+        :meth:`resolve_availability` asks the provider.
+        """
+        avail = self.resolve_availability(availability)
         begin, end = getattr(self, "_mcp_batch_hooks", (None, None))
         tokens: List[Any] = []
         if begin is not None:
             tokens.append(begin(_batch_arguments(tool_calls)))
         try:
-            return self._execute(tool_calls, cancellation_token, batch_tokens=tokens)
+            return self._execute(
+                tool_calls, cancellation_token, batch_tokens=tokens, availability=avail,
+            )
         finally:
             if end is not None:
                 for token in tokens:
@@ -262,6 +311,7 @@ class ToolRunner:
 
     def _execute(
         self, tool_calls, cancellation_token=None, *, batch_tokens: Optional[List[Any]] = None,
+        availability: ToolAvailability = OFFER_ALL,
     ) -> Tuple[bool, List[Dict[str, Any]]]:
         """Run the 4-phase tool execution pipeline.
 
@@ -295,7 +345,9 @@ class ToolRunner:
         # all" answer, a host thread calling ``set_mode``) must not make that
         # label disagree with the reason phase 1 recorded.
         readonly = self.readonly_active()
-        planning = self._planner.plan(tool_calls, readonly_mode=readonly)
+        planning = self._planner.plan(
+            tool_calls, readonly_mode=readonly, availability=availability,
+        )
         result_messages.extend(planning.early_messages)
 
         if planning.doom_loop_triggered:

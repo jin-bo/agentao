@@ -46,6 +46,7 @@ from .sandbox import SandboxPolicy
 from .transport import NullTransport
 
 if TYPE_CHECKING:
+    from .runtime.tool_availability import ToolAvailability
     from .compaction.coordinator import CompactionCoordinator
     from .compaction.types import CompactionController, CompactionOutcome, ManualCompactionReason
     from .agents.bg_store import BackgroundTaskStore  # noqa: F401
@@ -970,6 +971,10 @@ class Agentao:
             host_permission_emitter=self._host_permission_emitter,
             working_directory=self._working_directory,
         )
+        # Which tools the current endpoint excludes, asked by history
+        # normalization and the planner when the chat loop passes none
+        # (docs/design/mcp-tool-schema-compat.md D7).
+        self.tool_runner.availability_provider = self._tool_availability
         # The MCP Skills gate reads the *session's* held entries through the
         # live skill manager, so a sub-agent — whose manager is a child view
         # sharing that object — is gated by the parent's loads and the
@@ -1038,6 +1043,28 @@ class Agentao:
         return save_clipped_result(
             tool_name, content, self.working_directory, self.llm.logger,
         )
+
+    def _tool_availability(self) -> "ToolAvailability":
+        """Which registered tools the current endpoint excludes (design D6, D7).
+
+        The key is the request's actual target (§9 R2): the canonical
+        ``base_url`` and the model ``extra_body`` names, if any. Read live, so
+        a ``/model`` or ``/provider`` switch, a sub-agent's own model, or an
+        MCP refresh is reflected in the next request. When ``extra_body``
+        carries its own ``tools``, nothing is excluded, and the log says so
+        once per agent.
+        """
+        from .runtime.tool_availability import compute_availability
+
+        avail = compute_availability(self.tools, self.llm)
+        if avail.host_tools and not getattr(self, "_noted_host_tools", False):
+            self._noted_host_tools = True
+            self.llm.logger.info(
+                "extra_body supplies its own tool definitions; MCP tools a "
+                "model API refuses are not left out of requests "
+                "(docs/design/mcp-tool-schema-compat.md D3)"
+            )
+        return avail
 
     def _mcp_pointer_indices(self, messages: list) -> Optional[set]:
         """Indices in ``messages`` the active-skills block points at (#552).
@@ -1997,7 +2024,12 @@ class Agentao:
         Returns:
             Conversation summary
         """
-        tools_schema = self.tools.to_openai_format(plan_mode=self._plan_mode)
+        availability = self._tool_availability()
+        tools_schema = self.tools.to_openai_format(
+            plan_mode=self._plan_mode,
+            key=availability.key,
+            excluded=availability.excluded,
+        )
         # Headline count: self.messages only so a fresh session shows 0.
         # When Tier 1 API count is present it already reflects all overhead.
         stats = self.context_manager.get_usage_stats(self.messages)

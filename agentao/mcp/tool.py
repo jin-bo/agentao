@@ -200,7 +200,9 @@ class McpTool(Tool):
         ``(api_format, canonical base_url, model)`` refuses one of its
         property names (:mod:`.schema_rules`). ``key=None``, an unknown key
         and an unchecked schema (``schema_findings is None``) all answer
-        ``True``, as today. Nothing on the request path asks yet.
+        ``True``, as today. ``ToolRegistry.excluded_names`` asks this for
+        each request (D6), and the planner refuses a call to a tool it
+        excluded (D7).
         """
         return schema_declarable(self._schema_findings, key)
 

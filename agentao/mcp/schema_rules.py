@@ -9,8 +9,9 @@ refusal quotes, not for a character, a model or an endpoint nobody probed
 (D2, D3).
 
 This module only answers "does this tool have a name the endpoint refuses?".
-Nothing calls it on the request path yet: what is sent is unchanged until
-D6 and D7 are built.
+``ToolRegistry.excluded_names`` asks it through ``McpTool.declarable``, and
+``agentao/runtime/tool_availability.py`` turns the answer into what a request
+offers (D6) and what a call may run (D7).
 
 Stdlib only; nothing here imports the runtime.
 """

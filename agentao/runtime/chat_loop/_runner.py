@@ -60,6 +60,7 @@ from ...llm._retry import (
 )
 from ...transport import AgentEvent, EventType
 from ..sanitize import canonicalize_tool_arguments, sanitize_assistant_message
+from ..tool_availability import OFFER_ALL, ToolAvailability, as_availability
 from ..tool_planning import make_tool_result_message
 from ._compaction import _CompactionMixin
 from ._hook_dispatch import _HookDispatchMixin
@@ -283,6 +284,10 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         stop_reentry_cap: int = 3,
     ) -> None:
         self._agent = agent
+        # The tools the endpoint excludes, as the last request was built
+        # from them. That response's history normalization and execution
+        # use this same answer (docs/design/mcp-tool-schema-compat.md D7).
+        self._availability: ToolAvailability = OFFER_ALL
         # Tokens of a tail the overflow ladder rebuilt after a compaction,
         # or ``None`` when the request carried the one the iteration built.
         self._sent_tail_tokens: Optional[int] = None
@@ -468,7 +473,12 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
             {"role": "system", "content": system_prompt}
         ] + agent.messages
 
-        tools = agent.tools.to_openai_format(plan_mode=agent._plan_mode)
+        self._availability = self._current_availability()
+        tools = agent.tools.to_openai_format(
+            plan_mode=agent._plan_mode,
+            key=self._availability.key,
+            excluded=self._availability.excluded,
+        )
 
         # Reset doom-loop counter for this chat() invocation
         agent.tool_runner.reset()
@@ -555,8 +565,17 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
 
             # A ``"refresh_tools": true`` MCP server changed its tool list
             # (docs/design/mcp-tool-list-changed.md): send the new one.
-            if self._refresh_mcp_tools():
-                tools = agent.tools.to_openai_format(plan_mode=agent._plan_mode)
+            refreshed = self._refresh_mcp_tools()
+            # The endpoint's exclusions, read again: a ``/model`` switch from
+            # another thread, or a refresh, changes them (design D6).
+            availability = self._current_availability()
+            if refreshed or availability != self._availability:
+                self._availability = availability
+                tools = agent.tools.to_openai_format(
+                    plan_mode=agent._plan_mode,
+                    key=availability.key,
+                    excluded=availability.excluded,
+                )
 
             # Check cancellation before each LLM call (e.g. Ctrl+C fired during
             # tool execution of the previous iteration).
@@ -801,7 +820,9 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         # serializer and the runner see identical ids/names/arguments
         # (frozen SDK objects otherwise diverge between the two paths).
         clean_tool_calls, tcs_changed = (
-            agent.tool_runner.normalize_tool_calls(assistant_message.tool_calls)
+            agent.tool_runner.normalize_tool_calls(
+                assistant_message.tool_calls, availability=self._availability,
+            )
         )
 
         # The reasoning already streamed as ``THINKING`` (``llm_call.py``).
@@ -982,6 +1003,7 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         doom_triggered, tool_results = agent.tool_runner.execute(
             clean_tool_calls,
             cancellation_token=token,
+            availability=self._availability,
         )
         agent.messages.extend(tool_results)
         self._pending_tool_image = self._take_tool_image()
@@ -1513,6 +1535,28 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
             self.messages_with_system = messages_with_system
             self.system_prompt = system_prompt
             self.error_return = error_return
+
+    def _current_availability(self) -> ToolAvailability:
+        """The tools the endpoint excludes now; nothing, when that is unknown.
+
+        A failure is logged and excludes nothing: today's behaviour, where
+        every tool is offered. A stand-in agent's answer is not a
+        ``ToolAvailability`` and excludes nothing too.
+        """
+        agent = self._agent
+        probe = getattr(agent, "_tool_availability", None)
+        if not callable(probe):
+            return OFFER_ALL
+        try:
+            return as_availability(probe())
+        except AgentCancelledError:
+            raise
+        except Exception:
+            agent.llm.logger.warning(
+                "Could not tell which tools this endpoint offers; offering all",
+                exc_info=True,
+            )
+            return OFFER_ALL
 
     def _refresh_mcp_tools(self) -> bool:
         """Re-register the tools of MCP servers that changed their list.

@@ -3,7 +3,18 @@
 import logging
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    AbstractSet,
+    Any,
+    Callable,
+    Dict,
+    FrozenSet,
+    List,
+    Optional,
+    Tuple,
+    Union,
+)
 
 if TYPE_CHECKING:
     from ..capabilities import FileSystem, ShellExecutor
@@ -361,11 +372,56 @@ class ToolRegistry:
             KeyError: with a descriptive message listing available tools.
         """
         if name not in self.tools:
-            available = ", ".join(sorted(self.tools)) or "<none>"
-            raise KeyError(
-                f"Tool '{name}' not found. Available tools: {available}"
-            )
+            raise KeyError(self.not_found_message(name))
         return self.tools[name]
+
+    def not_found_message(self, name: str, hidden: AbstractSet[str] = frozenset()) -> str:
+        """The "not found" text for ``name``, listing the tools not in ``hidden``.
+
+        The planner passes the tools excluded on the current endpoint as
+        ``hidden``, so the list names only what the model can call there
+        (docs/design/mcp-tool-schema-compat.md D7).
+        """
+        available = ", ".join(sorted(n for n in self.tools if n not in hidden)) or "<none>"
+        return f"Tool '{name}' not found. Available tools: {available}"
+
+    def excluded_names(self, key: Any) -> FrozenSet[str]:
+        """MCP tools a verified rule says the endpoint ``key`` refuses (design D6).
+
+        ``key`` is ``(api_format, canonical base_url, model)`` or ``None``;
+        ``None`` excludes nothing. Only tools registered with origin ``mcp``
+        that are ``McpTool`` instances are asked (``isinstance``, never an
+        attribute probe: a host tool's ``declarable`` means nothing here),
+        and only an answer that ``is False`` excludes one. A tool whose
+        answer raises stays offered, with a warning.
+        """
+        if key is None:
+            return frozenset()
+        candidates = [
+            (name, tool) for name, tool in self.tools.items()
+            if self._origins.get(name, (None, None))[0] is tool
+            and self._origins[name][1] == "mcp"
+        ]
+        if not candidates:
+            return frozenset()
+        # Deferred: only reached with MCP tools registered, so the SDK is loaded.
+        from ..mcp.tool import McpTool
+
+        excluded = set()
+        for name, tool in candidates:
+            if not isinstance(tool, McpTool):
+                continue
+            try:
+                answer = tool.declarable(key)
+            except Exception:
+                _logger.warning(
+                    "Could not decide whether tool '%s' is offered on this "
+                    "endpoint; offering it", name, exc_info=True,
+                )
+                continue
+            if answer is False:
+                excluded.add(name)
+        return frozenset(excluded)
 
     def list_tools(self) -> List[RegistrableTool]:
         """List all registered tools."""
@@ -375,7 +431,13 @@ class ToolRegistry:
     # Centralised here so the chat loop, token accounting, and tests stay in sync.
     _PLAN_ONLY_TOOLS = frozenset({"plan_save", "plan_finalize"})
 
-    def to_openai_format(self, *, plan_mode: bool = False) -> List[Dict[str, Any]]:
+    def to_openai_format(
+        self,
+        *,
+        plan_mode: bool = False,
+        key: Any = None,
+        excluded: Optional[AbstractSet[str]] = None,
+    ) -> List[Dict[str, Any]]:
         """Convert all tools to OpenAI function-calling format.
 
         Args:
@@ -383,6 +445,17 @@ class ToolRegistry:
                 ``plan_finalize``) are omitted from the schema. The chat loop
                 passes the current plan-session state so the model only sees
                 these tools while plan mode is active.
+            key: The request's ``(api_format, canonical base_url, model)``.
+                MCP tools a verified rule says that endpoint refuses are left
+                out (:meth:`excluded_names`). ``None`` (default) leaves out
+                nothing, so a host calling this directly sees no change; every
+                call site in agentao passes the key it computed
+                (docs/design/mcp-tool-schema-compat.md D6).
+            excluded: The names already decided for this request. When given,
+                they are used as they are and ``key`` is not asked again: the
+                chat loop builds the request from the same answer that history
+                normalization and the planner use (§9 R4), so a second
+                decision cannot disagree with the first.
 
         Tools are emitted in alphabetical order by name so the LLM-facing
         schema stays stable across sessions even when registration order
@@ -390,8 +463,11 @@ class ToolRegistry:
         activation). An unstable tool prefix would invalidate the prompt
         cache on every turn that re-orders.
         """
+        if excluded is None:
+            excluded = self.excluded_names(key)
         return [
             tool.to_openai_format()
             for tool in sorted(self.tools.values(), key=lambda t: t.name)
-            if plan_mode or tool.name not in self._PLAN_ONLY_TOOLS
+            if (plan_mode or tool.name not in self._PLAN_ONLY_TOOLS)
+            and tool.name not in excluded
         ]

@@ -274,7 +274,8 @@ def _log_schema_report(agent: "Agentao", server_name: str, tool: "McpTool") -> N
         agent.llm.logger.warning(
             "MCP: tool %s from server %r has property names outside "
             "[A-Za-z0-9_.-]{1,64}, none in its top-level properties: %s. It is "
-            "offered as is. The one model API probed so far (Anthropic) refuses "
+            "offered unless a verified rule for the current endpoint refuses "
+            "one of these names. The one model API probed so far (Anthropic) refuses "
             "such names only at the top level and accepted them in a nested "
             "object's properties; other places are untested "
             "(docs/design/mcp-tool-schema-compat.md §6).",
@@ -283,8 +284,10 @@ def _log_schema_report(agent: "Agentao", server_name: str, tool: "McpTool") -> N
         return
     agent.llm.logger.warning(
         "MCP: tool %s from server %r has property names some model APIs "
-        "refuse: %s. It is offered as is; if requests to the model fail with "
-        "a tool schema error, this tool is the likely cause.",
+        "refuse: %s. Where a verified rule for the current endpoint refuses "
+        "one of these names, it is not offered there; elsewhere it is, and if "
+        "requests to the model fail with a tool schema error, this tool is the "
+        "likely cause.",
         tool.name, server_name, text,
     )
 

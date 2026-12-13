@@ -26,7 +26,8 @@ from ..tools import RegistrableTool, ToolRegistry
 from ..tools.base import SHELL_TOOL_NAME
 from . import identity as _identity
 from .arg_repair import drop_null_optionals, parse_tool_arguments
-from .name_repair import repair_tool_name
+from .name_repair import repair_tool_name, spells_any
+from .tool_availability import as_availability, not_offered_message
 
 # Module-level, for the two module-level helpers below: the planner's own ``self._logger`` is
 # host-supplied and only exists once a planner has been constructed.
@@ -467,14 +468,21 @@ class ToolCallPlanner:
         tool_calls,
         *,
         readonly_mode: bool = False,
+        availability: Any = None,
     ) -> ToolPlanningResult:
         """Classify a batch of tool_calls.
 
         Iteration order is preserved in both ``plans`` and ``early_messages``
         so the runner can emit tool result messages in the order the LLM
         emitted the calls.
+
+        ``availability`` names the tools excluded on the current endpoint
+        (docs/design/mcp-tool-schema-compat.md D7). A call to one is refused
+        before the permission engine is asked; anything but a
+        ``ToolAvailability`` excludes nothing.
         """
         result = ToolPlanningResult()
+        excluded = as_availability(availability).excluded
 
         for tool_call in tool_calls:
             function_name = tool_call.function.name
@@ -539,6 +547,27 @@ class ToolCallPlanner:
                 result.doom_loop_triggered = True
                 return result
 
+            # D7, before the arguments are parsed: a call to a tool this
+            # endpoint does not offer gets that answer whatever its arguments,
+            # never a "retry with valid JSON" that invites another try (and a
+            # parse-failure doom-loop). An exact registered name is used when
+            # offered and refused when excluded; a name spelling any excluded
+            # tool, even ambiguously, is refused; only then is a name
+            # repaired, and only onto an offered tool. A refused call keeps
+            # the name as written and never reaches the permission engine.
+            if function_name in excluded or (
+                excluded
+                and function_name not in self._tools.tools
+                and spells_any(function_name, excluded)
+            ):
+                self._logger.warning(
+                    "Tool '%s' is not offered on this endpoint; call refused",
+                    function_name,
+                )
+                result.early_messages.append(make_tool_result_message(
+                    normalized_id, function_name, not_offered_message(function_name),
+                ))
+                continue
             try:
                 function_args, repair_tags = parse_tool_arguments(function_args_raw)
             except ValueError as exc:
@@ -576,8 +605,12 @@ class ToolCallPlanner:
 
             try:
                 tool = self._tools.get(function_name)
-            except KeyError as exc:
-                repaired = repair_tool_name(function_name, self._tools.tools)
+            except KeyError:
+                valid = self._tools.tools
+                offered = (
+                    {n for n in valid if n not in excluded} if excluded else valid
+                )
+                repaired = repair_tool_name(function_name, offered)
                 if repaired is not None:
                     self._logger.warning(
                         "Tool name '%s' repaired to '%s'", function_name, repaired,
@@ -585,9 +618,14 @@ class ToolCallPlanner:
                     function_name = repaired
                     tool = self._tools.get(repaired)
                 else:
-                    self._logger.warning(str(exc))
+                    # ``str(KeyError(...))``, as ``ToolRegistry.get`` raised
+                    # it before: the model sees the same text, quotes and all.
+                    message = str(KeyError(
+                        self._tools.not_found_message(function_name, excluded)
+                    ))
+                    self._logger.warning(message)
                     result.early_messages.append(make_tool_result_message(
-                        normalized_id, function_name, str(exc),
+                        normalized_id, function_name, message,
                     ))
                     continue
 
