@@ -1,6 +1,6 @@
 # 服务商可能拒绝的 MCP 工具 Schema
 
-状态：实现中。阶段 A 和 B 已实现，尚未发布：B 在 `agentao/mcp/schema_compat.py`，A 在 `scripts/probe_tool_schema_compat.py`（尚未对线上端点运行，所以 §6 为空）。阶段 A 和 B 已通过设计评审。目标版本：0.5.26 交付阶段 A 和 B；阶段 C 有条件进入（§2）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。
+状态：实现中。阶段 A 和 B 已实现，尚未发布：B 在 `agentao/mcp/schema_compat.py`，A 在 `scripts/probe_tool_schema_compat.py`（首次线上运行已记录在 §6；据此起草的 §5 第 5 版待评审）。阶段 A 和 B 已通过设计评审。目标版本：0.5.26 交付阶段 A 和 B；阶段 C 有条件进入（§2）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。
 英文版：[mcp-tool-schema-compat.md](mcp-tool-schema-compat.md)。
 
 第 2 版（评审后修订）：
@@ -26,6 +26,11 @@
 - 错误文本里的 URL 同样脱敏。
 - `empty` 组的判定不用子串匹配。
 - 只有两种位置都探测过的类别才能支撑阶段 C 的规则（§5）。
+
+第 5 版（草稿，首次线上探测后，2026-12-12；尚未评审）：
+- Anthropic 的拒绝报错从不点名属性，只给出 `properties` 映射的路径和名称约束，所以 §5 新增第二条判为 `rejected` 的途径（规则 3b）。
+- Anthropic 只检查顶层属性名，所以证据支持时，规则可以只限顶层；每个类别都改为两种位置都探测（共十组）。
+- §6 记录这次运行。
 
 ## 1. 问题
 
@@ -111,7 +116,7 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 
 **请求路径。** 脚本用线路适配器构建请求，转换是真实的；但发送时**绕过 `LLMClient` 的重试循环和 `repair_request`**（`llm/client.py:881`），因为修复或重试会改变被测的内容。每次尝试都记录 HTTP 状态码和错误正文。
 
-**配对组。** 每组是一对结构完全相同的请求，只替换被测的名字：
+**配对组。** 每组是一对结构完全相同的请求，只替换被测的名字。每个类别都探测两种位置，这样每个类别都有自己的证据，说明端点在哪一层做检查：
 
 | 组 | 对照名 | 测试名 | 结构 |
 |---|---|---|---|
@@ -119,37 +124,84 @@ pi-mono 记录过：只因为一个工具含有 `$vectorSearch`、`StartTime<` �
 | `other_char` `$`，嵌套 | `filter.vectorSearch` | `filter.$vectorSearch` | 一个工具，对象属性 `filter` 下一个字符串属性 |
 | `other_char` `<`，顶层 | `StartTime` | `StartTime<` | 一个工具，一个字符串属性 |
 | `other_char` `<`，嵌套 | `filter.StartTime` | `filter.StartTime<` | 一个工具，对象属性 `filter` 下一个字符串属性 |
-| `non_ascii` | `query` | `查询` | 一个工具，一个字符串属性 |
-| `too_long` | 64 个字符 | 65 个字符 | 一个工具，一个字符串属性 |
-| `empty` | `q` | `""` | 一个工具，一个字符串属性 |
+| `non_ascii`，顶层 | `query` | `查询` | 一个工具，一个字符串属性 |
+| `non_ascii`，嵌套 | `filter.query` | `filter.查询` | 同 `<` 嵌套 |
+| `too_long`，顶层 | 64 个字符 | 65 个字符 | 一个工具，一个字符串属性 |
+| `too_long`，嵌套 | `filter.` + 64 个字符 | `filter.` + 65 个字符 | 同 `<` 嵌套 |
+| `empty`，顶层 | `q` | `""` | 一个工具，一个字符串属性 |
+| `empty`，嵌套 | `filter.q` | `filter.""` | 同 `<` 嵌套 |
 
-每个请求的提示词是 "Reply with OK"，`max_tokens` 取小值，`tool_choice` 用默认值。
+每个请求的提示都是 "Reply with OK"，`max_tokens` 取小值，`tool_choice` 保持默认。
 
 **每组的结果。** 按以下顺序判定，先满足的规则生效：
 
 1. **`inconclusive`：** 对照失败，或任一请求遇到 429、5xx、超时、网络错误，或者错误**没有**点名被测属性、且读来是限流、额度、计费、凭据或模型不存在的错误。后几类按具体短语匹配，不按单个词匹配，因为 schema 拒绝也可能出现"not supported""permission"之类的词。点名了被测属性的 400 / 422 一律视为与 schema 有关，不论其他措辞。
 2. **`accepted`：** 对照和测试请求都成功。
-3. **`rejected`：** 对照成功，且测试请求两次都以同一个 400 或 422 失败，且两次的错误文本都点名了被测属性或它的 JSON 路径。`empty` 组的属性名是空字符串，用子串判断会在任何文本里"找到"它。该组只认明确说明属性名为空的错误，或末段为空的结构化错误路径。
-4. **`inconclusive`：** 其余所有情况，包括像 schema 错误、但没有点名被测属性的错误。
+3. **`rejected`：** 对照成功，测试请求两次都以同一个 400 或 422 失败，且两次的错误文本满足以下**之一**：
+   - **a. 点名了被测属性**或它的 JSON 路径。`empty` 组的属性名是空字符串，用子串判断会在任何文本里"找到"它。该组只认明确说明属性名为空的错误，或末段为空的结构化错误路径。
+   - **b. 指向被测那一层的属性名约束。** 两次文本都 (i) 给出**被测深度**上 `properties` 映射的错误路径：顶层组要求路径以 `input_schema.properties`（或该线路的等价写法，如 `parameters.properties`）结尾，后面不再有 `properties` 段；嵌套组要求路径继续进入 `properties.filter.properties`。并且 (ii) 说明了对属性**名或键**的约束：出现 "property key(s)" 或 "property name(s)"，并伴有 "pattern"、"match" 或 "must"，或者直接引用了正则字符串。单元格显示 `rejected (constraint)`，便于和 3a 区分。
+4. **`inconclusive`：** 其余所有情况，包括既没点名被测属性、也没指向被测那一层名称约束的 schema 类错误。
+
+为什么规则 3b 的证据足够：对照和测试只差一个属性名，别的完全相同。对照成功，测试两次失败，状态码和文本完全一样。文本把错误定位到恰好那一层的 `properties` 映射，并说明是名称约束。端点不复述出错的名字，是报告不完整，不是原因不明。规则 3b 仍然拒绝两种更弱的情况：错误指向别的层级，以及只说"invalid tool schema"、没有说明名称约束的笼统错误。这两种都仍是 `inconclusive`。
 
 脚本输出一张 Markdown 表，直接贴进 §6。表中记录日期、SDK 版本，拒绝时还记录状态码和错误信息的前 200 个字符。报告里端点只显示协议和主机名，去掉用户信息、路径和查询参数，因为兼容网关可能在其中带凭据或租户信息。完整的 `base_url` 只用于规则键（D3），从不打印。错误文本依次经过四步：（1）文本里的每个 URL 都缩减为协议和主机名，与端点列相同，因为网关可能回显完整的 `base_url`，而 `security/secret_scan.py::redact` 只匹配已知的凭据格式，识别不了任意的用户信息、路径和查询参数；（2）`redact`；（3）去掉控制字符；（4）为表格单元格转义 `|`。
 
-**采纳规则。** 只有 `rejected` 能支撑一条规则。规则的范围严格等于证据覆盖的范围：
+**采纳规则。** 只有 `rejected`（无论按 3a 还是 3b）能支撑一条规则。规则的范围严格等于证据覆盖的范围：
 
 - 探测时的键 `(api_format, base_url, model)`（D3）；
 - 测过的类别；对 `other_char` 只覆盖测过的那个字符（D2）；
-- 位置。只有 `$` 和 `<` 两种位置都探测过，所以只有它们能支撑规则。两种位置都被拒绝的字符，规则适用于任意位置。只在一种位置被拒绝的字符不定规则，只报告，因为只限一种位置的规则等于假设了端点如何遍历 schema。`non_ascii`、`too_long`、`empty` 只探测顶层，不论结果如何都只报告，直到以后的探测补上嵌套配对。这样阶段 A 保持七组。
+- **位置，按每个类别自己的一对结果决定：**
+
+| 顶层 | 嵌套 | 规则 |
+|---|---|---|
+| rejected | rejected | 任意位置 |
+| rejected | accepted | **只限顶层** |
+| accepted | rejected | 无（只报告）：没有证据说明这种端点如何遍历 schema |
+| 任一为 `inconclusive` | | 无（只报告） |
+
+  **只限顶层**的规则，只在工具该类别的某条发现直接位于输入 schema 的 `properties` 映射里时（`Finding.path == ("properties", name)`）才排除该工具。更深的名字，比如在 `$defs`、`items` 或组合关键字下，仍然只报告，因为证实被接受的只有 `properties.filter.properties` 这一处，不是所有其他位置。
 
 采纳规则的 PR 在同一次改动里同时加 §6 的结果行和规则条目。
 
+**对代码的影响（不在本草稿的改动范围内）：**
+- `scripts/probe_tool_schema_compat.py`：再加三个嵌套组（共十组），`classify` 加规则 3b，新增 `rejected (constraint)` 单元格，表头改为每组一列。
+- 阶段 B 的报告：说明每条发现位于哪一层。当前键存在已证实规则时，说明该端点是否已知会在那个位置接受这个名字。对 Anthropic 来说，目前关于嵌套名字的警告，描述的是该端点其实会接受的情况。
+
 ## 6. 结果
 
-尚未运行。
+脚本输出的表格。`tests/test_probe_tool_schema_compat.py` 把它的表头钉在英文版第一行 `| Date |` 上，所以在脚本改动之前，它一直放在 §6 最前面。
 
 | 日期 | 端点 | api_format | 模型 | `$` 顶层 | `$` 嵌套 | `<` 顶层 | `<` 嵌套 | non_ascii | too_long | empty |
 |---|---|---|---|---|---|---|---|---|---|---|
 
-已证实规则：无。
+**第 1 次运行，2026-12-12。** `--provider CLAUDE`，19 个请求。agentao 0.5.25.dev0，openai 2.24.0，anthropic 1.7.0。"第 4 版结果"一列是脚本按**第 4 版规则**给出的判定；最右一列是按本草稿规则 3b 会得到的结果。这次没有探测嵌套的 `non_ascii`、`too_long`、`empty`。
+
+| 日期 | 端点 | api_format | 模型 | 组 | 第 4 版结果 | 按规则 3b |
+|---|---|---|---|---|---|---|
+| 2026-12-12 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | `$` 顶层 | inconclusive（400 ×2，未点名属性） | rejected (constraint) |
+| 2026-12-12 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | `$` 嵌套 | accepted | accepted |
+| 2026-12-12 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | `<` 顶层 | inconclusive（400 ×2，未点名属性） | rejected (constraint) |
+| 2026-12-12 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | `<` 嵌套 | accepted | accepted |
+| 2026-12-12 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | non_ascii 顶层 | inconclusive（400 ×2，未点名属性） | rejected (constraint) |
+| 2026-12-12 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | too_long 顶层 | inconclusive（400 ×2，未点名属性） | rejected (constraint) |
+| 2026-12-12 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | empty 顶层 | inconclusive（400 ×2，未点名属性） | rejected (constraint) |
+
+所有拒绝的报错文本都相同，每组两次：
+
+```text
+400 invalid_request_error: tools.0.custom.input_schema.properties: Property keys should match pattern '^[a-zA-Z0-9_.-]{1,64}$'
+```
+
+这次运行说明：
+- **该端点只检查顶层属性名。** `$` 和 `<` 在顶层被拒，放到下一层的 `filter.properties` 里就被接受。错误路径 `input_schema.properties` 说明的也是这一点。
+- **它的约束就是 pi 用的那个正则。** 报错原样引用了 `^[a-zA-Z0-9_.-]{1,64}$`，与 §3 对顶层映射的报告规则一致。
+
+**本草稿评审通过后，这次运行可支撑的规则**，键为 `(anthropic-messages, https://api.anthropic.com, claude-sonnet-5-5)`：
+- `other_char` `$`：只限顶层。
+- `other_char` `<`：只限顶层。
+- `non_ascii`、`too_long`、`empty`：暂无。它们在顶层被拒，但嵌套配对还没探测（第 2 次运行）。
+
+已证实规则：无。采纳要等第 5 版评审通过，再用全部十组跑第二次。
 
 ## 7. 测试
 

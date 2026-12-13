@@ -1,6 +1,6 @@
 # MCP tool schemas that a provider may refuse
 
-Status: Implementation in progress. Phases A and B are implemented, unreleased: B in `agentao/mcp/schema_compat.py`, A in `scripts/probe_tool_schema_compat.py` (not yet run against a live endpoint, so §6 is empty). Phases A and B passed design review. Target: 0.5.26 delivers phases A and B. Phase C is conditional (§2). Borrowed from pi-mono `3775f0fa2` ("declarability check").
+Status: Implementation in progress. Phases A and B are implemented, unreleased: B in `agentao/mcp/schema_compat.py`, A in `scripts/probe_tool_schema_compat.py` (first live run recorded in §6; revision 5 of §5, drafted from it, awaits review). Phases A and B passed design review. Target: 0.5.26 delivers phases A and B. Phase C is conditional (§2). Borrowed from pi-mono `3775f0fa2` ("declarability check").
 Twin: [mcp-tool-schema-compat.zh.md](mcp-tool-schema-compat.zh.md).
 
 Revision 2 (after review): the rule scope is per endpoint, not per wire (D3). The probe uses paired requests and has an `inconclusive` outcome (§5). Name repair can no longer reach around an exclusion (D7). The walk tells schema keywords from definition names (§3). The schema is checked and sent from one snapshot (§3). Output of untrusted names is bounded (D5). Thinking-binding tests cover both directions (§7).
@@ -8,6 +8,8 @@ Revision 2 (after review): the rule scope is per endpoint, not per wire (D3). Th
 Revision 3 (after review): D7 refuses any spelling that reads as an excluded tool, before repair is tried against the offered tools. The probe tests `$` and `<` at both depths, and its outcomes are decided in a fixed order (§5). The snapshot guarantee is narrowed, and the check can never break registration (§3). D10 uses the child's own model. The probe report shows the endpoint's host only. Q3 is decided: a static rule table.
 
 Revision 4 (after review): D7 accepts an exact offered name first, and treats an ambiguous match on excluded tools as a match. A new shared helper answers "does any spelling match", separately from repair's "which one tool". URLs inside error text are redacted too. The `empty` group is decided without substring matching. Only categories probed at both depths can back a phase C rule (§5).
+
+Revision 5 (draft, after the first live probe, 2026-12-12; not yet reviewed): Anthropic's refusal never names the property, only the `properties` map and the pattern, so §5 adds a second way to reach `rejected` (rule 3b). Anthropic checks only top-level property names, so a rule can be scoped to the top level when the evidence says so, and every category is now probed at both depths (ten groups). §6 records the run.
 
 ## 1. Problem
 
@@ -93,7 +95,7 @@ A name can fall into more than one category. It is reported under each. These ca
 
 **Request path.** The script builds each request with the wire adapter, so the translation is real. It sends the request **without `LLMClient`'s retry loop and without `repair_request`** (`llm/client.py:881`). A repair or a retry would change what is being measured. The script records the HTTP status and the error body of each attempt.
 
-**Paired groups.** Each group is one pair of requests with the same structure. Only the name under test differs:
+**Paired groups.** Each group is one pair of requests with the same structure. Only the name under test differs. Every category is probed at both depths, so each one carries its own evidence about where the endpoint checks:
 
 | Group | Control name | Test name | Structure |
 |---|---|---|---|
@@ -101,9 +103,12 @@ A name can fall into more than one category. It is reported under each. These ca
 | `other_char` `$`, nested | `filter.vectorSearch` | `filter.$vectorSearch` | one tool, an object property `filter` with one string property |
 | `other_char` `<`, top level | `StartTime` | `StartTime<` | one tool, one string property |
 | `other_char` `<`, nested | `filter.StartTime` | `filter.StartTime<` | one tool, an object property `filter` with one string property |
-| `non_ascii` | `query` | `查询` | one tool, one string property |
-| `too_long` | 64 characters | 65 characters | one tool, one string property |
-| `empty` | `q` | `""` | one tool, one string property |
+| `non_ascii`, top level | `query` | `查询` | one tool, one string property |
+| `non_ascii`, nested | `filter.query` | `filter.查询` | as `<`, nested |
+| `too_long`, top level | 64 characters | 65 characters | one tool, one string property |
+| `too_long`, nested | `filter.` + 64 characters | `filter.` + 65 characters | as `<`, nested |
+| `empty`, top level | `q` | `""` | one tool, one string property |
+| `empty`, nested | `filter.q` | `filter.""` | as `<`, nested |
 
 Each request is the prompt "Reply with OK", with a small `max_tokens` and `tool_choice` left at the default.
 
@@ -111,27 +116,71 @@ Each request is the prompt "Reply with OK", with a small `max_tokens` and `tool_
 
 1. **`inconclusive`:** the control failed, or either request hit a 429, a 5xx, a timeout or a network error, or an error that does **not** name the tested property and reads as a rate limit, quota, billing, credentials or a missing model. Those are matched by specific phrases, never by single words, because a schema refusal can say "not supported" or "permission" too. A 400 / 422 that names the tested property is about the schema, whatever else it says.
 2. **`accepted`:** the control and the test request both succeeded.
-3. **`rejected`:** the control succeeded, and the test request failed twice with the same 400 or 422, and both error texts name the tested property, or its JSON path. For the `empty` group the name is the empty string, which a substring test would find in any text. There, only an error that states the property name is empty, or a structured error path that ends in an empty segment, counts.
-4. **`inconclusive`:** everything else. That includes a schema-shaped error that does not name the tested property.
+3. **`rejected`:** the control succeeded, the test request failed twice with the same 400 or 422, and both error texts satisfy **one** of:
+   - **a. They name the tested property**, or its JSON path. For the `empty` group the name is the empty string, which a substring test would find in any text. There, only an error that states the property name is empty, or a structured error path that ends in an empty segment, counts.
+   - **b. They point at the tested level's property-name constraint.** Both texts (i) name the error path of the `properties` map **at the tested depth**: for a top-level group, a path that ends in `input_schema.properties` (or the wire's equivalent, such as `parameters.properties`) with no further `properties` segment; for a nested group, one that continues into `properties.filter.properties`. And (ii) they state a constraint on property **names or keys**: the phrase "property key(s)" or "property name(s)" together with "pattern", "match" or "must", or the pattern string itself. The cell shows `rejected (constraint)`, so a reader can tell it from 3a.
+4. **`inconclusive`:** everything else. That includes a schema-shaped error that neither names the tested property nor points at the tested level's name constraint.
+
+Why rule 3b is enough evidence. The control and the test differ in one property name and nothing else. The control succeeded, and the test failed twice with the identical status and text. The text places the fault at the `properties` map of exactly that level, as a constraint on names. An endpoint that does not repeat the offending name is under-reporting, not unclear about the cause. Rule 3b still refuses two weaker cases: an error that points at another level, and a generic "invalid tool schema" that states no name constraint. Both stay `inconclusive`.
 
 The script outputs one Markdown table to paste into §6. It records the date, the SDK versions, and for a rejection the status and the first 200 characters of the error. The report shows the endpoint as scheme and host only. User info, path and query are dropped, since a compatible gateway can carry a credential or a tenant in them. The full `base_url` is used only inside the rule key (D3), never printed. Error text goes through four steps, in this order: (1) every URL in it is reduced to scheme and host, the same as the endpoint column, because a gateway can echo the full `base_url`, and `security/secret_scan.py::redact` matches known credential shapes, not arbitrary user info, paths or queries; (2) `redact`; (3) control characters stripped; (4) `|` escaped for the table cell.
 
-**Adopting a rule.** Only a `rejected` outcome can back a rule. The rule's scope is exactly what the evidence covers:
+**Adopting a rule.** Only a `rejected` outcome, by 3a or 3b, can back a rule. The rule's scope is exactly what the evidence covers:
 
 - the key `(api_format, base_url, model)` that was probed (D3);
 - the category, or for `other_char` the exact character, that was tested (D2);
-- the depth. Only `$` and `<` are probed at both depths, so only they can back a rule. A character rejected at both depths gets a rule for any depth. A character rejected at one depth only gets no rule: it stays report-only, since a rule limited to one depth would assume how the endpoint walks the schema. `non_ascii`, `too_long` and `empty` are probed at the top level only. They stay report-only whatever the result, until a later probe adds the nested pair. That keeps phase A at seven groups.
+- **the depth, per category, from that category's own pair of results:**
+
+| Top level | Nested | Rule |
+|---|---|---|
+| rejected | rejected | any depth |
+| rejected | accepted | **top level only** |
+| accepted | rejected | none (report only): no evidence for how such an endpoint walks the schema |
+| any `inconclusive` | | none (report only) |
+
+  A **top-level-only** rule excludes a tool only when one of its findings for that category sits directly in the input schema's `properties` map (`Finding.path == ("properties", name)`). A name deeper down, under `$defs`, `items` or a combinator, stays report-only, because only `properties.filter.properties` was shown to be accepted, not every other place.
 
 A PR that adopts a rule adds the row to §6 and the rule entry in the same change.
 
+**Consequences for the code (not part of this draft's change):**
+- `scripts/probe_tool_schema_compat.py`: three more nested groups (ten in all), rule 3b in `classify`, the `rejected (constraint)` cell, and a table header with one column per group.
+- Phase B's report: say at which depth each finding sits. Where a verified rule exists for the current key, say whether that endpoint is known to accept the name there. For Anthropic, today's warnings about nested names describe something that endpoint accepts.
+
 ## 6. Results
 
-Not yet run.
+The table the script prints. `tests/test_probe_tool_schema_compat.py` pins its header to the first `| Date |` line of this doc, so it stays first in §6 until the script changes.
 
 | Date | Endpoint | api_format | Model | `$` top | `$` nested | `<` top | `<` nested | non_ascii | too_long | empty |
 |---|---|---|---|---|---|---|---|---|---|---|
 
-Verified rules: none.
+**Run 1, 2026-12-12.** `--provider CLAUDE`, 19 requests. agentao 0.5.25.dev0, openai 2.24.0, anthropic 1.7.0. Outcomes are as the script classified them under the **revision 4 rules**. The column on the right shows what rule 3b of this draft would give. Nested `non_ascii`, `too_long` and `empty` were not probed in this run.
+
+| Date | Endpoint | api_format | Model | Group | Revision 4 outcome | Under rule 3b |
+|---|---|---|---|---|---|---|
+| 2026-12-12 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | `$` top | inconclusive (400 ×2, property not named) | rejected (constraint) |
+| 2026-12-12 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | `$` nested | accepted | accepted |
+| 2026-12-12 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | `<` top | inconclusive (400 ×2, property not named) | rejected (constraint) |
+| 2026-12-12 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | `<` nested | accepted | accepted |
+| 2026-12-12 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | non_ascii top | inconclusive (400 ×2, property not named) | rejected (constraint) |
+| 2026-12-12 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | too_long top | inconclusive (400 ×2, property not named) | rejected (constraint) |
+| 2026-12-12 | https://api.anthropic.com | anthropic-messages | claude-sonnet-5-5 | empty top | inconclusive (400 ×2, property not named) | rejected (constraint) |
+
+Every refusal had the same text, twice per group:
+
+```text
+400 invalid_request_error: tools.0.custom.input_schema.properties: Property keys should match pattern '^[a-zA-Z0-9_.-]{1,64}$'
+```
+
+What the run shows:
+- **The endpoint checks top-level property names only.** `$` and `<` are refused at the top level and accepted one level down, in `filter.properties`. The error path, `input_schema.properties`, says the same thing.
+- **Its constraint is the pattern pi uses.** The error quotes `^[a-zA-Z0-9_.-]{1,64}$` exactly, which matches §3's report rule for the top-level map.
+
+**Rules this run would back under revision 5**, once this draft is reviewed. Key: `(anthropic-messages, https://api.anthropic.com, claude-sonnet-5-5)`.
+- `other_char` `$`: top level only.
+- `other_char` `<`: top level only.
+- `non_ascii`, `too_long`, `empty`: none yet. They are rejected at the top level, but their nested pair has not been probed (run 2).
+
+Verified rules: none. Adoption waits for the review of revision 5, then a second run with all ten groups.
 
 ## 7. Tests
 
