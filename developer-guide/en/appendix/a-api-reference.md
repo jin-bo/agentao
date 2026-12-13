@@ -303,7 +303,8 @@ Custom tool subclasses that need to read/write files should call `self._get_fs()
 | `unregister(name: str) -> bool` | Remove `name`; returns whether it existed. Pure dict op |
 | `get(name: str) -> Tool` | Raises `KeyError` with available-tools list |
 | `list_tools() -> list[Tool]` | |
-| `to_openai_format() -> list[dict]` | OpenAI function-calling schemas |
+| `to_openai_format(*, plan_mode=False, key=None, excluded=None) -> list[dict]` | OpenAI function-calling schemas, sorted by name. `key` is `(api_format, canonical base_url, model)`: MCP tools a verified rule says that endpoint refuses are left out (`excluded_names(key)`). `key=None`, the default, leaves out nothing. `excluded` passes names already decided instead |
+| `excluded_names(key) -> frozenset[str]` | MCP tools (origin `mcp`) the endpoint `key` refuses by a verified rule; empty for `None`. See [CLI › MCP](/en/cli/8-mcp-acp-plugins) |
 
 ### Capabilities (`agentao.capabilities`)
 

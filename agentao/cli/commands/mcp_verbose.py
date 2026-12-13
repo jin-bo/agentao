@@ -249,16 +249,56 @@ def _registered_tool_names(cli: AgentaoCLI, server: str) -> set:
     return names
 
 
-def _schema_lines(cli: AgentaoCLI, server: str) -> List[str]:
+def _availability(cli: AgentaoCLI) -> Any:
+    """What the next request offers, as one answer for the whole report.
+
+    The same ``compute_availability`` the chat loop asks, so the Tools line
+    and each tool's own line cannot disagree (D8). ``None`` when it cannot be
+    told; the report is then phase B's.
+    """
+    from ...runtime.tool_availability import ToolAvailability, compute_availability
+
+    agent = cli.agent
+    try:
+        avail = compute_availability(agent.tools, agent.llm)
+    except Exception:
+        return None
+    return avail if isinstance(avail, ToolAvailability) else None
+
+
+def _excluded_tool_names(cli: AgentaoCLI, server: str, avail: Any) -> set:
+    """Server-side names of this server's tools ``avail`` leaves out."""
+    if avail is None:
+        return set()
+    registry = cli.agent.tools
+    names = set()
+    for name in avail.excluded:
+        tool = registry.tools.get(name)
+        if getattr(tool, "_server_name", None) != server:
+            continue
+        mcp_tool = getattr(tool, "_mcp_tool", None)
+        if mcp_tool is not None:
+            names.add(mcp_tool.name)
+    return names
+
+
+def _schema_lines(cli: AgentaoCLI, server: str, avail: Any = None) -> List[str]:
     """A line per registered tool whose schema has names some APIs refuse.
 
-    A report only (docs/design/mcp-tool-schema-compat.md, phase B): the tool
-    is offered as listed above. Names are server text, so each piece goes
-    through :func:`_clean` once (it already escapes Rich markup); the pieces
-    come capped and one-line from ``schema_compat.describe``.
+    On an endpoint with verified rules (docs/design/mcp-tool-schema-compat.md
+    D8), a tool one of them refuses is listed as not offered there, and each
+    name says what the rules say about it: refused, accepted or not verified.
+    Elsewhere the lines are phase B's. Names are server text, so each piece
+    goes through :func:`_clean` once (it already escapes Rich markup); the
+    pieces come capped and one-line from ``schema_compat.describe``.
     """
-    from ...mcp.schema_compat import describe, has_top_level
+    from ...mcp.schema_compat import TOP_LEVEL, describe, has_top_level, one_line
+    from ...mcp.schema_rules import UNVERIFIED, finding_status, refusing_rule, rules_for
 
+    key = avail.key if avail is not None else None
+    excluded = avail.excluded if avail is not None else frozenset()
+    with_rules = bool(rules_for(key))
+    status = (lambda f: finding_status(f, key)) if with_rules else None
     registry = cli.agent.tools
     lines: List[str] = []
     for tool in sorted(registry.list_tools(), key=lambda t: t.name):
@@ -275,11 +315,50 @@ def _schema_lines(cli: AgentaoCLI, server: str) -> List[str]:
         findings = getattr(tool, "schema_findings", None)
         if not isinstance(findings, tuple) or not findings:
             continue
-        shown, left_out = describe(findings)
+        refused = refusing_rule(findings, key) if with_rules else None
+        shown, left_out = describe(
+            findings, status=status, pin=refused[0] if refused is not None else None,
+        )
         text = "; ".join(_clean(s) for s in shown)
         if left_out:
             text += f"; … {left_out} more"
-        if has_top_level(findings):
+        if tool.name in excluded:
+            # Whether the tool is left out is the availability's answer; the
+            # rule only says which one and when it was verified.
+            if refused is not None:
+                rule = refused[1]
+                what = rule.category + (f" {rule.chars[0]!r}" if rule.chars else "")
+                why = (
+                    f"a rule verified {_clean(rule.evidence)} refuses "
+                    f"{_clean(one_line(what))} here"
+                )
+            else:
+                why = "a verified rule refuses a name here"
+            lines.append(
+                f"    • [error]Not offered on this endpoint[/error]: "
+                f"{_clean(tool.name)} ({why}): {text}"
+            )
+        elif refused is not None:
+            # A rule matches, but the decision failed and kept the tool: it
+            # is offered, and the request may fail over it.
+            lines.append(
+                f"    • [warning]Could not decide whether {_clean(tool.name)} is "
+                f"offered on this endpoint; it is offered[/warning]: {text}"
+            )
+        elif with_rules:
+            if any(
+                f.placement == TOP_LEVEL and finding_status(f, key) == UNVERIFIED
+                for f in findings
+            ):
+                lines.append(
+                    f"    • [warning]Top-level property names not verified on "
+                    f"this endpoint[/warning] in {_clean(tool.name)}: {text}"
+                )
+            else:
+                lines.append(
+                    f"    • [dim]Property names in {_clean(tool.name)}: {text}[/dim]"
+                )
+        elif has_top_level(findings):
             lines.append(
                 f"    • [warning]Property names some model APIs refuse[/warning] "
                 f"in {_clean(tool.name)}: {text}"
@@ -350,8 +429,18 @@ def _resource_lines(manager: Any, client: Any) -> List[str]:
     return lines
 
 
-def server_detail_lines(cli: AgentaoCLI, client: Any, raw: Optional[Dict[str, Any]]) -> List[str]:
-    """The detail lines under one server, as Rich markup."""
+_UNSET: Any = object()
+
+
+def server_detail_lines(
+    cli: AgentaoCLI, client: Any, raw: Optional[Dict[str, Any]], avail: Any = _UNSET,
+) -> List[str]:
+    """The detail lines under one server, as Rich markup.
+
+    ``avail`` is the one availability answer of the whole report
+    (:func:`show_verbose` passes it to every server); called alone, the
+    function takes its own.
+    """
     config = client.config if isinstance(client.config, dict) else {}
     lines: List[str] = []
     if client.transport_type == "stdio":
@@ -370,7 +459,12 @@ def server_detail_lines(cli: AgentaoCLI, client: Any, raw: Optional[Dict[str, An
 
     offered = sorted({t.name for t in client.tools})
     registered = _registered_tool_names(cli, client.name)
-    lines.append(_listing("Tools", [_clean(n) for n in offered if n in registered]))
+    if avail is _UNSET:
+        avail = _availability(cli)
+    excluded = _excluded_tool_names(cli, client.name, avail)
+    lines.append(_listing(
+        "Tools", [_clean(n) for n in offered if n in registered and n not in excluded],
+    ))
     hidden = [n for n in offered if n not in registered]
     if hidden and getattr(client.status, "value", client.status) == "connected":
         lines.append(
@@ -378,7 +472,7 @@ def server_detail_lines(cli: AgentaoCLI, client: Any, raw: Optional[Dict[str, An
             f"{', '.join(_clean(n) for n in hidden)}[/dim]"
         )
 
-    lines.extend(_schema_lines(cli, client.name))
+    lines.extend(_schema_lines(cli, client.name, avail))
 
     lines.extend(_resource_lines(cli.agent.mcp_manager, client))
 
@@ -428,6 +522,9 @@ def show_verbose(cli: AgentaoCLI, server: str = "") -> None:
     raw = _raw_entries(cli)
     statuses = {s["name"]: s for s in manager.get_server_status()}
     names = [server] if server else sorted(clients)
+    # One answer for the whole report: every server's lines say what the
+    # same request would offer (D8).
+    avail = _availability(cli)
     console.print(f"\n[info]MCP Servers ({len(names)}):[/info]\n")
     for name in names:
         status = statuses.get(name)
@@ -436,7 +533,7 @@ def show_verbose(cli: AgentaoCLI, server: str = "") -> None:
         else:
             console.print(f"  [cyan]{_clean(name)}[/cyan]")
         try:
-            detail = server_detail_lines(cli, clients[name], raw.get(name))
+            detail = server_detail_lines(cli, clients[name], raw.get(name), avail)
         except Exception as exc:  # one broken server must not hide the rest
             detail = [f"    • [red]details unavailable: {_clean(exc)}[/red]"]
         for line in detail:

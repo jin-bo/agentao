@@ -386,6 +386,7 @@ def run_loop(cli: "AgentaoCLI") -> None:
         try:
             cli._flush_acp_inbox()
             _report_memory_problems(cli)
+            _report_tool_exclusions(cli)
             # Handled here, not by the loop's ``except Exception``: that
             # handler goes back to reading input, and a read that cannot
             # succeed fails again at once, thousands of times a second.
@@ -856,6 +857,7 @@ def _run_agent_turn(cli: "AgentaoCLI", message: str, images=None) -> str:
 
     cli._flush_acp_inbox()
     _report_memory_problems(cli)
+    _report_tool_exclusions(cli)
     return response
 
 
@@ -881,6 +883,53 @@ def _report_memory_problems(cli: "AgentaoCLI") -> None:
     for problem in problems:
         if isinstance(problem, str):
             console.print(f"\n[warning]{escape(problem)}[/warning]\n")
+
+
+def _report_tool_exclusions(cli: "AgentaoCLI") -> None:
+    """Say when MCP tools stop or start being offered on this endpoint (D8).
+
+    Before each prompt, so a startup exclusion shows before the first turn,
+    and a ``/model`` switch or a refresh during a turn shows right after it.
+    Only a change is printed, never the same set again. A tool counts as
+    available again only while it is still registered: one a refresh removed
+    is announced as neither (``exclusion_change``). The tools are named in
+    ``/mcp verbose`` and ``agentao.log``. ``isinstance`` on the answer: a
+    ``MagicMock`` agent answers every attribute.
+    """
+    from ..runtime.tool_availability import ToolAvailability, exclusion_change
+
+    agent = getattr(cli, "agent", None)
+    probe = getattr(agent, "_tool_availability", None)
+    if not callable(probe):
+        return
+    try:
+        avail = probe()
+        registered = set(agent.tools.tools)
+    except Exception:
+        return
+    if not isinstance(avail, ToolAvailability):
+        return
+    if avail.host_tools:
+        # The host supplies its own tool definitions: the runtime cannot say
+        # what is offered, so it announces nothing, and the last set shown
+        # stays the one to compare with when the takeover ends.
+        return
+    shown = getattr(cli, "_shown_excluded", None)
+    if not isinstance(shown, frozenset):
+        shown = frozenset()
+    left, back = exclusion_change(shown, avail.excluded, registered)
+    cli._shown_excluded = avail.excluded
+    if left:
+        n = len(left)
+        console.print(
+            f"\n[warning]MCP: {n} tool{'s' if n != 1 else ''} unavailable on this "
+            "endpoint. Run /mcp verbose for details.[/warning]\n"
+        )
+    if back:
+        n = len(back)
+        console.print(
+            f"\n[cyan]MCP: {n} tool{'s are' if n != 1 else ' is'} available again.[/cyan]\n"
+        )
 
 
 #: Consecutive automatic continuations that produced nothing before the loop

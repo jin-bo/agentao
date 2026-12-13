@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, Optional, Tuple
 
-from .schema_compat import EMPTY, NON_ASCII, OTHER_CHAR, TOO_LONG, Finding
+from .schema_compat import EMPTY, NON_ASCII, OTHER_CHAR, TOO_DEEP, TOO_LONG, Finding
 
 #: ``(api_format, canonical base_url, model)``: the model the request actually
 #: names, and the ``base_url`` as ``llm._base_url.canonical_base_url`` gives it
@@ -153,3 +153,58 @@ def declarable(
     behaviour, where the tool is offered.
     """
     return refusing_rule(findings, key, rules) is None
+
+
+#: What a verified rule says about one finding on a key with rules (§9 R5).
+REFUSED = "refused on this endpoint"
+ACCEPTED = "accepted on this endpoint"
+UNVERIFIED = "not verified on this endpoint"
+
+
+def rules_for(key: Optional[RuleKey], rules: Iterable[SchemaRule] = RULES) -> Tuple[SchemaRule, ...]:
+    """The rules recorded for exactly ``key``; none for no key or a malformed one."""
+    if not _is_key(key):
+        return ()
+    return tuple(rule for rule in rules if rule.key == key)
+
+
+def finding_status(
+    finding: Finding,
+    key: Optional[RuleKey],
+    rules: Iterable[SchemaRule] = RULES,
+) -> Optional[str]:
+    """:data:`REFUSED`, :data:`ACCEPTED` or :data:`UNVERIFIED`; ``None`` without rules.
+
+    Read by the same path shapes as the filter (design §9 R5):
+
+    * **refused** — a rule for ``key`` matches the finding (:meth:`SchemaRule.matches`);
+    * **accepted** — the finding sits one object down,
+      ``("properties", x, "properties", name)``, and a ``top_level`` rule for
+      its category covers it (for ``other_char``, every one of its
+      characters): the probe sent that shape and the endpoint took it;
+    * **not verified** — anything else: a deeper chain, ``$defs``, ``items``,
+      a combinator, or a category or character nobody probed. Phase B's
+      ``nested`` label is wider than the one shape probed, so it never means
+      accepted on its own.
+
+    ``None`` when ``key`` has no rules (the report stays phase B's), and for a
+    ``too_deep`` finding, which is about the walk, not a name.
+    """
+    for_key = rules_for(key, rules)
+    if not for_key or finding.category == TOO_DEEP:
+        return None
+    if any(rule.matches(finding) for rule in for_key):
+        return REFUSED
+    path = finding.path
+    if len(path) == 4 and path[0] == "properties" and path[2] == "properties":
+        top_only = [
+            rule for rule in for_key
+            if rule.category == finding.category and rule.scope == TOP_LEVEL_ONLY
+        ]
+        if finding.category == OTHER_CHAR:
+            covered = {rule.chars[0] for rule in top_only}
+            if finding.chars and set(finding.chars) <= covered:
+                return ACCEPTED
+        elif top_only:
+            return ACCEPTED
+    return UNVERIFIED

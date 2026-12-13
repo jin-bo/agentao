@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Iterable, List, Optional, Tuple
 
 #: Schema levels the walk descends before it reports ``too_deep``.
 MAX_DEPTH = 64
@@ -219,17 +219,25 @@ def _clip(text: str, limit: int) -> str:
 
 def describe(
     findings: Iterable[Finding], *, max_items: int = 5, max_path: int = 120,
+    status: Optional[Callable[[Finding], Optional[str]]] = None,
+    pin: Optional[Finding] = None,
 ) -> Tuple[List[str], int]:
     """Display strings for ``findings``: ``(shown, left_out)``.
 
     Each string is one line of plain text (control characters escaped), with
     the path clipped to ``max_path`` characters, and where the name sits
     (:func:`placement`); at most ``max_items`` are shown, top-level ones first.
-    A caller that renders Rich markup still has to escape them.
+    ``status``, when given, adds what the current endpoint's verified rules
+    say about the finding (``schema_rules.finding_status``), unless it
+    answers ``None``. ``pin``, when given, is shown first whatever the cap:
+    the finding that excludes the tool must not fold into "… N more". A
+    caller that renders Rich markup still has to escape them.
     """
     items = sorted(
         findings,
-        key=lambda f: (f.category == TOO_DEEP, _PLACEMENT_ORDER[f.placement]),
+        key=lambda f: (
+            f != pin, f.category == TOO_DEEP, _PLACEMENT_ORDER[f.placement],
+        ),
     )
     shown: List[str] = []
     for f in items[:max_items]:
@@ -242,18 +250,24 @@ def describe(
         what = f.category
         if f.chars:
             what += " " + " ".join(repr(c) for c in f.chars)
+        said = status(f) if status is not None else None
+        suffix = f"; {said}" if isinstance(said, str) else ""
         shown.append(
             f"{_clip(one_line(format_path(f.path)), max_path)} "
-            f"({one_line(what)}; {f.placement})"
+            f"({one_line(what)}; {f.placement}{suffix})"
         )
     return shown, max(0, len(items) - max_items)
 
 
-def summary(findings: Optional[Tuple[Finding, ...]]) -> Optional[str]:
+def summary(
+    findings: Optional[Tuple[Finding, ...]],
+    status: Optional[Callable[[Finding], Optional[str]]] = None,
+    pin: Optional[Finding] = None,
+) -> Optional[str]:
     """One line for a log or a CLI, or ``None`` when there is nothing to say."""
     if not findings:
         return None
-    shown, left_out = describe(findings)
+    shown, left_out = describe(findings, status=status, pin=pin)
     text = "; ".join(shown)
     if left_out:
         text += f"; … {left_out} more"
