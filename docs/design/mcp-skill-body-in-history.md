@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.5.18"
+---
+
 # MCP skill bodies in persistent history (#552: MCP non-tool paths, and the fallback after compaction) — Design
 
 > 中文：[mcp-skill-body-in-history.zh.md](mcp-skill-body-in-history.zh.md)

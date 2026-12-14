@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # Claude Code hooks · codex hooks · Agentao plugin hooks — a three-way hook-contract comparison
 
 > **⚠️ Analysis only. Nothing here is authorized for implementation.** §1 is a **priority ordering

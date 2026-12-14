@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.5.11"
+---
+
 # MCP OAuth — Design
 
 **Status:** **Approved (2026-10-02)** — the go-ahead and every §11 recommendation. **PR 1

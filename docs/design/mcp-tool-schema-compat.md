@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.5.26"
+---
+
 # MCP tool schemas that a provider may refuse
 
 Status: Shipped in 0.5.26. Phase A, the probe, is `scripts/probe_tool_schema_compat.py`; its runs are in §6. Phase B, the check and its report, is `agentao/mcp/schema_compat.py`. Phase C (revision 6, §9) is complete: the rule table (`agentao/mcp/schema_rules.py`) and `McpTool.declarable()` (#714); D6's request filtering and D7's execution guard, with one availability answer per model response (`agentao/runtime/tool_availability.py`, #715); D8's report in `/mcp verbose`, the log and the CLI notice (#716); and the `--sweep-other-char` probe with the rules its run backs (#717). Runs 2 and 3 (§6) back 33 top-level-only rules, for one key only: `(anthropic-messages, https://api.anthropic.com, claude-sonnet-5-5)`. The canonical `base_url` of D3 is `agentao/llm/_base_url.py`, shared with the Messages adapter. Other endpoints and deeper nested places are follow-up work (§8). Borrowed from pi-mono `3775f0fa2` ("declarability check").

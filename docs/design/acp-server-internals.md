@@ -1,3 +1,7 @@
+---
+status: reference
+---
+
 # ACP server internals
 
 **Status:** internal note for contributors. Public protocol behaviour is in the developer guide: [Part 3.2 · Agentao as an ACP Server](../../developer-guide/en/part-3/2-agentao-as-server.md) and [Appendix C · ACP message fields](../../developer-guide/en/appendix/c-acp-messages.md). Chinese twin: [acp-server-internals.zh.md](acp-server-internals.zh.md).

@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # OpenWorker —— 引进评估
 
 **状态：** 评审记录（rev 3，2026-07-29）。**本次借鉴零功能立项。** 唯一的行动项与 OpenWorker

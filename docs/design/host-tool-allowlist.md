@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.9"
+---
+
 # Host tool allowlist: `enabled_tools` (design draft · converged)
 
 **Status:** **Implemented** (PR #68) and **shipped in 0.4.9** as `Agentao(enabled_tools=...)`. The text below is the design as drafted; where it and the code differ, the code and `docs/reference/host-api.md` are what exists. The additive dual of `host-tool-injection` (`extra_tools` / `disable_tools`, already shipped).

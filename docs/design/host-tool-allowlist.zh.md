@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.9"
+---
+
 # Host 工具白名单：`enabled_tools`（设计草案 · 收敛版）
 
 **状态：** **已实现**（PR #68），并**已随 0.4.9 发布**，即 `Agentao(enabled_tools=...)`。下文是起草时的设计原文；它与代码不一致之处，以代码和 `docs/reference/host-api.md` 为准。是 `host-tool-injection`（`extra_tools` / `disable_tools`，已落地）的加法对偶。

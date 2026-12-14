@@ -1,3 +1,8 @@
+---
+status: partial
+shipped_in: "0.5.25"
+---
+
 # Media in tool results
 
 **Status:** P2 implemented (MCP tool images, opt-in per server with `"images": true`); P3 not started. First-draft evidence is cited at `main` @ `01adb6b1`, second-revision evidence at `main` @ `43e993d0`.

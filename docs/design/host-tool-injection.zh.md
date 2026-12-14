@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.24"
+---
+
 # Host 工具注入：`extra_tools` / `disable_tools`（首版）
 
 **状态：** **首版发布于 0.4.9**；`copies_to_subagents`——宿主工具下放到子代理的声明，每次启动做一次浅拷贝——**发布于 0.4.24**（见 §11，测试 `tests/test_subagent_host_tool_declaration.py`）。首版即 `extra_tools` + `disable_tools` + `WebSearchTool(backend/api_key)`，测试 `tests/test_host_tool_injection.py`。`tool_options` / settings.json 仍推迟，见 §10。**0.5.21：** `web_search` 的后端改为 `deepseek` / `tavily` / `jina`，`api_key`（Bocha 的 key）改为按后端区分的 `deepseek_api_key` / `tavily_api_key` / `jina_api_key`，`bocha` 和 `duckduckgo` 已退役。下文分析保留当时的名称；当前契约见 `docs/reference/configuration.zh.md`。

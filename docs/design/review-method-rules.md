@@ -1,3 +1,7 @@
+---
+status: reference
+---
+
 # Review method rules
 
 **Status:** current · **Date:** 2026-09-06

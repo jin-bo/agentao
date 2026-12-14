@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # pi-mono 工具实现层评审
 
 **状态:** 决策记录。2026-05-04 起草,作为 `pi-mono-borrow-review.md` 的补充。

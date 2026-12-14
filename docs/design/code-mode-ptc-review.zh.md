@@ -1,3 +1,7 @@
+---
+status: deferred
+---
+
 # Code Mode / PTC —— 路线对比与 Agentao 决策记录
 
 **状态：** 决策记录（初稿）。2026-07-09 起草，基于对 `../codex/`（`code-mode*` crates）、

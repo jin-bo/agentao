@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.21"
+---
+
 # Claude hook-contract conformance — a versioned compatibility layer
 
 > **⚠️ Implemented and merged** — PR #199, `18fb628` (2026-08-30). The deviations it closes are

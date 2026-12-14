@@ -1,3 +1,8 @@
+---
+status: partial
+shipped_in: "0.4.24"
+---
+
 # Sub-agent runtime safety — the engine shared by identity, the registry rebuilt by origin, MCP ownership and cancellation
 
 > **Update — shipped in 0.4.24, by a narrower mechanism than this plan.** §1's defect is

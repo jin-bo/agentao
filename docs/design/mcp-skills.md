@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.5.10"
+---
+
 # MCP Skills — Design
 
 **Status:** **Implemented (2026-10-03), shipped in 0.5.10.** For

@@ -1,3 +1,8 @@
+---
+status: partial
+shipped_in: "0.5.7"
+---
+
 # Background sub-agents: wake an idle CLI
 
 **Status:** A, the run-host change and C **implemented** 2026-09-26 (#351, with the consecutive-wake cap in #352); B **implemented** 2026-09-26 with a 1800 s maximum. All **shipped in 0.5.6**, with a follow-up there (#355): the status bar, `/agent status`, the dashboard and the model's listing show this conversation's tasks, and finished history is capped at 50 records. B's ACP gate (§6.2) is still open: the intended client's turn timeout and progress display have not been checked, so the maximum stays provisional.

@@ -1,3 +1,8 @@
+---
+status: partial
+shipped_in: "0.5.3"
+---
+
 # 多线路协议支持：`anthropic-messages`、`openai-responses` 与 `gemini-api`
 
 **状态：** **阶段 0 已实施，随 0.4.26 发布。阶段 1 已于 2026-09-18 实施（已随 0.5.0 发布），

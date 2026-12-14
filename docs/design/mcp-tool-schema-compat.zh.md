@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.5.26"
+---
+
 # 服务商可能拒绝的 MCP 工具 Schema
 
 状态：已随 0.5.26 发布。阶段 A 的探测脚本是 `scripts/probe_tool_schema_compat.py`，各次运行记录在 §6。阶段 B 的检查和报告在 `agentao/mcp/schema_compat.py`。阶段 C（第 6 版，§9）已全部完成：规则表（`agentao/mcp/schema_rules.py`）和 `McpTool.declarable()`（#714）；D6 的请求过滤和 D7 的执行保护，每个模型响应共用一个可用性判定（`agentao/runtime/tool_availability.py`，#715）；D8 在 `/mcp verbose`、日志和 CLI 提示中的报告（#716）；`--sweep-other-char` 探测及其运行支撑的规则（#717）。第 2、3 次运行（§6）共支撑 33 条只限顶层的规则，只适用于一个键：`(anthropic-messages, https://api.anthropic.com, claude-sonnet-5-5)`。D3 的规范化 `base_url` 在 `agentao/llm/_base_url.py`，与 Messages 适配器共用。其他端点、更深的嵌套位置属于后续工作（§8）。借鉴自 pi-mono `3775f0fa2`（"declarability check"）。

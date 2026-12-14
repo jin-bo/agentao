@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.23"
+---
+
 # 会话生命周期 hook 的取值：codex #44349 对照与 agentao 的三个 surface
 
 > **⚠️ 本文所述内容已全部实施。** §1 曾是结论的优先级排序，现在是一张对照表：

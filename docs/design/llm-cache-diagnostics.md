@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.5.26"
+---
+
 # Cache diagnostics: what changed between two requests
 
 Status: Shipped in 0.5.26 (revision 3, after two reviews). Target: 0.5.26. Borrowed in part from pi-mono `d71e7d693` ("compare served model IDs in cache miss detection").

@@ -1,3 +1,7 @@
+---
+status: deferred
+---
+
 # System Prompt Profile — Host-Injectable Collaboration Posture
 
 **Status:** Review record. Drafted 2026-06-01. **Implementation deferred — not

@@ -1,3 +1,8 @@
+---
+status: partial
+shipped_in: "0.5.3"
+---
+
 # Multi-wire-API support: `anthropic-messages`, `openai-responses` and `gemini-api`
 
 **Status:** **Stage 0 implemented and shipped in 0.4.26. Stage 1 implemented

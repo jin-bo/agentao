@@ -1,3 +1,7 @@
+---
+status: proposal
+---
+
 # Host Embedding DX Primitives (Revised Middle-Ground): Function-to-Tool Adapter + Allowlist Recipe
 
 **Status:** Draft (revised 2026-12-07 after review, middle-ground scope; then revised after a second review). Not approved. Nothing here is implemented. First-round evidence is cited at `main` @ `01adb6b1`, second-round evidence at `main` @ `43e993d0`. The two deliverables are independent: the allowlist recipe (docs only) can land first; F9 stays need-gated (see §0).

@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.5.26"
+---
+
 # 缓存诊断：两次请求之间变了什么
 
 状态：已随 0.5.26 发布（第 3 版，两轮评审后修订）。目标版本：0.5.26。部分借鉴自 pi-mono `d71e7d693`（"compare served model IDs in cache miss detection"）。

@@ -1,3 +1,8 @@
+---
+status: partial
+shipped_in: "0.4.8"
+---
+
 # DeepChat ACP Integration Patch — Revision Plan
 
 **Status:** Design record. Drafted 2026-05-29. **Shipped in 0.4.8** (2026-05-30) —

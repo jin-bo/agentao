@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # Codex Reverse Review for Agentao
 
 Date: 2026-05-12

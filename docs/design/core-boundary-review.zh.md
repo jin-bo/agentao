@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # Core 边界审查（对照 codex，2026 年 5 月）
 
 **状态：** 决策记录。2026-05-07 起草，经过四轮把 agentao 的 `agentao/*` 包结构对照 OpenAI codex 最近解耦后的 `codex-rs/core` crate 反复核对，每条结论都跟当前代码 grep 验证过。
