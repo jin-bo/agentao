@@ -4,10 +4,53 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from rich.markup import escape
+
+from ...prompts.helpers import PROJECT_INSTRUCTION_FILES, ProjectInstructionsOrigin
 from .._globals import console
 
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
+
+
+def _instructions_line(agent: object, cm: object) -> str:
+    """Say where the project instructions in the system prompt came from.
+
+    Reads the origin recorded at construction, never the disk: the file is
+    read once, so an edit since then is not what the model has. Only the
+    names in ``PROJECT_INSTRUCTION_FILES`` are printed, never a path.
+    """
+    origin = getattr(agent, "_project_instructions_origin", None)
+    current = getattr(agent, "project_instructions", None)
+    if not isinstance(origin, ProjectInstructionsOrigin):
+        return "[dim]unknown[/dim]"
+
+    def size(text: str) -> str:
+        try:
+            tokens = cm.count_tokens_in_text(text)  # type: ignore[attr-defined]
+        except Exception:
+            return f"{len(text):,} chars"
+        if isinstance(tokens, bool) or not isinstance(tokens, int):
+            return f"{len(text):,} chars"
+        return f"~{tokens:,} tokens"
+
+    if current != origin.text:
+        if isinstance(current, str) and current:
+            return f"changed since the session started [dim]({size(current)})[/dim]"
+        return "none [dim](cleared since the session started)[/dim]"
+    if origin.kind == "host":
+        if not (isinstance(current, str) and current):
+            return "none [dim](set empty by the host)[/dim]"
+        return f"set by the host [dim]({size(current)})[/dim]"
+    if origin.kind == "file" and origin.path is not None:
+        name = escape(origin.path.name)
+        shadowed = [f"{escape(p.name)} also present, not read" for p in origin.shadowed]
+        if not isinstance(current, str):
+            notes = ["see agentao.log", *shadowed]
+            return f"{name} [yellow]could not be read[/yellow] [dim]({'; '.join(notes)})[/dim]"
+        notes = [size(current) if current else "empty", *shadowed, "read at session start"]
+        return f"{name} [dim]({'; '.join(notes)})[/dim]"
+    return f"none [dim](no {' or '.join(PROJECT_INSTRUCTION_FILES)} in the working directory)[/dim]"
 
 
 def handle_context_command(cli: AgentaoCLI, args: str) -> None:
@@ -67,6 +110,7 @@ def handle_context_command(cli: AgentaoCLI, args: str) -> None:
         color = "green" if pct < micro_pct else "yellow" if pct < full_pct else "red"
         console.print(f"  Usage:            [{color}]{pct:.1f}%[/{color}]")
         console.print(f"  Messages:         {stats['message_count']}")
+        console.print(f"  Instructions:     {_instructions_line(cli.agent, cm)}")
 
         failures = stats.get("circuit_breaker_failures", 0)
         if failures > 0:

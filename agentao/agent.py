@@ -40,6 +40,7 @@ from .prompts import (
     extract_context_hints,
     load_project_instructions,
 )
+from .prompts.helpers import ProjectInstructionsOrigin, existing_project_instruction_files
 from .skills import SkillManager
 from .context_manager import ContextManager
 from .sandbox import SandboxPolicy
@@ -868,8 +869,18 @@ class Agentao:
         # skip the AGENTAO.md disk read and use the override verbatim.
         if project_instructions is not None:
             self.project_instructions = project_instructions
+            self._project_instructions_origin = ProjectInstructionsOrigin(
+                kind="host", text=project_instructions
+            )
         else:
             self.project_instructions = self._load_project_instructions()
+            present = existing_project_instruction_files(self.working_directory)
+            self._project_instructions_origin = ProjectInstructionsOrigin(
+                kind="file" if present else "none",
+                path=present[0] if present else None,
+                shadowed=tuple(present[1:]),
+                text=self.project_instructions,
+            )
 
     def _init_replay(self, replay_config: Optional["ReplayConfig"]) -> None:
         """Attach a ReplayManager when a replay config was supplied.

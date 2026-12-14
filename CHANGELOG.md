@@ -11,6 +11,8 @@ _Targeting 0.5.27. Add entries under the relevant heading as work lands._
 
 ### Added
 
+- **`/context` says where the project instructions came from** (from pi-mono). A new `Instructions:` line names the file Agentao read at session start (`AGENTAO.md`, else `AGENTS.md`), its size, and any instruction file present but not read: `AGENTAO.md (~1,204 tokens; AGENTS.md also present, not read; read at session start)`. It reads `set by the host` for a `project_instructions=` override (and for `agentao run`'s spec instructions), `could not be read` when the file exists but reading failed, `none` when there is no file, and `changed since the session started` when the value was replaced after construction. The line comes from what was recorded at construction, not from a fresh look at the disk: the file is read once, so an edit takes effect in a new session.
+
 ### Changed
 
 ### Fixed
