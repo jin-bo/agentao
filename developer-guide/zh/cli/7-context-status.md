@@ -14,6 +14,7 @@ Context Window Status:
   Max tokens:       256,000
   Usage:            18.4%
   Messages:         54
+  Instructions:     AGENTAO.md (~1,204 tokens; AGENTS.md also present, not read; read at session start)
   Compact failures: 0/3
   Last compact:     2026-04-30 14:08:12  82,419 → 31,204 tokens | 21 summarized, 18 kept
   Re-injected files: src/auth.py, tests/test_auth.py
@@ -26,6 +27,7 @@ Context Window Status:
 | Effective | 仅当 provider 对窗口有过说法时才显示：`min(配置值, 观测值, 报告值)`，并逐项写明来源 —— `provider asserted N`（从溢出错误里学到）和 `Models API reports N`（模型的 `max_input_tokens`；目前只有 `anthropic-messages` 线路会查）。低于 Max tokens 时为黄色 —— 这就是压缩比配置值所暗示的更早触发的原因 |
 | Usage | `Estimated / Effective`（没有 Effective 行时即 `Max`）。颜色：绿（<55%）、黄（<65%）、红（≥65%） |
 | Messages | `agent.messages` 里的消息数 |
+| Instructions | 系统提示里的项目指令从哪来。Agentao 在会话开始时读一次工作目录下 `AGENTAO.md`、`AGENTS.md` 中第一个存在的文件；这一行写出该文件名、大小，以及存在但没被读取的其它指令文件。`set by the host` —— 宿主传了 `project_instructions=`（`agentao run` 即 spec 里的 instructions）。`could not be read` —— 文件存在但读取失败，原因见 `agentao.log`，且不会退而读下一个文件。`none` —— 没有指令文件。修改文件要到新会话才生效，当前会话不会重新读取 |
 | Compact failures | 本会话中自动压缩失败次数 / 熔断阈值。打到阈值就关掉自动压缩 |
 | Last compact | 上次自动压缩的时间、压缩前后 token 数、被摘要的消息数 vs 保留的消息数 |
 | Re-injected files | 压缩后被重新挂回上下文的文件（agent 最近读过的，被判为"还活着"） |

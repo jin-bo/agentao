@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
@@ -77,6 +78,47 @@ def extract_context_hints(messages: List[Dict[str, Any]]) -> List[str]:
 # a project has no ``AGENTAO.md``, so a project that has both keeps the
 # behaviour it had. Root of ``working_directory`` only — no nested lookup.
 PROJECT_INSTRUCTION_FILES = ("AGENTAO.md", "AGENTS.md")
+
+
+@dataclass(frozen=True)
+class ProjectInstructionsOrigin:
+    """Where the project instructions an agent started with came from.
+
+    Recorded once at construction, next to the text it describes, so
+    ``/context`` can say which file was read without reading the disk again
+    (an edit made since would make a fresh look describe text the model
+    never got). ``text`` is what was set then: a reader compares it with the
+    agent's current ``project_instructions`` and says "changed" when they
+    differ, because nothing here knows where a later value came from.
+
+    ``kind`` is ``"host"`` (a ``project_instructions=`` override), ``"file"``
+    (``path`` is the file meant; ``text is None`` means it could not be read)
+    or ``"none"`` (no instruction file in the working directory).
+    ``shadowed`` lists the instruction files present but not read, because
+    only the first is used.
+    """
+
+    kind: str
+    path: Optional[Path] = None
+    shadowed: Tuple[Path, ...] = ()
+    text: Optional[str] = None
+
+
+def existing_project_instruction_files(working_directory: Path) -> List[Path]:
+    """The :data:`PROJECT_INSTRUCTION_FILES` present in ``working_directory``, in read order.
+
+    The first is the one :func:`load_project_instructions` reads. A file whose
+    existence cannot be checked is left out.
+    """
+    found: List[Path] = []
+    for name in PROJECT_INSTRUCTION_FILES:
+        path = working_directory / name
+        try:
+            if path.exists():
+                found.append(path)
+        except OSError:
+            continue
+    return found
 
 
 def load_project_instructions(
