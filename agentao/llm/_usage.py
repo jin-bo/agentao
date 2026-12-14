@@ -74,6 +74,48 @@ def cache_token_counts(usage: Any) -> Tuple[int, int]:
     return read, creation
 
 
+def stated_count(value: Any) -> bool:
+    """Whether ``value`` is a count a provider stated: an ``int``, not a ``bool``, not negative.
+
+    0 counts. This is the test for "reported", which a count of 0 must pass
+    and an absent one must fail. It reads the value as the SDK parsed it: the
+    ``openai`` SDK has already turned a JSON ``true`` into ``1`` and ``"42"``
+    into ``42``, and the raw body is not read
+    (docs/design/llm-cache-diagnostics.md D6).
+    """
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def cache_token_reports(usage: Any) -> Tuple[bool, bool]:
+    """``(read_reported, creation_reported)``: which cache counts the provider stated.
+
+    :func:`cache_token_counts` gives 0 for a count that was not stated, so
+    "stated as 0" and "not stated" look the same there. This tells them apart.
+
+    A usage an adapter built (Anthropic's and the Responses API's ``_Usage``)
+    normalizes its counts, so it records the flags first, as
+    ``cache_read_tokens_reported`` and ``cache_creation_tokens_reported``;
+    they are read when both are real ``bool`` values (a mock answers any
+    attribute). Otherwise the raw usage is read at the places
+    :func:`cache_token_counts` reads, and a count is reported when either
+    place states it.
+    """
+    read_flag = getattr(usage, "cache_read_tokens_reported", None)
+    creation_flag = getattr(usage, "cache_creation_tokens_reported", None)
+    if isinstance(read_flag, bool) and isinstance(creation_flag, bool):
+        return read_flag, creation_flag
+    details = getattr(usage, "prompt_tokens_details", None)
+    read = (
+        stated_count(getattr(usage, "cache_read_input_tokens", None))
+        or stated_count(getattr(details, "cached_tokens", None))
+    )
+    creation = (
+        stated_count(getattr(usage, "cache_creation_input_tokens", None))
+        or stated_count(getattr(details, "cache_write_tokens", None))
+    )
+    return read, creation
+
+
 def reasoning_token_count(usage: Any) -> int:
     """The reasoning part of ``completion_tokens``, 0 where not stated.
 

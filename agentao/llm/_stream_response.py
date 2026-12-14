@@ -92,6 +92,10 @@ class _StreamAccumulator:
         # control flow here.
         self.finish_reason_reported: bool = False
         self.response_model: str = model
+        # Whether the provider ever named a model. ``response_model`` above
+        # starts as the configured model, a fallback, like ``finish_reason``.
+        # Set only through :meth:`note_model`.
+        self.response_model_reported: bool = False
         self.usage_data: Any = None
         # True only after on_text_chunk has fired with non-empty text — i.e.,
         # an LLM_TEXT event has reached the host. Role-only first chunks,
@@ -109,6 +113,18 @@ class _StreamAccumulator:
         # is sent again then needs the ``on_retry`` reset, even on the paths
         # that do not otherwise report one.
         self.reasoning_shown: bool = False
+
+    def note_model(self, model: Any) -> None:
+        """Record a model the provider named. The last non-empty string wins.
+
+        Every adapter reads the model here, at each place its wire states one
+        (docs/design/llm-cache-diagnostics.md D5): a stream may name one
+        model when it starts and another when it ends, and the end is what
+        served the request.
+        """
+        if isinstance(model, str) and model:
+            self.response_model = model
+            self.response_model_reported = True
 
     def add_reasoning(self, text: str) -> None:
         """Record a piece of reasoning and pass it on.
@@ -156,6 +172,7 @@ class _StreamAccumulator:
             tool_calls_data=self.tool_calls_data,
             finish_reason=self.finish_reason,
             finish_reason_reported=self.finish_reason_reported,
+            response_model_reported=self.response_model_reported,
             usage=self.usage_data,
             reasoning_content="".join(self.reasoning_parts) if self.reasoning_parts else None,
             thinking_blocks=self.thinking_blocks or None,
@@ -218,6 +235,7 @@ class _StreamResponse:
         tool_calls_data: Dict[int, Dict[str, str]],
         finish_reason: str,
         finish_reason_reported: bool,
+        response_model_reported: bool,
         usage: Any = None,
         reasoning_content: Optional[str] = None,
         thinking_blocks: Optional[List[Dict[str, Any]]] = None,
@@ -239,6 +257,10 @@ class _StreamResponse:
         # catch it. ``build()`` is the only caller today; keep it that way or
         # pass the value.
         self.finish_reason_reported = finish_reason_reported
+        # False when ``model`` is the configured model, because the provider
+        # named none. Required for the reason given above. Read it with
+        # :func:`served_model`, which also handles a real ``ChatCompletion``.
+        self.response_model_reported = response_model_reported
 
         tool_calls = None
         if tool_calls_data:
@@ -262,3 +284,19 @@ class _StreamResponse:
             reasoning_items=reasoning_items,
         )
         self.choices = [_StreamChoice(message=message, finish_reason=finish_reason)]
+
+
+def served_model(response: Any) -> Optional[str]:
+    """The model the provider named for ``response``, or ``None`` if it named none.
+
+    A built response says so in ``response_model_reported``, since its
+    ``model`` falls back to the configured one. A response without that flag
+    (a real ``ChatCompletion``, or a host's ``llm_client=``) counts its
+    ``model`` only when it is a non-empty string. The flag must be a real
+    ``bool``: a mock answers any attribute.
+    """
+    model = getattr(response, "model", None)
+    reported = getattr(response, "response_model_reported", None)
+    if isinstance(reported, bool) and not reported:
+        return None
+    return model if isinstance(model, str) and model else None

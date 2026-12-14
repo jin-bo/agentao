@@ -9,7 +9,7 @@ from rich.markup import escape as markup_escape
 from ._banners import _print_footer_banner, _print_session_banner
 from ._fmt import _format_ts_local
 from ._grouping import _group_events_into_turns
-from ._summary import _summarize_replay_event
+from ._summary import _started_deltas, _summarize_replay_event
 from ._turn import _print_turn
 
 
@@ -19,12 +19,26 @@ def _render_replay_raw(events: list, meta, console_) -> None:
         f"\n[info]{meta.full_id}[/info]  "
         f"[dim]({len(events)} event(s))[/dim]\n"
     )
+    # The previous ``llm_call_started`` payload, per caller: the top-level
+    # agent's calls share one scope across turns (``None``); a sub-agent's
+    # are keyed by its own ``turn_id``, so it is compared with its own calls,
+    # not with the parent's or a sibling sub-agent's of the same parent turn
+    # (siblings share ``parent_turn_id``). ``Δ`` marks are added here, not in
+    # ``_summarize_replay_event``, which sees one event at a time.
+    last_started: dict = {}
     for event in events:
         seq = event.get("seq")
         kind = event.get("kind", "")
         ts = _format_ts_local(event.get("ts", ""))
         tid = (event.get("turn_id") or "")[:6]
         summary = _summarize_replay_event(event)
+        payload = event.get("payload")
+        if kind == "llm_call_started" and isinstance(payload, dict):
+            scope = event.get("turn_id") if event.get("parent_turn_id") else None
+            marks = _started_deltas(last_started.get(scope), payload)
+            last_started[scope] = payload
+            if marks:
+                summary = f"{summary} [warning]{' '.join(marks)}[/warning]"
         turn_tag = f" [dim]turn={tid}[/dim]" if tid else ""
         console_.print(
             f"  [dim]#{seq:>4}[/dim]  [cyan]{kind:<28}[/cyan]"

@@ -70,6 +70,7 @@ from ._retry import (
     _is_dropped_connection,
 )
 from ._stream_response import ANTHROPIC_THINKING_BLOCKS, _StreamAccumulator
+from ._usage import stated_count
 
 if TYPE_CHECKING:  # pragma: no cover - import-time only
     from .client import LLMClient
@@ -473,6 +474,12 @@ class _Usage:
     """
 
     def __init__(self, fields: Dict[str, int]) -> None:
+        # Recorded before the counts below fill a missing one with 0
+        # (``cache_token_reports``).
+        self.cache_read_tokens_reported = stated_count(fields.get("cache_read_input_tokens"))
+        self.cache_creation_tokens_reported = stated_count(
+            fields.get("cache_creation_input_tokens"),
+        )
         self.cache_creation_input_tokens = fields.get("cache_creation_input_tokens", 0)
         self.cache_read_input_tokens = fields.get("cache_read_input_tokens", 0)
         self.prompt_tokens = (
@@ -830,8 +837,7 @@ class AnthropicMessagesAdapter:
                 kind = getattr(event, "type", None)
                 if kind == "message_start":
                     message = event.message
-                    if getattr(message, "model", None):
-                        acc.response_model = message.model
+                    acc.note_model(getattr(message, "model", None))
                     _merge_usage(usage, getattr(message, "usage", None))
                 elif kind == "content_block_start":
                     self._open_block(acc, pending, event.index, event.content_block)

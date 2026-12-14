@@ -29,7 +29,9 @@ from .._tool_image import (
     scrub_by_value,
 )
 from ..cancellation import CancellationToken
-from ..llm._usage import cache_token_counts, reasoning_token_count
+from ..llm._stream_response import served_model
+from ..llm._tool_digest import tool_schema_digest
+from ..llm._usage import cache_token_counts, cache_token_reports, reasoning_token_count
 from ..security.stream_text import StreamTextSanitizer
 from ..transport import AgentEvent, EventType
 
@@ -65,6 +67,15 @@ def run_llm_call(
     tools_hash = hashlib.sha256(
         json.dumps(tool_names).encode("utf-8"),
     ).hexdigest()[:16]
+    # ``tools_hash`` covers the names only; this covers the whole definitions,
+    # the part of the prompt a provider caches (llm-cache-diagnostics.md D1).
+    # ``agentao.log`` digests the same list (D2). ``None`` when the list cannot
+    # be serialized; the request goes on regardless.
+    tools_schema_hash = tool_schema_digest(tool_schemas)
+    # A host's ``llm_client=`` may have no wire; ``None`` then, not a guess.
+    api_format = getattr(agent.llm, "api_format", None)
+    if not isinstance(api_format, str):
+        api_format = None
 
     capture_flags = (
         agent.replay_manager.config.capture_flags
@@ -101,6 +112,8 @@ def run_llm_call(
         ),
         "system_prompt_hash": system_prompt_hash,
         "tools_hash": tools_hash,
+        "tools_schema_hash": tools_schema_hash,
+        "api_format": api_format,
         "tool_count": len(tool_names),
     }
     agent.transport.emit(AgentEvent(EventType.LLM_CALL_STARTED, started_payload))
@@ -301,7 +314,10 @@ def run_llm_call(
             "completion_tokens": None,
             "cache_read_tokens": None,
             "cache_creation_tokens": None,
+            "cache_read_tokens_reported": None,
+            "cache_creation_tokens_reported": None,
             "reasoning_tokens": None,
+            "response_model": None,
         }))
         raise
     finally:
@@ -331,7 +347,14 @@ def run_llm_call(
     # the provider did not state it).
     cache_read_tokens: Optional[int] = None
     cache_creation_tokens: Optional[int] = None
+    # Whether the provider stated each count: the counts read 0 either way.
+    # ``None`` with no usage at all, like the counts.
+    cache_read_tokens_reported: Optional[bool] = None
+    cache_creation_tokens_reported: Optional[bool] = None
     reasoning_tokens: Optional[int] = None
+    # The model the provider named, ``None`` when it named none: never the
+    # configured model standing in (llm-cache-diagnostics.md D5).
+    response_model: Optional[str] = None
     try:
         choices = getattr(response, "choices", None)
         if choices:
@@ -344,9 +367,16 @@ def run_llm_call(
             prompt_tokens = getattr(usage, "prompt_tokens", None)
             completion_tokens = getattr(usage, "completion_tokens", None)
             cache_read_tokens, cache_creation_tokens = cache_token_counts(usage)
+            cache_read_tokens_reported, cache_creation_tokens_reported = (
+                cache_token_reports(usage)
+            )
             reasoning_tokens = reasoning_token_count(usage)
     except Exception:
         pass
+    try:
+        response_model = served_model(response)
+    except Exception:
+        response_model = None
 
     elapsed_ms = round((time.monotonic() - t0) * 1000)
     agent.transport.emit(AgentEvent(EventType.LLM_CALL_COMPLETED, {
@@ -364,6 +394,9 @@ def run_llm_call(
         "completion_tokens": completion_tokens,
         "cache_read_tokens": cache_read_tokens,
         "cache_creation_tokens": cache_creation_tokens,
+        "cache_read_tokens_reported": cache_read_tokens_reported,
+        "cache_creation_tokens_reported": cache_creation_tokens_reported,
         "reasoning_tokens": reasoning_tokens,
+        "response_model": response_model,
     }))
     return response

@@ -15,8 +15,13 @@ request-only messages (the volatile tail) are logged each time and not
 remembered: they move every request.
 
 Mixed into ``LLMClient``; relies on instance state set in ``LLMClient.__init__``:
-``self.logger``, ``self._log_channels`` (per-channel bookkeeping) and
-``self._last_tools_hash``.
+``self.logger`` and ``self._log_channels`` (per-channel bookkeeping).
+
+**The tools line compares the tool digest** (docs/design/llm-cache-diagnostics.md
+D4), per channel, the digest ``LLM_CALL_STARTED`` records as
+``tools_schema_hash``. A renamed parameter is a change, and so is a list that
+went empty: the line says ``changed`` with the names and the digest, or
+``unchanged``.
 """
 
 from __future__ import annotations
@@ -25,7 +30,13 @@ import json
 from typing import Any, Dict, List, Optional
 
 from .. import json_parse
-from ._usage import cache_token_counts, reasoning_token_count
+from ._stream_response import served_model
+from ._tool_digest import tool_schema_digest
+from ._usage import cache_token_counts, cache_token_reports, reasoning_token_count
+
+#: What a channel's tool digest starts as: no tools. An empty list that stays
+#: empty logs no tools line. An empty list always serializes.
+_NO_TOOLS_DIGEST: str = tool_schema_digest([]) or ""
 
 
 #: Keys whose values are redacted before logging ``extra_body``. ``extra_body``
@@ -130,11 +141,12 @@ def _fingerprint(msg: Any) -> int:
 class _ChannelLog:
     """What one request channel has already written to the log."""
 
-    __slots__ = ("fingerprints", "system")
+    __slots__ = ("fingerprints", "system", "tools_digest")
 
     def __init__(self) -> None:
         self.fingerprints: List[int] = []
         self.system: Optional[str] = None
+        self.tools_digest: str = _NO_TOOLS_DIGEST
 
 
 class _LoggingMixin:
@@ -347,18 +359,28 @@ class _LoggingMixin:
                         sig = tc['function']['thought_signature']
                         self.logger.info(f"        Thought Signature ({len(str(sig))} chars): [preserved]")
 
-        # Log tools if present
-        tools = kwargs.get('tools')
-        if tools:
-            tools_hash = hash(tuple(
-                t.get('function', {}).get('name', '') for t in tools
-            ))
-            if tools_hash != self._last_tools_hash:
-                names = [t.get('function', {}).get('name', 'unknown') for t in tools]
-                self.logger.info(f"Tools ({len(tools)} available, changed): {', '.join(names)}")
-                self._last_tools_hash = tools_hash
-            else:
-                self.logger.info(f"Tools ({len(tools)} available, unchanged)")
+        # The tools line. Every request compares, an absent or empty list
+        # included, so ``A -> [] -> A`` logs a change at each step.
+        tools = kwargs.get('tools') or []
+        digest = tool_schema_digest(tools)
+        names = [
+            (t.get('function') or {}).get('name', 'unknown') if isinstance(t, dict)
+            else 'unknown'
+            for t in tools
+        ]
+        if digest is None:
+            # No digest to compare: list the names, and keep the stored
+            # digest, so the next request compares with the last known one.
+            self.logger.info(
+                f"Tools ({len(tools)} available, digest unavailable): {', '.join(names)}"
+            )
+        elif digest != state.tools_digest:
+            self.logger.info(
+                f"Tools ({len(tools)} available, changed, {digest}): {', '.join(names)}"
+            )
+            state.tools_digest = digest
+        elif tools:
+            self.logger.info(f"Tools ({len(tools)} available, unchanged)")
 
     def _log_response(
         self, request_id: str, response: Any, *, duration_ms: int | None = None,
@@ -389,7 +411,13 @@ class _LoggingMixin:
         message = choice.message
 
         # Log basic info
-        self.logger.info(f"Model: {response.model}")
+        # The configured model stands in when the provider named none; say
+        # so, or the line claims a model the provider never stated.
+        served = served_model(response)
+        if served is not None:
+            self.logger.info(f"Model: {served}")
+        else:
+            self.logger.info(f"Model: {getattr(self, 'model', None)} (fallback)")
         # When the provider never sent a finish_reason the value above is
         # agentao's own "stop" fallback, so the bare line would assert a clean
         # provider-confirmed stop for a stream that may have been cut off.
@@ -415,9 +443,17 @@ class _LoggingMixin:
             # Parts of the prompt count, stated per request so a log shows
             # which requests missed the cache (#550). The rule that reads
             # them is the one the session totals use.
+            # A count the provider did not state reads "not reported", never
+            # 0: a stated 0 says no tokens were read (or written) this time.
             cache_read, cache_creation = cache_token_counts(usage)
-            self.logger.info(f"  Cache Read Tokens: {cache_read}")
-            self.logger.info(f"  Cache Creation Tokens: {cache_creation}")
+            read_reported, creation_reported = cache_token_reports(usage)
+            self.logger.info(
+                f"  Cache Read Tokens: {cache_read if read_reported else 'not reported'}"
+            )
+            self.logger.info(
+                "  Cache Creation Tokens: "
+                f"{cache_creation if creation_reported else 'not reported'}"
+            )
             # A part of the completion count. 0 on a wire that does not
             # state it (Anthropic counts thinking in ``output_tokens``).
             self.logger.info(f"  Reasoning Tokens: {reasoning_token_count(usage)}")
