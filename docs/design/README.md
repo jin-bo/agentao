@@ -50,6 +50,7 @@ When a doc's status changes, update the frontmatter in both twins and move its l
 ## Open work · 进行中与提案 (`proposal` · `partial` · `deferred`)
 
 - [host-fs-policy](host-fs-policy.md) · `proposal` — a path-domain write boundary over the single filesystem chokepoint, shell included.
+- [tool-selection-eval](tool-selection-eval.md) · `proposal` — measure whether the wrong-tool rate rises with tool count (tool-search trigger 2), separating selection from contract failures.
 - [host-dx-primitives](host-dx-primitives.md) · `proposal` — a typed `tool_from_function` adapter for hosts; not approved.
 - [agent-definition-trust-line](agent-definition-trust-line.zh.md) *(zh only)* · `proposal` — open question: project `permissions.json` is refused but project agent definitions load.
 - [llm-api-adapters](llm-api-adapters.md) · `partial` 0.5.3 — wire adapters under `LLMClient`; Anthropic Messages and OpenAI Responses shipped, native Gemini not authorized.
