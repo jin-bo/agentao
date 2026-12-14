@@ -324,7 +324,7 @@ def test_text_streams_through_the_callback_and_is_not_said_twice():
     both restate it, and neither may append it again."""
     llm = _llm()
     attach(llm, Wire(stream_of(created(model="gpt-test-2026"), text_events(0, "Hel", "lo"),
-                               completed([message_item("Hello")]))))
+                               completed([message_item("Hello")], model="gpt-test-2026"))))
     heard = []
     response = llm.chat_stream(HELLO, on_text_chunk=heard.append)
     assert heard == ["Hel", "lo"]

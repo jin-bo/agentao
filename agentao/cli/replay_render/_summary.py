@@ -49,6 +49,32 @@ def _hook_rule_count(payload: dict) -> object:
     return None
 
 
+#: ``llm_call_started`` fields whose change between two adjacent calls the raw
+#: view marks, and the mark (llm-cache-diagnostics.md D9).
+_STARTED_DELTA_FIELDS = (
+    ("system_prompt_hash", "Δsystem"),
+    ("tools_schema_hash", "Δtools"),
+    ("api_format", "Δwire"),
+)
+
+
+def _started_deltas(previous: "dict | None", payload: dict) -> list:
+    """The ``Δ`` marks for a started call against the one before it.
+
+    Facts only: a field marks when both events carry it and the values
+    differ. A replay written before a field existed has no mark for it. No
+    judgement of whether the cache could have survived (§7 of the design).
+    """
+    if not isinstance(previous, dict):
+        return []
+    marks = []
+    for key, mark in _STARTED_DELTA_FIELDS:
+        before, after = previous.get(key), payload.get(key)
+        if before is not None and after is not None and before != after:
+            marks.append(mark)
+    return marks
+
+
 def _summarize_replay_event(event: dict) -> str:
     """Return a short one-line summary for a replay event in /replays show.
 
@@ -177,14 +203,27 @@ def _summarize_replay_event(event: dict) -> str:
             usage.append(f"p={payload['prompt_tokens']}")
         if payload.get("completion_tokens") is not None:
             usage.append(f"c={payload['completion_tokens']}")
-        # Parts of ``p``; shown only when the provider stated one.
-        if payload.get("cache_read_tokens"):
-            usage.append(f"cached={payload['cache_read_tokens']}")
-        if payload.get("cache_creation_tokens"):
-            usage.append(f"cache-write={payload['cache_creation_tokens']}")
+        # Parts of ``p``. A count the provider stated is shown, 0 included:
+        # a stated 0 says no tokens were read (or written) this time. A replay from before the ``_reported``
+        # flags (llm-cache-diagnostics.md D7) cannot tell 0 from "not
+        # stated", so there a count shows only when it is not 0.
+        for key, label in (
+            ("cache_read_tokens", "cached"),
+            ("cache_creation_tokens", "cache-write"),
+        ):
+            value = payload.get(key)
+            reported = payload.get(f"{key}_reported")
+            if (value is not None and reported is True) or (
+                not isinstance(reported, bool) and value
+            ):
+                usage.append(f"{label}={value}")
         # A part of ``c``, likewise.
         if payload.get("reasoning_tokens"):
             usage.append(f"reasoning={payload['reasoning_tokens']}")
+        # The model the provider named; absent when it named none.
+        served = payload.get("response_model")
+        if isinstance(served, str) and served:
+            usage.insert(0, f"model={served}")
         return (
             f"[{color}]{status}[/{color}] [dim]"
             f"finish={markup_escape(str(payload.get('finish_reason')))} "
