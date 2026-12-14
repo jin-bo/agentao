@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.19"
+---
+
 # Lint 门禁
 
 **状态：** 已落地，**随 0.4.19 发布**。CI job 名为 `lint-gate`，配置在 `pyproject.toml :: [tool.ruff.lint]`。

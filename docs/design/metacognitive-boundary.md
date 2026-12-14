@@ -1,3 +1,7 @@
+---
+status: deferred
+---
+
 # Metacognitive Boundary as a Host-Injectable Protocol
 
 **Status:** Design record. Decision captured 2026-04-29. Implementation deferred.

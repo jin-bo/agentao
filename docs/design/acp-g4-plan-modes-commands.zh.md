@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.12"
+---
+
 # ACP G4 —— Plan、Modes、Commands 的 session/update 设计
 
 **状态：** 设计——**已在 PR-1 实现，随 0.4.12 发布**（分支 `feat/acp-g4-modes-plan`，2026-06-18）。是

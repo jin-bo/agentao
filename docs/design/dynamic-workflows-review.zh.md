@@ -1,3 +1,7 @@
+---
+status: declined
+---
+
 # Claude Code Dynamic Workflows —— 引进评估
 
 **状态：** 评审记录（**rev 5**，2026-07-19）。**结论：不引进，不设计替代形态，

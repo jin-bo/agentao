@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # Codex `/compact` 与 Agentao `/compact` 对照
 
 > **⚠️ 对 codex 的部分仅为分析记录，暂不实施。** 第 1 节的分级是**分析结论的优先级排序**，不是工单。

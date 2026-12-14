@@ -1,3 +1,7 @@
+---
+status: proposal
+---
+
 # Host FS policy: path-domain write boundary over the single chokepoint (incl. shell)
 
 > Status: **design proposal**, sourced from **two** independent embedding hosts' requirements (a

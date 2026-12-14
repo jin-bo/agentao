@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # 子 Agent 发现 —— 入口不对称 与 Skill/Plugin 混淆
 
 **状态：** 评审记录。2026-06-23 起草，基于对 agent 定义、skill、plugin 三套发现路径

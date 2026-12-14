@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.12"
+---
+
 # ACP G4 — Plan, Modes & Commands session/update Design
 
 **Status:** Design — **IMPLEMENTED in PR-1, shipped in 0.4.12** (branch `feat/acp-g4-modes-plan`,

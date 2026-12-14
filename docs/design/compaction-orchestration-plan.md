@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.20"
+---
+
 # Compaction Orchestration — Implementation Plan
 
 > **✅ Implemented — 2026-08-24. All six PRs are merged to `main`, in the dependency order below.**

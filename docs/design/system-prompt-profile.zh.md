@@ -1,3 +1,7 @@
+---
+status: deferred
+---
+
 # System Prompt Profile —— 可由 Host 注入的协作姿态
 
 **状态:** 评审记录。2026-06-01 起草。**实现暂缓 —— 当前不建议做。** 有效决策是

@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # pi-mono 借鉴评审（v0.66 → v0.73）
 
 **状态：** 决策记录。2026-05-04 起草，基于对 `../pi-mono` v0.66 → v0.73 之间约 590 个提交的梳理，并对每个候选项与 agentao 现有代码（`runtime/`、`harness/`、`plugins/`、`tools/`）做了事实核对。

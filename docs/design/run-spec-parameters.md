@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.8"
+---
+
 # RunSpec Parameters & Instructions: Closing the Recipe Gap
 
 **Status:** Shipped 2026-05-25 — **in 0.4.8**, recovered from git (`9698f6f`,

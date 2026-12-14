@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.10"
+---
+
 # Host LLM 请求直通：`extra_body`（v1）
 
 **状态：** **已实现（v1），随 0.4.10 发布。** 由 goose 2026-06-13 pull 的反向评审发现（发现项 "B"）：LLM 请求 kwargs 是一个封闭集，host 够不到 `reasoning_effort` / `top_p` / `seed` / `response_format` 或任何 provider 专有字段。落地于 `agentao/llm/client.py`（字段 + `_build_request_kwargs` + overlap 告警）、`agentao/llm/_logging.py`（脱敏日志）、`agentao/agent.py`（构造接线 + 守卫 + `_llm_config` 快照）、`agentao/agents/tools/_wrapper.py`（子 agent 继承，§4.2）、`agentao/embedding/factory.py`（`LLM_EXTRA_BODY` 环境变量）、`docs/reference/configuration.md` 及 `tests/test_llm_client_extra_body.py`。

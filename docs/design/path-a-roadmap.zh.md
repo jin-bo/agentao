@@ -1,3 +1,7 @@
+---
+status: reference
+---
+
 # Path A Roadmap — 嵌入优先的路线图（2026-Q2）
 
 **Status:** 战略决策记录。锁定 2026-04-30，经过 5 轮内部评审收敛。

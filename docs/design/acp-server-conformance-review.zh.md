@@ -1,3 +1,8 @@
+---
+status: partial
+shipped_in: "0.4.16"
+---
+
 # ACP Server —— 标准一致性差距评审
 
 **状态：** 评审记录。起草于 2026-06-18，基于对 `agentao.acp` server 包的逐文件通读，

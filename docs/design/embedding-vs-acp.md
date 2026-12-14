@@ -1,3 +1,7 @@
+---
+status: reference
+---
+
 # Embedding vs. ACP — Which Surface Do I Use?
 
 **Audience:** Anyone integrating Agentao into another system.

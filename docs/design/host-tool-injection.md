@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.24"
+---
+
 # Host tool injection: `extra_tools` / `disable_tools` (v1)
 
 **Status:** **v1 shipped in 0.4.9**; `copies_to_subagents` — a host tool's opt-in to reaching sub-agents, as one shallow copy per spawn — **shipped in 0.4.24** (see §11 and `tests/test_subagent_host_tool_declaration.py`). v1 is `extra_tools` + `disable_tools` + `WebSearchTool(backend/api_key)`, tests in `tests/test_host_tool_injection.py`. `tool_options` / settings.json still deferred, see §10. **0.5.21:** the `web_search` backends are now `deepseek` / `tavily` / `jina`, and `api_key` (the Bocha key) became per-backend `deepseek_api_key` / `tavily_api_key` / `jina_api_key`. `bocha` and `duckduckgo` were retired. The analysis below keeps the names of its time; the current contract is `docs/reference/configuration.md`.

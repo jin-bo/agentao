@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # Core Boundary Review (codex parallel, May 2026)
 
 **Status:** Decision record. Drafted 2026-05-07 after a four-round comparison of agentao's `agentao/*` package layout against the recently-decoupled OpenAI codex `codex-rs/core` crate, fact-checked against current code.

@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.5.13"
+---
+
 # Sub-agent event bridge: callbacks out, events back in
 
 **Status:** **implemented, shipped in 0.5.13.** A in #514 and #515, B in #517 (2026-10-11). Decision (rev 2): implement both options in two steps — A first, then B. rev 3 closed the review of rev 2; rev 4 records how A landed (§5), rev 5 how B landed (§6.4).

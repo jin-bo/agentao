@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.12"
+---
+
 # Agentao — Optimization Opportunities Review
 
 **Status:** Review record. Drafted 2026-06-19 from a multi-dimension audit of the

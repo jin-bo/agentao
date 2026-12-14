@@ -1,3 +1,7 @@
+---
+status: reference
+---
+
 # Path A Roadmap — Embed-First Plan (2026-Q2)
 
 **Status:** Strategic decision record. Locked 2026-04-30, converged across 5 rounds of internal review.

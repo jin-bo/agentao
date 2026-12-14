@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.5.17"
+---
+
 # Sub-agent event channels: a child's events on its own session
 
 **Status:** Review complete (rev 3). **Implemented and shipped in 0.5.17:** §8 steps 1 (#580, #582), 2 (child session id, #583) and 3 (relay, #584); §9 tests completed in #585.

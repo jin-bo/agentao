@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # OpenTelemetry —— 同类 agent harness 横向调研
 
 **状态：** 调研记录（rev 7，2026-08-15）。**零功能立项**，不构成对 roadmap P1.2 的启动决定 ——

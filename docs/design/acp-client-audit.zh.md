@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.16"
+---
+
 # Agentao — `acp_client/` 子包审计
 
 **状态:** 评审记录。2026-07-23 以"六月同等标准"对 `agentao/acp_client/` 子包做的

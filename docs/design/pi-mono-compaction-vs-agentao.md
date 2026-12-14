@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # pi-mono compaction vs Agentao compaction
 
 > **⚠️ Both P1s were subsequently implemented and shipped in 0.4.20 (2026-08-24)** — see the

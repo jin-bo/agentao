@@ -1,3 +1,7 @@
+---
+status: deferred
+---
+
 # Tool Search: Deferred-Loading Tool Discovery
 
 **Status:** Design draft. Decision captured 2026-05-24. Implementation deferred
