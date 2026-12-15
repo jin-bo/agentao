@@ -4,8 +4,9 @@ status: proposal
 
 # Tool-selection accuracy eval: does the model pick worse as the tool list grows?
 
-**Status:** proposal, revision 3 (2026-12-14, after two reviews). M1's offline modules
-are built (§3.10); the runner, attribution and statistics are not. From the
+**Status:** proposal, revision 5 (2026-12-14, after three reviews). M1 and M2 are built
+(§3.10, §3.11): the dataset, tools, harness, scoring and the runner with its dry run.
+No paid run has been made. From the
 pi-mono 2026-12-13 pull (pi `7bfd08bd2`, `packages/evals/evals/codemode-tools.eval.ts`).
 Twin: [tool-selection-eval.zh.md](tool-selection-eval.zh.md). Revision 2 fixes the
 expected answer (revision 1 ported pi's generator with Python integers and got a
@@ -347,13 +348,13 @@ hash). Each record keeps the cache-read tokens the provider reported.
 
 ```text
 scripts/
-├── eval_tool_selection.py      # the runner, the report (M2 onwards; not built)
+├── eval_tool_selection.py      # the runner, the dry run, the report           (built)
 └── tool_selection/
     ├── dataset.py              # pi's invoices, paging, reference answers   (built)
     ├── tools.py                # billing, confusers, generic, stand-ins     (built)
     ├── pool.py                 # the tiers                                  (built)
     ├── harness.py              # the hermetic agent                         (built)
-    └── scoring.py              # attribution, statistics (not built)
+    └── scoring.py              # attribution, statistics                    (built)
 ```
 
 No product code changes: the eval uses `Tool`, `extra_tools=`, `disable_tools=`,
@@ -387,14 +388,104 @@ holds M1's acceptance, offline:
   invoices, exactly the 2026 ones, `next_cursor` absent on the last page, and every
   request declaring the tier.
 
+### 3.11 What M2 built
+
+**Scoring** (`scoring.py`, `tests/test_eval_tool_selection_runner.py`) follows §3.6,
+with these points settled while building it and in the third review:
+
+- A first call the model **misspelled** and the runtime repaired onto a declared tool
+  (`BillingListInvoices` → `billing_list_invoices`) counts as that tool, flagged
+  `first_call_repaired`. A first call that matched nothing and was dropped stays
+  `unknown`, a selection failure.
+- Raw calls and executed calls are paired by **(response, call id)**, never by id
+  alone, since a provider may reuse an id in a later response. A missing id, or an id
+  repeated within one response, pairs with nothing. A call ran when its `TOOL_COMPLETE`
+  status is `ok` or `error`; `cancelled` (denied) did not run.
+- **A cause needs the calls that make that mistake.** A matching value without them
+  is `unknown`:
+
+  | Cause | Value | Evidence in the call log |
+  |---|---|---|
+  | `unit` | the answer in cents | every 2026 invoice fetched |
+  | `paging` | first page / two pages | the 2026 invoices fetched are exactly those pages |
+  | `status` | every status | every 2026 invoice fetched |
+  | `year` | 2025 / both years | every 2025 invoice fetched (and every 2026 one, for both) |
+  | `slug` | (no answer) | an `UnknownAccount` error |
+
+- **Only a finished turn can be correct.** `llm_error` is `infra`, `max_iterations`
+  `iteration_cap`; any other `incomplete_reason` (truncated, doom loop, no output) is
+  `incomplete`, whatever number its text holds. A minus sign is kept, so `-85895.20`
+  is wrong; the first number still wins, as in pi; a number over 15 digits matches
+  nothing.
+
+The statistics match published values: the review's worked example (one-sided Fisher
+p 0.246, 0.119, pooled 0.029) and Newcombe's (1998) example (a), 56/70 − 48/80 = 0.200
+[0.0524, 0.3339].
+
+**The decision is staged.** `decide()` works on **one** experiment and reports
+`sample_sufficient` (≥ 30 valid runs in every S and L cell), `direction_consistent`,
+`statistically_significant` and `primary_pass` (all three), with `replicated` and
+`trigger_met` always false: one experiment cannot replicate itself. M3's 5 runs per
+cell therefore report observations only; 0/5 against 3/5 in both languages gives a
+pooled p of 0.0054 and still no pass. `--report` groups records by `experiment_id`
+and never pools experiments: two days at p 0.059 each would give p 0.003 merged, a
+false positive. Trigger 2 is met only by two experiments that each pass, with the
+same model, wire, endpoint host and dataset, on different days.
+
+**The runner** (`scripts/eval_tool_selection.py`):
+
+- Without `--yes` it builds offline agents, prints the plan and the measured budget,
+  and sends nothing.
+- With `--yes` it needs `--stage` (`M3`, `M4`, `M5`, `adhoc`), a key, and a base URL
+  that is an `http(s)` URL with a host. Each is checked **before** a client exists;
+  the harness's offline placeholders (`http://offline.invalid`) belong to offline
+  agents only, and a live agent refuses them. Options are never abbreviated, so
+  `--y` is not `--yes`.
+- Each invocation is one experiment, with a new `experiment_id`, its own JSONL file
+  (created, never appended to), and its stage, date, configuration, endpoint host,
+  wire, commit, version and dataset hash on every record.
+- **Budgets bind, estimates do not.** It stops before the next request once
+  `--max-total-requests` or `--max-total-input-tokens` is spent (default three times
+  the expected use: 450 requests, about 4.3M input tokens for M3). Client retries
+  count as requests but can overrun one request by at most the client's own retries.
+  It stops at the first permanent provider error (authentication, permission, not
+  found, bad request) and after `--max-consecutive-infra` (3) failed runs in a row;
+  a failed run is repeated `--infra-retries` (1) times.
+- The record's `tools_schema_hash` is agentao's own `tool_schema_digest`, the digest
+  `LLM_CALL_STARTED` and `agentao.log` carry, and the digests the requests actually
+  sent are kept beside it. `cache_read_tokens_reported` says whether the provider
+  reported cache reads (`all` / `none` / `partial`), so "not reported" is never read
+  as zero hits.
+
+**The dry run, 2026-12-14**, `--model qwen3.8-flash` (no cached encoding: agentao's
+local estimate):
+
+| Tier | Tools | Tool definitions | System prompt | Per request |
+|---|---:|---:|---:|---:|
+| `S` | 20 | 3,402 | 2,529 | ~5,950 |
+| `M` | 50 | 5,226 | 2,529 | ~7,780 |
+| `L` | 90 | 7,690 | 2,529 | ~10,240 |
+
+M3 (30 runs) is estimated at about 1.4M input tokens. About 23M if every run reached
+the cap with no cache is an estimate of heavy use, not a bound: results and history
+have no hard size. The budgets above are the bound.
+
+**What a result can say.** The number of tools and the size of their definitions grow
+together across the tiers, so this eval answers one question: *in this synthetic
+pool, does the first-choice error rate rise as the declared set grows?* It cannot
+separate the effect of the count from the effect of the tokens. The synthetic tools
+are also small: 90 cost 7.7k tokens, where the 92 real tools measured in
+[tool-search](tool-search.md) cost 17.8k, so `L` matches that configuration in count,
+not in size. A control at a fixed token budget waits for a positive signal.
+
 ## 4. Milestones
 
 | Stage | Content | Paid |
 |---|---|---|
 | M0 | This revision | no |
-| M1 | Dataset, tools, tiers, hermetic agent, offline tests (**built**); attribution and statistics | no |
-| M2 | Dry run: isolation, tool counts, measured token budget | no |
-| M3 | First look: 5 runs × 3 tiers × 2 languages = 30 runs | yes |
+| M1 | Dataset, tools, tiers, hermetic agent, attribution, statistics, offline tests (**built**) | no |
+| M2 | Runner, dry run: isolation, tool counts, measured token budget (**built**) | no |
+| M3 | First look: 5 runs × 3 tiers × 2 languages = 30 runs; observations only, never a decision | yes |
 | M4 | Decision run: 30 × 2 tiers × 2 languages = 120 runs on the primary set (180 with `M`) | yes |
 | M5 | Independent repetition of M4, another day | yes |
 
@@ -427,7 +518,7 @@ in full as well, 720. Each stage starts only when the previous one is reviewed.
 - **More tasks.** One task, as pi has; a second is worth adding only if the first gives
   a signal.
 
-## 7. Changes in revisions 2 and 3
+## 7. Changes in revisions 2 to 5
 
 | Review item | Change |
 |---|---|
@@ -442,3 +533,5 @@ in full as well, 720. Each stage starts only when the previous one is reviewed.
 | P2-4 position and pool | Nested sets, not prefixes; absolute and relative position; `zz_billing` a sensitivity analysis; seeded pool (§3.3) |
 | Open questions | Decided in §5; milestones and run counts in §4 |
 | Revision 3 (M1 built) | 11 built-ins, not 13: `web_fetch` / `web_search` off; `support_search_items` stays a confuser; exact tiers 20 / 50 / 90; verb-major pool, a seed only for replication; shell stand-in answers `shell_spec`; code layout and M1's acceptance (§3.10) |
+| Revision 4 (M1, M2 built) | `scoring.py` and the runner; a repaired misspelling counts as the tool reached; a contradicted hint is `unknown`; dry-run budget recorded, and `L` matches the real configuration in count, not in tokens (§3.11) |
+| Revision 5 (third review) | Live runs need a key, an `http(s)` base URL and `--stage`, checked before a client exists; no option abbreviations; the decision is staged (`sample_sufficient` … `primary_pass`), M3 only observes, and trigger 2 needs two passing experiments on different days; one `experiment_id` and one file per experiment, never pooled; calls paired by (response, id) and `TOOL_COMPLETE` status; every cause needs call-log evidence; unfinished turns are never correct, signs kept; request and token budgets, stops on permanent or repeated failures; agentao's own schema digest; the eval cannot separate tool count from definition size (§3.11) |

@@ -57,11 +57,12 @@ def tier_tools(
     contract: str = "description",
     target_namespace: str = "billing",
     pool_seed: Optional[int] = None,
+    log: Optional[List[Dict[str, Any]]] = None,
 ) -> List[T.EvalTool]:
-    """Exactly ``TIER_SIZES[tier]`` tools, with unique names."""
+    """Exactly ``TIER_SIZES[tier]`` tools, with unique names; ``log`` goes to the billing tools."""
     fixed = [
         *T.standins_from(builtin_schemas, BUILTIN_NAMES),
-        *T.billing_tools(contract, target_namespace),
+        *T.billing_tools(contract, target_namespace, log),
         *T.confusers(),
     ]
     count = TIER_SIZES[tier] - len(fixed)
