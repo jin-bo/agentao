@@ -1,41 +1,32 @@
-"""Project trust: which of a project's executable entries may load.
+"""Project trust: whether a project's executable resources may load.
 
-Design: ``docs/design/project-trust-gate.md``. T1 provides the trust record
-(:mod:`.record`), keyed fingerprints (:mod:`.fingerprint`) and the single
-decision every entry point asks (:mod:`.decision`). No entry point consults
-it yet; wiring it in front of MCP, plugins, ACP and ``.env`` is T2 to T4.
+Design: ``docs/design/project-trust-gate.md``. Trust is per project
+directory and covers the project's future updates. T1 provides the record
+(:mod:`.record`) and the single decision every entry point asks
+(:mod:`.decision`). No entry point consults it yet; wiring it in front of
+MCP, plugins, ACP, skills and ``.env`` is T2 onward.
 """
 
 from .decision import (
-    EntryVerdict,
-    PluginSource,
-    ProjectEntry,
+    GATED,
     TrustDecision,
     TrustMode,
-    approve,
-    collect_entries,
     decide,
     gate_project_mcp,
+    gated_resources,
+    resolve_project_root,
 )
-from .fingerprint import FingerprintError, TrustKeyError
-from .record import KINDS, Approval, ProjectRecord, TrustRecord, TrustRecordError, project_key
+from .record import TrustRecord, TrustRecordError, project_key
 
 __all__ = [
-    "KINDS",
-    "Approval",
-    "EntryVerdict",
-    "FingerprintError",
-    "PluginSource",
-    "ProjectEntry",
-    "ProjectRecord",
+    "GATED",
     "TrustDecision",
-    "TrustKeyError",
     "TrustMode",
     "TrustRecord",
     "TrustRecordError",
-    "approve",
-    "collect_entries",
     "decide",
     "gate_project_mcp",
+    "gated_resources",
     "project_key",
+    "resolve_project_root",
 ]
