@@ -15,11 +15,11 @@ request and token budgets.
 Usage::
 
     # The plan and the token budget; no request:
-    uv run python scripts/eval_tool_selection.py --model qwen3.8-flash
+    uv run python scripts/eval_tool_selection.py --model QWEN/qwen4-max
 
     # A first look (M3): 5 runs per cell, 3 tiers x 2 languages = 30 runs:
     OPENAI_API_KEY=... OPENAI_BASE_URL=https://... \\
-        uv run python scripts/eval_tool_selection.py --model qwen3.8-flash --runs 5 --stage M3 --yes
+        uv run python scripts/eval_tool_selection.py --model QWEN/qwen4-max --runs 5 --stage M3 --yes
 
     # Read records back: per experiment, never pooled across experiments:
     uv run python scripts/eval_tool_selection.py --report workspace/evals/tool-selection/*.jsonl
