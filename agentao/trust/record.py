@@ -56,8 +56,27 @@ def project_key(root: Path) -> Optional[str]:
         return None
     if not real.is_dir():
         return None
+    return _normalize(real)
+
+
+def _normalize(real: Path) -> str:
+    """The one spelling rule for keys: ``normcase``, then case-folded where the
+    filesystem ignores case. ``normcase`` alone folds nothing on macOS, so the
+    filesystem is asked, at the nearest part of ``real`` that still exists
+    (a deleted project is matched like a live one)."""
+    probe = real
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
     text = os.path.normcase(str(real))
-    return text.casefold() if _case_insensitive(real) else text
+    return text.casefold() if _case_insensitive(probe) else text
+
+
+def _stale_key(path: str) -> Optional[str]:
+    """The key of a path that may no longer exist, for :meth:`TrustRecord.revoke`."""
+    try:
+        return _normalize(Path(os.path.realpath(path)))
+    except (OSError, ValueError):
+        return None
 
 
 class TrustRecord:
@@ -178,11 +197,11 @@ class TrustRecord:
         if key is not None:
             self._update(key, lambda p: p.pop(key, None))
             return
-        given = os.path.abspath(root)
-        fallback = os.path.normcase(os.path.realpath(root))
+        fallback = _stale_key(str(root))
 
         def change(projects: Dict[str, Any]) -> None:
-            for k in [k for k, v in projects.items() if k == fallback or v.get("path") == given]:
+            stale = [k for k, v in projects.items() if fallback in (k, _stale_key(v.get("path", "")))]
+            for k in stale:
                 projects.pop(k, None)
 
         self._update(fallback, change)

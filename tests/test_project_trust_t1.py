@@ -175,6 +175,33 @@ def test_a_deleted_project_can_still_be_revoked(tmp_path, user):
     assert decide(gone, record=user).needs_prompt
 
 
+def test_a_deleted_project_is_revoked_by_a_path_in_another_case(tmp_path, user):
+    real = tmp_path / "ExampleRepo"
+    real.mkdir()
+    other = tmp_path / "EXAMPLEREPO"
+    if not os.path.exists(other):
+        pytest.skip("case-sensitive filesystem")
+    user.allow(real)
+    assert project_key(other) == project_key(real)
+    real.rename(tmp_path / "moved")
+    user.revoke(other)
+    assert json.loads(user.path.read_text(encoding="utf-8"))["projects"] == {}
+
+
+def test_revoking_a_deleted_path_keeps_a_project_differing_only_in_case(tmp_path, user):
+    """On a case-sensitive filesystem, ``Repo`` and ``repo`` are two projects."""
+    upper, lower = tmp_path / "Repo", tmp_path / "repo"
+    upper.mkdir()
+    if os.path.exists(lower):
+        pytest.skip("case-insensitive filesystem")
+    lower.mkdir()
+    user.allow(upper)
+    user.allow(lower)
+    lower.rmdir()
+    user.revoke(lower)
+    assert list(json.loads(user.path.read_text(encoding="utf-8"))["projects"]) == [project_key(upper)]
+
+
 def test_a_damaged_record_trusts_nothing_asks_nothing_and_is_not_overwritten(project, user):
     user.allow(project)
     user.path.write_text("{broken", encoding="utf-8")
