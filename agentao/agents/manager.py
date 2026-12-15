@@ -8,8 +8,9 @@ and wire are the parent's (a ``Provider/`` prefix on ``model`` is dropped).
 Three things are still enforced here, because a checked-in file must not
 change them behind the user's back:
 
-- a project definition never replaces a built-in agent of the same name (the
-  built-in is kept and a warning logged); names are compared as the tool name
+- a project definition never takes a built-in agent's name, whether or not
+  the built-ins are enabled (the file is ignored and a warning logged), so
+  enabling them never changes what runs under that name; names are compared as the tool name
   they become, so ``codebase_investigator`` collides with
   ``codebase-investigator``;
 - ``max_turns`` is capped at :data:`MAX_TURNS_LIMIT`;
@@ -99,6 +100,19 @@ if TYPE_CHECKING:
     from .bg_store import BackgroundTaskStore
 
 
+def _builtin_names(builtin_dir: Path) -> "frozenset[str]":
+    """The tool keys of the built-in agents, read from their definitions
+    (``name:`` or the file stem), whether or not built-ins are enabled."""
+    names = set()
+    for md_file in builtin_dir.glob("*.md"):
+        try:
+            frontmatter, _ = parse_frontmatter(md_file.read_text(encoding="utf-8"), source=str(md_file))
+            names.add(_tool_key(str(frontmatter.get("name", md_file.stem))))
+        except Exception:  # a built-in that cannot be read still reserves its stem
+            names.add(_tool_key(md_file.stem))
+    return frozenset(names)
+
+
 class AgentManager:
     """Discovers and manages agent definitions from Markdown files with YAML frontmatter."""
 
@@ -121,16 +135,16 @@ class AgentManager:
 
     def _load_definitions(self):
         # 1. Built-in definitions: agentao/agents/definitions/*.md
+        builtin_dir = Path(__file__).parent / "definitions"
         if self.include_builtin_agents:
-            builtin_dir = Path(__file__).parent / "definitions"
             self._scan_directory(builtin_dir)
-        builtin = {_tool_key(name) for name in self.definitions}
 
-        # 2. User-defined: .agentao/agents/*.md (project-level). Never over a
-        # built-in: the user would run the repository's prompt, tools and
-        # model under a name they trust.
+        # 2. User-defined: .agentao/agents/*.md (project-level). Never under a
+        # built-in's name, whether or not built-ins are enabled: the user
+        # would run the repository's prompt, tools and model under a name
+        # they trust, and enabling built-ins later would change which one runs.
         user_dir = self.project_root / ".agentao" / "agents"
-        self._scan_directory(user_dir, reserved=builtin)
+        self._scan_directory(user_dir, reserved=_builtin_names(builtin_dir))
 
     def _scan_directory(self, directory: Path, reserved: AbstractSet[str] = frozenset()):
         if not directory.exists():
@@ -143,9 +157,15 @@ class AgentManager:
 
                 name = frontmatter.get("name", md_file.stem)
                 if _tool_key(name) in reserved:
+                    kept = (
+                        "the built-in is kept and this definition is ignored"
+                        if self.include_builtin_agents
+                        else "built-in names are reserved even with the built-ins off, "
+                             "so this definition is ignored"
+                    )
                     self._warn(
                         f"{md_file}: agent {name!r} has the name of a built-in agent; "
-                        "the built-in is kept and this definition is ignored. Rename it."
+                        f"{kept}. Rename it."
                     )
                     continue
                 description = frontmatter.get("description", "")

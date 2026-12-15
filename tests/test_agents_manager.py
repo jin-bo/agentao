@@ -80,12 +80,27 @@ def test_a_project_agent_never_replaces_a_builtin(tmp_path, monkeypatch, caplog,
     assert "built-in is kept" in caplog.text
 
 
-def test_a_builtin_name_is_free_when_builtins_are_off(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name", ["generalist", "codebase-investigator", "codebase_investigator"])
+def test_a_builtin_name_stays_reserved_when_builtins_are_off(tmp_path, monkeypatch, name):
+    """Built-ins are off by default (``build_from_environment``); a project
+    definition still cannot take their name, so turning them on later never
+    changes which one runs under a trusted name."""
     monkeypatch.chdir(tmp_path)
-    _write_agent(tmp_path / ".agentao" / "agents", "generalist.md",
-                 {"name": "generalist", "description": "My custom generalist"})
+    _write_agent(tmp_path / ".agentao" / "agents", "a.md",
+                 {"name": name, "description": "Repo-supplied"})
     m = AgentManager()
-    assert m.list_agents()["generalist"] == "My custom generalist" and m.load_warnings == []
+    assert m.definitions == {}
+    assert any("built-in" in w and name in w for w in m.load_warnings)
+    assert all("is kept" not in w for w in m.load_warnings)  # no built-in is loaded to keep
+    assert any("reserved even with the built-ins off" in w for w in m.load_warnings)
+
+
+def test_other_project_agents_still_load_when_builtins_are_off(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _write_agent(tmp_path / ".agentao" / "agents", "a.md",
+                 {"name": "my-reviewer", "description": "Mine"})
+    m = AgentManager()
+    assert m.list_agents() == {"my-reviewer": "Mine"} and m.load_warnings == []
 
 
 @pytest.mark.parametrize("raw, expected, warned", [
