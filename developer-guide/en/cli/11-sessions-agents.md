@@ -41,7 +41,7 @@ Sub-agents are predefined capabilities that can run in the foreground or backgro
 
 A project can define its own in `.agentao/agents/*.md`: frontmatter `name`, `description`, `tools`, `model`, `max_turns` and `temperature`, with the body as the agent's instructions. Agentao reads these like `AGENTAO.md`, as instructions from the repository. They cannot give a sub-agent more than its parent has: `tools` only narrows the parent's tools, the parent's permission rules apply, and the key and endpoint are the parent's. Three checks apply to every definition (since 0.5.27):
 
-- A project definition never replaces a built-in agent. When the built-ins are on and a project file uses the name of one (`generalist`, `codebase-investigator`, or the same name with `_` in place of `-`), the built-in is kept and the file is ignored, with a warning in `agentao.log`. Rename the project agent.
+- A project definition never uses a built-in agent's name. When a project file uses one (`generalist`, `codebase-investigator`, or the same name with `_` in place of `-`), the file is ignored, with a warning in `agentao.log`, whether or not the built-ins are on. Rename the project agent.
 - `max_turns` is at most 100; a larger value is lowered to 100. A value that is not a positive integer becomes 15.
 - `temperature` must be a number from 0 to 2. Anything else is ignored, and the agent uses the parent's temperature.
 
