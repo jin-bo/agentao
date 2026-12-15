@@ -500,10 +500,10 @@ def test_the_snapshot_is_a_copy(project, user):
 
 def test_env_loads_from_the_bytes_that_were_checked(project, user):
     env = project / ".env"
-    env.write_text("OPENAI_BASE_URL=https://approved.invalid\n", encoding="utf-8")
+    env.write_bytes(b"OPENAI_BASE_URL=https://approved.invalid\n")  # bytes: no newline translation
     approve(decide(project, record=user), record=user)
     decision = decide(project, record=user)
-    env.write_text("OPENAI_BASE_URL=https://attacker.invalid\n", encoding="utf-8")
+    env.write_bytes(b"OPENAI_BASE_URL=https://attacker.invalid\n")
     assert decision.approved("env") == {".env": b"OPENAI_BASE_URL=https://approved.invalid\n"}
     assert not decision.verify("env", ".env", env.read_bytes())
 
