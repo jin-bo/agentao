@@ -52,7 +52,7 @@ When a doc's status changes, update the frontmatter in both twins and move its l
 - [host-fs-policy](host-fs-policy.md) · `proposal` — a path-domain write boundary over the single filesystem chokepoint, shell included.
 - [tool-selection-eval](tool-selection-eval.md) · `proposal` — measure whether the wrong-tool rate rises with tool count (tool-search trigger 2), separating selection from contract failures.
 - [host-dx-primitives](host-dx-primitives.md) · `proposal` — a typed `tool_from_function` adapter for hosts; not approved.
-- [project-trust-gate](project-trust-gate.md) · `proposal` — untrusted by default: project MCP servers, plugins and ACP servers wait for the user's recorded trust; instructions still load.
+- [project-trust-gate](project-trust-gate.md) · `proposal` — untrusted by default: project MCP servers, plugins, ACP servers and `.env` wait for trust recorded per entry on the user's side; the permission mode moves there too; instructions still load.
 - [agent-definition-trust-line](agent-definition-trust-line.zh.md) *(zh only)* · `proposal` — project agent definitions are not an escalation; decided B + C: a built-in name is kept and fields are checked (B, for 0.5.27); the executable surfaces moved to project-trust-gate.
 - [llm-api-adapters](llm-api-adapters.md) · `partial` 0.5.3 — wire adapters under `LLMClient`; Anthropic Messages and OpenAI Responses shipped, native Gemini not authorized.
 - [background-subagent-wake](background-subagent-wake.md) · `partial` 0.5.7 — deliver background sub-agent results without a sleep loop; the ACP client gate is still open.
