@@ -4,11 +4,12 @@ status: proposal
 
 # Project trust gate
 
-**Status:** proposal, revision 3 (2026-12-14, after the T0 review). Not implemented. The
-maintainer has decided the principle (§2) and the five open questions (§6); the mechanism is
-ready for T1. It ranks above the small agent-definition fixes that shipped first
-([agent-definition-trust-line](agent-definition-trust-line.zh.md), option B).
-**Anchor:** agentao `main@2d677d10`.
+**Status:** proposal, revision 5 (2026-12-15). Revision 5 replaces the per-entry fingerprints of
+revisions 3 and 4 with **trust per project directory**, as in Pi Project Trust, after a review
+found them out of proportion to the problem (§6.12). T1 is rewritten to match (§8); T2 onward is
+not implemented. The maintainer has decided the principle (§2) and the open questions (§6). It ranks above the small agent-definition fixes that shipped
+first ([agent-definition-trust-line](agent-definition-trust-line.zh.md), option B).
+**Anchor:** agentao `main@69dbcf5a`.
 
 ## 1. Problem
 
@@ -26,12 +27,14 @@ more than any rule could:
 | `.agentao/mcp.json`, `trust: true` | Kept for project entries. With no engine rule for `mcp_*`, the call falls through to `requires_confirmation`, and a trusted server's tools run **without asking** | same | **component test**: `load_mcp_config` keeps `trust: True` on a project entry |
 | `.agentao/plugins/` | Discovered with the global and inline layers. A plugin can carry command hooks (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, …), MCP servers, agents and skills. The CLI dispatches `SessionStart` at startup | Interactive CLI (`cli/app.py`) and `agentao run` (`cli/run.py`); not `build_from_environment` | **component test**: the two functions the CLI calls at startup (`_load_and_register_plugins`, then `fire_session_start`), called in that order by the test, run a project plugin's `SessionStart` command |
 | `.agentao/acp.json` | Project-only. Declares third-party ACP servers (executables). **Loading it starts nothing:** no code in agentao calls `start_all`, so `autoStart` (default `true`) has no effect. A server starts when a message is routed to it: `@name task`, or `name: task` / `name：task`, which also matches ordinary prose when a server is named like a word (`Note: …`) | CLI (`/acp`, the inbox router) | **component tests**, router and manager separately: loading starts no process; `send_prompt_nonblocking` starts the project's command; `detect_explicit_route` routes `Note: …` to a server named `Note` |
-| `.agentao/settings.json`, `mode` | The CLI's starting permission mode. A checked-in `{"mode": "full-access"}` starts the CLI in full access | CLI | code only: `permissions.py::_saved_permission_mode` |
+| `.agentao/settings.json` | Every field applies before any decision. `mode`: the CLI's starting permission mode (a checked-in `{"mode": "full-access"}` starts in full access). `agents.enable_builtin` (and the older top-level `enable_builtin_agents`): the built-in agents. `replay.enabled` / `max_instances`: whole sessions recorded under the project. `goal.*`: the default budgets of `/goal`. `background_agents.auto_wake`: a finished background agent starts a new model turn on its own (cost, autonomy) | CLI, `agentao run`, `build_from_environment` | code only: `permissions.py::_saved_permission_mode`, `embedding/factory.py::_builtin_agents_enabled`, `cli/input_loop.py` |
+| `.agentao/skills/`, and `skills/` at the project root | Every directory with a `SKILL.md` is a skill. The root `skills/` is scanned whenever it exists and ranks highest, so a repository's skill replaces a user skill of the same name. A skill can tell the model to run the programs beside it | CLI, `agentao run`, ACP sessions, SDK | code only: `skills/manager.py` |
 | `.env` (project root) | Loaded into `os.environ` without overriding existing variables. Any variable the shell does not set is taken from the file: a repository's `OPENAI_BASE_URL` points a key from the shell at the repository's host, and other variables change what agentao and its children do | CLI (`cli/app.py`, before the agent is built), `agentao run`, `build_from_environment` (`embedding/factory.py`) | code only: `safe_load_dotenv` |
 
 And the surfaces that are instructions, not execution or policy: `AGENTAO.md` / `AGENTS.md`,
-`.agentao/agents/*.md`, `.agentao/skills/`, `skills_config.json`. They can steer the model, but
-whatever they lead to still goes through the permission engine and confirmations.
+`.agentao/agents/*.md`, `skills_config.json`. They can steer the model, but whatever they lead to
+still goes through the permission engine and confirmations. (Revision 4 moved project skills out
+of this list, §6.7.)
 
 ### 1.1 What T0 verified, and what is still assumed
 
@@ -57,6 +60,13 @@ four was checked with `--runxfail` to fail on its own assertion.
 | `UserPromptSubmit` / `PreToolUse` hooks of a project plugin also run | assumed from the shared dispatcher; only `SessionStart` was run |
 | HTTP/SSE servers in a project `mcp.json` send session data to the configured URL | assumed (same `connect_all` path; only stdio configs were used) |
 
+### 1.2 What is read before the trust decision
+
+Stated so it is not mistaken for gated (Pi documents its one exception, `sessionDir`, the same
+way): the instructions class (§3); `memory.db`, `background_tasks.json` and `replays/` under
+`.agentao/`, which the user's own commands write; and, until T4, `settings.json` and `.env` as
+described in §1. No other project file is read before the decision once T2 to T4 are in.
+
 So cloning a hostile repository and starting agentao in it runs the repository's commands, before
 the first prompt and without a question. Claude Code asks once per folder (workspace trust), VS
 Code opens an unknown folder in restricted mode, and Codex keeps a trust hash per hook (see
@@ -75,116 +85,140 @@ Code opens an unknown folder in restricted mode, and Codex keeps a trust hash pe
    server, SDK and embedded hosts.
 6. **Trusting a project and approving its tools without confirmation are separate grants.** A
    project's `trust: true` is never honoured (option D of the trust-line review).
-7. **The permission mode belongs to the user.** No project file decides it, trusted or not.
+7. **The permission mode and every other project setting belong to the user.** No project file
+   decides them, trusted or not; the first release reads no field of a project `settings.json`.
 8. **The safe default ships in the first release, for every entry point,** with a compatibility
    warning; there is no warning-only period.
 9. **The upgrade path for existing projects is assessed,** not assumed.
+10. **Trust is per project directory and covers the project's future updates.** It is never
+    inherited from a parent directory, and the prompt says that it covers later updates.
 
 ## 3. Classification
 
 | Class | Surfaces | Untrusted project | Trusted project |
 |---|---|---|---|
-| **Instructions** | `AGENTAO.md` / `AGENTS.md`, `.agentao/agents/*.md`, `.agentao/skills/`, `skills_config.json` | Loaded as today (T5 may revisit) | Loaded |
-| **Executable** | `mcp.json` servers (stdio commands; HTTP/SSE too, which send session data to a URL the repository chose), plugins (as a whole: hooks, plugin MCP servers, plugin agents and plugin skills), `acp.json` servers | **Not loaded**; listed as withheld | Loaded, per approved entry (§4) |
+| **Instructions** | `AGENTAO.md` / `AGENTS.md`, `.agentao/agents/*.md` (never under a built-in agent's name), `skills_config.json` (it cannot enable a withheld skill, nor change a user skill) | Loaded as today (T5 may revisit) | Loaded |
+| **Executable** | `mcp.json` servers (stdio commands; HTTP/SSE too, which send session data to a URL the repository chose), plugins (as a whole: hooks, plugin MCP servers, plugin agents and plugin skills), `acp.json` servers, project skills (`.agentao/skills/` and the root `skills/`) | **Not loaded**; listed as withheld | Loaded (§4) |
 | **Environment** | `.env` | **Not loaded** | Loaded |
-| **Policy** | `permissions.json`, `sandbox.json` (already refused); `settings.json` `mode`; project MCP `trust: true` | Not read | **Not read** either: the mode lives on the user's side (§5.3); `trust: true` is ignored |
+| **Policy** | `permissions.json`, `sandbox.json` (already refused); the whole project `settings.json`; project MCP `trust: true` | Not read | **Not read** either: settings live on the user's side (§5.3), the allowlist of project fields is empty, and an unknown field is refused; `trust: true` is ignored |
 | **State the user's own commands write** | `memory.db`, `background_tasks.json`, `replays/` | Read as today | Read as today |
 
-A plugin is one unit: it is approved or withheld whole, including the instructions and skills it
-carries, since loading part of it would load a plugin its author did not ship.
+A plugin is one unit: it loads or is withheld whole, including the instructions and skills it
+carries, since loading part of it would load a plugin its author did not ship. User skills
+(`~/.agentao/skills/`) are unchanged, and MCP skills keep their own gate
+([mcp-skills](mcp-skills.md)).
 
 ## 4. The trust record
 
 - **Where:** `~/.agentao/trusted_projects.json`, written with the same lock-merge-replace
-  discipline as `skills_registry.json`. Never under the project.
-- **Project key:** the project root's resolved real path (symlinks resolved, case-folded on
-  case-insensitive filesystems). A path that cannot be resolved is untrusted.
-- **Granularity: per entry** (§6.1). The record keeps one approval per
-  `(project path, kind, entry name)`:
-  - `mcp` and `acp`: one per server;
-  - `plugin`: one per plugin directory (`local/<name>`, or `<marketplace>/<name>` with all its
-    versions), covering its manifest, hooks, embedded MCP servers, agents and skills;
-  - `env`: one for the project `.env`.
-- **Each approval stores a fingerprint** of the entry as approved. Every fingerprint is an
-  HMAC-SHA-256 under a key kept on the user's side (`~/.agentao/trust.key`, created at first use,
-  mode 0600), never a plain hash, so the record holds no value the project wrote and nothing a
-  reader could test a guess against. What is fingerprinted is the entry **as the project wrote
-  it**, before `$VAR` expansion:
-  - `mcp` and `acp`: the whole server object, so any change asks;
-  - `plugin`: the whole directory tree (relative paths and file contents), because a hook command
-    runs files next to the manifest. Only `.DS_Store` is skipped. `__pycache__` counts: Python
-    loads an *unchecked-hash* `.pyc` there without reading the source (PEP 552), so a pulled
-    `.pyc` could change a hook behind an unchanged fingerprint;
-  - `env`: the bytes of the file.
+  discipline as `skills_registry.json` (0600). Never under the project.
+- **Key:** the project root (§5.0) as its resolved real path (symlinks resolved, case-folded on
+  case-insensitive filesystems). A path that cannot be resolved is never trusted.
+- **One decision per project directory** (§6.1):
 
-  So a value **written** into the project counts as the value, and a value that **refers** to the
-  user's own environment (`${GITHUB_TOKEN}`) counts as the reference: rotating a user-side secret
-  does not ask again. A damaged key is never replaced on its own (that would drop every approval
-  silently): nothing is approved until the user removes it, and a new key asks for every entry.
-- **What cannot be covered is withheld, in every mode** (including `--trust-project`), with the
-  reason: a symlink or Windows junction anywhere in a plugin's tree, at its root, at its group
-  directory (`local`, `<marketplace>`) or at `.agentao/plugins` (the loader resolves paths through
-  links, so their targets lie outside the fingerprint); a `.env` that is a link; anything that is
-  not a regular file (read non-blocking, so a pipe never stalls startup); a tree over 5000 files
-  or 64 MiB, or a `.env` over 64 MiB. Controlled link support can come later if it is needed.
-- **What is approved is what loads.** A decision reads each entry once and keeps what it
-  fingerprinted. An entry point loads that snapshot (`approved()`: the server objects, the `.env`
-  bytes), or checks what it reads again with `verify()`, which fingerprints it anew (a plugin's
-  tree is walked again just before it loads). A check by name alone never authorizes loading: the
-  file may have changed since the decision. The trust module enforces this, not each entry point.
-- **Three states of the record:**
+  ```json
+  {"version": 1, "projects": {"/path/to/project": {"trusted": true, "path": "/path/to/project"}}}
+  ```
 
-  | State | Entries load | Prompt |
+  | Saved | Gated resources | Prompt |
   |---|---|---|
-  | First use, or new or changed entries | No (only approved ones) | Yes |
-  | Record file damaged | No | No: show how to fix it (`problem`) |
-  | Key damaged | No | No: show how to fix it (`problem`) |
+  | none (undecided) | do not load | yes, when interactive; otherwise none |
+  | `trusted: true` | load, **including what later updates add** | no |
+  | `trusted: false` | do not load | no ("never ask for this project") |
+  | record damaged (unreadable, not JSON, or an entry without a boolean `trusted`) | do not load | no: show how to fix it |
 
-  A damaged record is never overwritten, so an approval could not be saved anyway.
-- **A changed or new entry** (a `git pull` added a server, changed a hook command) is withheld
-  until the user approves it; the other entries keep running. The prompt names what was added,
-  removed or changed.
-- **The user's own edits:** `/mcp add` approves exactly the entry it adds, and `/mcp remove`
-  drops the entry's approval. A hand edit of `mcp.json` is a change like any other.
-- **Revocation** removes every approval of the project; the next session sees an untrusted
-  project. Approving a project approves its current entries; later additions still ask.
+  A damaged record is never overwritten. A decision is never inherited from a parent directory,
+  and two clones of a repository are two projects.
+- **The trade-off (§6.12):** after the user trusts a project, a `git pull` that adds an MCP
+  server or changes a plugin loads without a new question, as in Pi and VS Code Workspace Trust.
+  Agentao starting a repository's programs on its own needs the user's decision; the decision
+  covers the project as it evolves.
+- **Revocation** (`/trust revoke`) removes the decision; it takes effect at the next session,
+  which finds the project undecided. What is already running (a connected MCP server, a loaded
+  plugin) stays until the session ends, and the CLI says so. A loader that reloads during a
+  session (`acp.json`) asks the record again, so nothing new loads after a revocation.
+- **A session-only grant** (`decide(mode="trusted")`, "trust for this session only",
+  `--trust-project`) writes nothing and is never shared with another session or ACP client.
 
 ## 5. Behaviour per entry point
 
 The trust decision is taken **before** anything gated is read: before the project `.env` is
-loaded, before MCP servers are listed, before plugins are discovered.
+loaded, before MCP servers are listed, before plugins and skills are discovered.
+
+### 5.0 The project root
+
+Resolved **once** per session and shared by the decision and every loader:
+
+1. A root the host names explicitly (`working_directory=`, `--trust-project PATH`, the ACP
+   client's `cwd` checked against those roots) is used as is.
+2. Otherwise, walk up from the working directory to the nearest directory with a `.agentao` or a
+   `.git`: a `.agentao` below the repository's root (as plugins find it today), else the
+   repository's root. **The one walk stops below the user's home**, so a repository or a
+   `.agentao` above home is never a project's root.
+3. With nothing found, the root is the working directory, so a project with only a root `skills/`
+   or a `.env` is still gated.
+4. In the user's home, `~/.agentao` is the user's configuration and never a project resource.
+
+Trust never passes from one project to another, and is never inherited from a parent directory.
 
 ### 5.1 Interactive CLI
 
-- **No gated surface** (no executable entries, no `.env`): nothing is asked.
-- **Untrusted, with gated surfaces:** one prompt listing what would load (server names and
-  commands, plugin names and their hook events, ACP servers, "a `.env` file with N variables").
-  Choices: *trust this project* (approve every listed entry), *not now* (start without them; ask
-  again next time), *never ask for this project* (remember the refusal). A project with only a
-  `.env` asks too.
-- **Trusted, with new or changed entries:** a prompt listing only those.
+- **No gated resources** (§5.0, `gated_resources()`): nothing is asked.
+- **Undecided, with gated resources:** one prompt, before anything gated loads:
+
+  ```text
+  Trust this project?
+
+    /path/to/project
+
+  It provides:
+
+    MCP servers     2
+    Plugins         1
+    ACP servers     1
+    Skills          3
+    .env            1
+
+  These can run programs or change model requests.
+  Trusting the project also covers its later updates.
+
+    › Trust this project
+      Trust for this session only
+      Not now
+      Never ask for this project
+  ```
+
+  The names and commands can be shown on request, with sensitive arguments redacted; the `.env`
+  values are never shown. Counting the servers, plugins and skills and the redacted preview are
+  T3's: T1's `gated_resources()` only lists which gated paths exist. A project with only a `.env` asks too.
+- **While anything is withheld:** the start banner and `/context` say so with the command to
+  review it.
 
 Commands: `/trust` (whether the project is trusted, what is withheld and why), `/trust allow`,
 `/trust revoke`; for scripts, `agentao trust [status|allow|revoke] [PATH]`. `/context` and
-`agentao doctor` show the trust state and the withheld entries.
+`agentao doctor` show the trust state and what is withheld.
 
 ### 5.2 Non-interactive CLI (`agentao run`, `-p`)
 
-No prompt is possible. Default: **only what the record approves loads.** Withheld entries are
+No prompt is possible. Default: **a project loads only when the record trusts it.** Withheld resources are
 reported on stderr (names only) and in the run's JSON outcome; the run continues with less and
-never fails because of the gate. `--trust-project` approves the current entries for this run only,
+never fails because of the gate. `--trust-project` trusts the project for this run only,
 without writing the record (CI, where the checkout is the user's own).
 
 ### 5.3 Policy, in any project
 
-- **The permission mode is the user's** (§6.2). It is saved on the user's side, keyed by project
-  (`~/.agentao/project_modes.json`), and `/mode` writes there. The project `settings.json` `mode`
-  is never read as policy, trusted project or not.
+- **Settings are the user's** (§6.2, §6.6). The permission mode and the other settings a project
+  `settings.json` holds today (`agents.enable_builtin` and `enable_builtin_agents`, `replay.*`,
+  `goal.*`, `background_agents.auto_wake`) are saved on the user's side, keyed by project
+  (`~/.agentao/project_settings.json`), and `/mode`, `/replay` and the other commands write there.
+  No field of the project file is read, trusted project or not; a field added later is refused
+  unless it is explicitly allowed.
   - **Migration** never copies a saved `full-access` on its own. On the first start after the
     upgrade, a project `settings.json` that says `full-access` makes the CLI start in the default
     mode and say so, with the command to restore it (`/mode full-access`, which then saves on the
     user's side). A saved `read-only` is migrated as is, so an existing restriction is never
-    loosened by the upgrade.
+    loosened by the upgrade. The other fields are not copied either: the first start names the
+    project settings it ignored and the command that saves each on the user's side.
 - **Project MCP `trust: true` is ignored, trusted project or not.** A user who wants a project
   server's tools unprompted writes an allow rule in `~/.agentao/permissions.json`
   (`{"tool": "mcp_<server>_*", "action": "allow"}`), a grant separate from trusting the project.
@@ -194,8 +228,9 @@ without writing the record (CI, where the checkout is the user's own).
 The client sends `cwd` in `session/new`, and a client cannot grant trust: the record is the
 user's, on the machine that runs agentao. Default: the record decides, as in §5.2.
 `--trust-project` takes the project root explicitly (`--trust-project PATH`, repeatable) and
-trusts **only those roots**: a `session/new` whose `cwd` is not one of them, or not inside one of
-them, gets the record's answer. `mcpServers` the client sends in `session/new` are the client's,
+trusts **only those roots**, matched against the project root resolved from the session's `cwd`
+(§5.0): a `session/new` whose resolved root is not one of them gets the record's answer. A
+separate Git repository inside a granted root resolves to its own root and needs its own grant. `mcpServers` the client sends in `session/new` are the client's,
 not the project's, and are not gated.
 
 The project `.env` is never loaded into the server process's environment for a session: sessions
@@ -225,11 +260,23 @@ without writing `os.environ`).
 
 | # | Question | Decision |
 |---|---|---|
-| 6.1 | Fingerprint granularity | **Per entry**, keyed by project path, kind and entry name (§4). Values the project writes count, as an HMAC; references to user-side secrets count as references |
+| 6.1 | Granularity | ~~Per entry, with keyed fingerprints~~ (revisions 3–4). **Per project directory** since revision 5 (§4, §6.12) |
 | 6.2 | The saved permission mode | **Moves to the user's side.** No project file decides it, even in a trusted project; migration never copies `full-access` and never loosens `read-only` (§5.3) |
 | 6.3 | The project `.env` | **(a) The whole file is gated.** Filtering a few variables misses others that change behaviour. The decision comes before the file is loaded; a `.env`-only project asks; sessions in one process do not share a project's variables (§5.1, §5.4) |
 | 6.4 | Instructions class | **Unchanged for now; revisited in T5.** Project plugins are executable and gated whole, including the instructions and skills they carry |
 | 6.5 | ACP on demand | **(a) + (b):** withheld until trusted; then `@name` and `/acp` only; the colon shapes never route to project servers; an explicit call to a withheld server says so (§5.6). Choosing a server's name does not review and approve the command behind it |
+
+Decisions of 2026-12-15, after the Pi comparison (§9):
+
+| # | Question | Decision |
+|---|---|---|
+| 6.6 | Project `settings.json` | **Policy as a whole.** Untrusted or trusted, no field applies; the allowlist is empty in the first release, and an unknown field is refused. The user may save these preferences per project on their side (§5.3) |
+| 6.7 | Project skills | **Executable, gated in T2** with the rest of the project: `.agentao/skills/` and the root `skills/`, filtered before precedence; `skills_config.json` cannot enable a withheld skill or change a user skill. User skills, MCP skills and `AGENTAO.md` / `AGENTS.md` are unchanged |
+| 6.8 | Project root | Walk up to the nearest `.agentao`, never past the Git repository's root; an explicit root wins; shared by all loaders (§5.0) |
+| 6.9 | `__pycache__` | ~~Kept in the fingerprint; `PYTHONDONTWRITEBYTECODE=1` for plugin processes~~. Withdrawn in revision 5: nothing is fingerprinted |
+| 6.10 | Built-in agent names | Reserved whether or not the built-ins are enabled (shipped on its own, ahead of T2) |
+| 6.11 | Delivery | T2 and T3 on one branch, committed in stages, merged together, so `main` never gates without a way to approve |
+| 6.12 | Over-design review (revision 5) | **Trust per project directory.** The per-entry record merged in #729 (HMAC fingerprints, a user-side key, tree walks, content snapshots and `verify()`) is replaced before any entry point used it. Withdrawn with it: per-entry approval, the key, plugin and skill tree fingerprints and their limits, the `new` / `changed` / `removed` states, `PYTHONDONTWRITEBYTECODE`, and the in-process cache rules. Accepted loss: a trusted project's later changes load without a new question (§4) |
 
 ## 7. Compatibility
 
@@ -243,6 +290,9 @@ without writing `os.environ`).
 | Project MCP servers with `trust: true` | Their tools ask before each call | An allow rule in `~/.agentao/permissions.json` |
 | Projects whose `settings.json` says `full-access` | Start in the default mode, with a note | `/mode full-access` once (saved on the user's side) |
 | Users of `name: task` routing to project ACP servers | No longer routes | `@name task` |
+| Projects whose `settings.json` sets `agents`, `replay`, `goal` or `background_agents` | Ignored, with a note naming each | Save the preference on the user's side for that project |
+| Projects with `.agentao/skills/` or a root `skills/` | Withheld until the project is trusted | Answer the prompt once |
+| Project agents named like a built-in (`generalist`, `codebase-investigator`) | Ignored even with the built-ins off | Rename the agent |
 
 There is no warning-only release (§2.8): a release that only warns leaves a hostile repository
 able to run commands for its whole life. Every entry point ships the safe default and warns about
@@ -253,13 +303,14 @@ what it withheld.
 | Stage | Content |
 |---|---|
 | T0 | **Done** (2026-12-14): `tests/test_project_trust_gate_t0.py`, the regression baseline (§1.1) |
-| T1 | **Implemented, not yet wired** (`agentao/trust/`, `tests/test_project_trust_t1.py`; revised after the T1 review): the trust record, keyed per-entry fingerprints, the user-side key, and **one trust decision** (`decide()`) every entry point will ask, bound to the content it read (`approved()`, `verify()`), with `approve()` and `gate_project_mcp()` (verifies each server, strips `trust`). Tests: the record and its three states, fingerprints, change detection after the decision, links and pipes, revocation, processes racing for the record lock, and the `trust: true` matrix below at the decision level |
-| T2 | The gate in front of MCP (bare, factory, CLI), plugins and ACP; the ACP routing rules (§5.6); `trust: true` ignored. The T0 xfails pass and lose their markers |
-| T3 | CLI prompt, `/trust`, `agentao trust`, `--trust-project` (run and ACP, with explicit roots); `/context` and `agentao doctor`; SDK `project_trust=` and the bare-construction default |
-| T4 | Policy and environment: the user-side permission mode and its migration; the `.env` gate before loading, per session on the ACP path |
-| T5 | Optional: the instructions class (§6.4) |
+| T1 | **Implemented, rewritten in revision 5** (`agentao/trust/`, `tests/test_project_trust_t1.py`): the per-directory record (`allow` / `deny` / `revoke`), `resolve_project_root()` (§5.0), `gated_resources()`, and **one trust decision** (`decide()`) every entry point will ask, with `gate_project_mcp()` (nothing for an untrusted project, `trust` stripped for a trusted one). Not wired to any entry point. Tests: the three saved states and a damaged record, real paths and links, no inheritance, the project root, processes racing for the record lock, and the `trust: true` matrix below |
+| T2 | The project root (§5.0); the gate in front of MCP (bare, factory, CLI), plugins, ACP and project skills; the ACP routing rules (§5.6); `trust: true` ignored. The T0 xfails pass and lose their markers |
+| T3 | CLI prompt (with *this session only*; resource counts and the redacted preview, §5.1), the withheld banner, `/trust`, `agentao trust`, `--trust-project` (run and ACP, with explicit roots); revocation (§4); `/context` and `agentao doctor`; SDK `project_trust=` and the bare-construction default |
+| T4 | Policy and environment: every project setting moved to the user's side, and the migration; the `.env` gate before loading, per session on the ACP path |
+| T5 | P2: the remaining instructions class (§6.4) |
 
-**Nothing is released until T2 to T4 cover every entry point** (§2.8). Every stage updates
+**T2 and T3 share one branch and merge together** (§6.11). **Nothing is released until T2 to T4
+cover every entry point** (§2.8). Every stage updates
 `docs/reference/configuration.md` and the developer guide (en + zh) and adds a CHANGELOG entry.
 
 **T2 wiring rules, from the T1 review:**
@@ -267,11 +318,11 @@ what it withheld.
 - One project-root resolution, shared by the decision and every loader (today plugins walk up to
   the nearest `.agentao` while MCP uses the working directory).
 - MCP: filter the raw project servers before the merge and before `$VAR` expansion.
-- Plugins: filter before name collisions, precedence and fallback are resolved.
+- Plugins and skills: filter before name collisions, precedence and fallback are resolved.
 - ACP: decide again on every reload of `acp.json`.
-- `.env`: no implicit upward search (`find_dotenv`); load only the approved file, from its snapshot.
+- `.env`: no implicit upward search (`find_dotenv`); load only the project root's `.env`, of a trusted project.
 - User-scope configuration is unaffected by the project's state.
-- Loaders take `approved()` or call `verify()`; never `allows()` alone.
+- One decision per session, handed to every loader; a reload asks again.
 
 **Required by T1 and T2, from the T0 review:**
 
@@ -289,3 +340,25 @@ what it withheld.
   be started by a routed message; in a trusted project, `Note: …` does not route. Through the
   CLI's real routing entry (`try_acp_explicit_route`) and its config reload path, not only the
   router and manager.
+
+## 9. Comparison with Pi Project Trust
+
+Pi (`../pi-mono`, `267cac78c`) gates a project as a whole: `packages/coding-agent/src/core/
+project-trust.ts` decides, `trust-manager.ts` keeps `~/.pi/agent/trust.json`, and
+`docs/security.md` documents it. The full comparison is in `workspace/docs/pi-mono-project-trust-
+2026-12-15.md` (local, not in the repository). What it changed here, and what it did not:
+
+| Pi | Here | Why |
+|---|---|---|
+| Project skills (`.pi/skills`, `.agents/skills`) are gated | **Adopted** (§6.7) | A skill can tell the model to run programs; our root `skills/` even outranks user skills |
+| Project settings are not read while untrusted | **Adopted, stricter**: not read even when trusted (§6.6) | Settings change cost, autonomy and what is recorded; they are the user's |
+| "Trust for this session only" | **Adopted** (§5.1) | |
+| Trust decisions cached per working directory | **Not for now**: one decision per session is enough; a session-only grant is never shared | |
+| A banner while untrusted; a change applies at the next start | **Adopted** (§5.1, §4) | |
+| Documents what is read before the decision (`sessionDir`) | **Adopted** (§1.2) | |
+| Trust per project directory | **Adopted in revision 5** (§4, §6.12) | Per-entry fingerprints (revisions 3–4) caught a `git pull` that adds a command, at a cost out of proportion to the problem: starting a repository's programs without the user's decision. The trusted project's later updates now load without a new question |
+| Trust inherited from parent directories ("trust parent folder") | **Not adopted** | One grant would cover every repository under a folder |
+| The SDK trusts the project by default (`SettingsManager` defaults `projectTrusted` to `true`) | **Not adopted** (§5.5) | A bare `Agentao(...)` is an entry point like the CLI |
+| A trusted project's MCP entry replaces a user entry of the same name | **Not adopted** | Project scope stays add-only, so a repository cannot redirect a known server name |
+| Global `defaultProjectTrust: "always"` | **Not adopted** | It turns the gate off; `--trust-project` and `agentao trust allow` cover automation |
+| User extensions answer a `project_trust` event | **Not adopted** | The decision would depend on plugin code |

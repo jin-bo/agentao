@@ -1,18 +1,20 @@
 """The trust record: ``~/.agentao/trusted_projects.json``, owned by the user.
 
-One record per project, keyed by :func:`project_key`. A project record holds
-one approval per ``(kind, entry name)`` with the entry's fingerprint, and an
-optional refusal ("never ask for this project"). Nothing under the project
-can write here (design §4).
+One decision per project, keyed by :func:`project_key`:
 
-Reads fail closed: a missing file is "no approvals"; an unreadable or
-malformed one is reported by :meth:`TrustRecord.read_project` as a problem,
-so a host shows how to fix it instead of offering an approval it could not
-save. Reads never wait on a pipe (``config_file``). Writes are strict, with the discipline of
-``skills/registry.py``: take a ``filelock``, re-read the file, apply only
-this call's change, swap the file in with ``os.replace``; refuse to
-overwrite a file that cannot be read, since that would drop approvals the
-user made.
+    {"version": 1, "projects": {"<key>": {"trusted": true, "path": "<as given>"}}}
+
+No entry means undecided (ask when possible); ``trusted: false`` means the
+user refused (do not load, do not ask again). Trust is per directory and
+covers the project's future updates; it is never inherited from a parent
+directory. Nothing under the project can write here (design §4).
+
+Reads fail closed: a missing file is "undecided"; an unreadable or
+malformed one is reported by :meth:`TrustRecord.read` as a problem, so a
+host shows how to fix it instead of offering a decision it could not save.
+Writes follow ``skills/registry.py``: take a ``filelock``, re-read, change
+only this project, swap the file in with ``os.replace``; a file that cannot
+be read is never overwritten.
 """
 
 from __future__ import annotations
@@ -21,14 +23,10 @@ import json
 import os
 import tempfile
 from contextlib import contextmanager
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, Iterator, Mapping, Optional, Tuple
-
+from typing import Any, Callable, Dict, Iterator, Optional, Tuple
 
 RECORD_FILE = "trusted_projects.json"
-KINDS = ("mcp", "acp", "plugin", "env")
 _VERSION = 1
 _LOCK_TIMEOUT_S = 10.0
 
@@ -37,30 +35,13 @@ class TrustRecordError(Exception):
     """The record cannot be written; nothing was changed."""
 
 
-@dataclass(frozen=True)
-class Approval:
-    kind: str
-    name: str
-    fingerprint: str
-    approved_at: str = ""
-
-
-@dataclass(frozen=True)
-class ProjectRecord:
-    key: str
-    path: str
-    refused: bool = False
-    approvals: Mapping[Tuple[str, str], Approval] = field(default_factory=dict)
-
-
 def _case_insensitive(path: Path) -> bool:
     """Whether the filesystem holding ``path`` ignores case (macOS, Windows)."""
     for candidate in (path, *path.parents):
         name = candidate.name
         if name and name.swapcase() != name:
-            other = candidate.with_name(name.swapcase())
             try:
-                return os.path.samefile(candidate, other)
+                return os.path.samefile(candidate, candidate.with_name(name.swapcase()))
             except OSError:
                 return False
     return False
@@ -76,39 +57,7 @@ def project_key(root: Path) -> Optional[str]:
     if not real.is_dir():
         return None
     text = os.path.normcase(str(real))
-    if _case_insensitive(real):
-        text = text.casefold()
-    return text
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def _parse_project(key: str, raw: Any) -> Optional[ProjectRecord]:
-    if not isinstance(raw, dict):
-        return None
-    approvals: Dict[Tuple[str, str], Approval] = {}
-    entries = raw.get("entries")
-    if isinstance(entries, dict):
-        for kind, by_name in entries.items():
-            if kind not in KINDS or not isinstance(by_name, dict):
-                continue
-            for name, item in by_name.items():
-                if not isinstance(item, dict):
-                    continue
-                fp = item.get("fingerprint")
-                if not isinstance(fp, str) or not fp:
-                    continue
-                at = item.get("approved_at")
-                approvals[(kind, name)] = Approval(kind, name, fp, at if isinstance(at, str) else "")
-    path = raw.get("path")
-    return ProjectRecord(
-        key=key,
-        path=path if isinstance(path, str) else key,
-        refused=raw.get("refused") is True,
-        approvals=approvals,
-    )
+    return text.casefold() if _case_insensitive(real) else text
 
 
 class TrustRecord:
@@ -123,43 +72,37 @@ class TrustRecord:
         self.path = self.user_dir / RECORD_FILE
         self._lock_path = self.user_dir / (RECORD_FILE + ".lock")
 
-    # -- reading ---------------------------------------------------------
-
     def _read_raw(self) -> Tuple[Dict[str, Any], Optional[str]]:
-        """``(data, problem)``; a missing file is ``({}, None)``."""
+        """``(data, problem)``; a missing file is an empty record."""
         from agentao.config_file import read_config_text
 
         try:
-            text = read_config_text(self.path)
+            text = read_config_text(self.path)  # never waits on a pipe
         except (OSError, UnicodeDecodeError) as exc:
-            return {}, f"{type(exc).__name__}"
+            return {}, type(exc).__name__
         if text is None:
             return {"version": _VERSION, "projects": {}}, None
         try:
             data = json.loads(text)
         except ValueError as exc:
-            return {}, f"{type(exc).__name__}"
+            return {}, type(exc).__name__
         if not isinstance(data, dict) or not isinstance(data.get("projects"), dict):
             return {}, "not a trust record"
         if data.get("version") != _VERSION:
             return {}, f"unknown version {data.get('version')!r}"
+        for entry in data["projects"].values():
+            if not isinstance(entry, dict) or not isinstance(entry.get("trusted"), bool):
+                return {}, "a project entry is not {\"trusted\": true|false}"
         return data, None
 
-    def read_project(self, key: str) -> Tuple[Optional[ProjectRecord], Optional[str]]:
-        """``(record, problem)``: the project's record (``None`` when it has
-        none), or ``(None, why the record file cannot be used)``."""
+    def read(self, key: str) -> Tuple[Optional[bool], Optional[str]]:
+        """``(decision, problem)``: ``True`` / ``False`` / ``None`` (undecided),
+        or ``(None, why the record cannot be used)``."""
         data, problem = self._read_raw()
         if problem is not None:
             return None, f"the trust record {self.path} cannot be used ({problem}); fix or remove it"
-        return _parse_project(key, data["projects"].get(key)), None
-
-    def project(self, key: Optional[str]) -> Optional[ProjectRecord]:
-        """The project's record, or ``None`` (also when the file cannot be used)."""
-        if key is None:
-            return None
-        return self.read_project(key)[0]
-
-    # -- writing ---------------------------------------------------------
+        entry = data["projects"].get(key)
+        return (entry["trusted"] if entry is not None else None), None
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
@@ -203,70 +146,30 @@ class TrustRecord:
                 raise
             raise TrustRecordError(f"cannot write {self.path}: {type(exc).__name__}: {exc}") from exc
 
-    def _update(self, key: str, change) -> None:
-        if not key:
-            raise TrustRecordError("the project has no record key")
+    def _update(self, key: Optional[str], change: Callable[[Dict[str, Any]], None]) -> None:
+        if key is None:
+            raise TrustRecordError("the project path cannot be resolved")
         with self._locked():
             data, problem = self._read_raw()
             if problem is not None:
                 raise TrustRecordError(
                     f"refusing to overwrite {self.path} ({problem}); fix or remove it first"
                 )
-            projects = data.setdefault("projects", {})
-            current = projects.get(key)
-            result = change(dict(current) if isinstance(current, dict) else None)
-            if result is None:
-                projects.pop(key, None)
-            else:
-                projects[key] = result
+            change(data["projects"])
             data["version"] = _VERSION
             self._write(data)
 
-    def approve(self, key: str, path: str, approvals: Iterable[Tuple[str, str, str]]) -> None:
-        """Record ``(kind, name, fingerprint)`` approvals for the project,
-        replacing earlier approvals of the same entries and clearing a refusal.
-        Other entries' approvals are kept."""
-        items = list(approvals)
-        for kind, name, fp in items:
-            if kind not in KINDS or not name or not fp:
-                raise TrustRecordError(f"invalid approval {kind!r}/{name!r}")
-        at = _now()
+    def allow(self, root: Path) -> None:
+        """Trust the project, and its future updates."""
+        key = project_key(root)
+        self._update(key, lambda p: p.__setitem__(key, {"trusted": True, "path": str(root)}))
 
-        def change(project: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-            project = project or {}
-            entries = project.get("entries")
-            entries = dict(entries) if isinstance(entries, dict) else {}
-            for kind, name, fp in items:
-                by_name = entries.get(kind)
-                by_name = dict(by_name) if isinstance(by_name, dict) else {}
-                by_name[name] = {"fingerprint": fp, "approved_at": at}
-                entries[kind] = by_name
-            project.update(path=path, refused=False, entries=entries)
-            return project
+    def deny(self, root: Path) -> None:
+        """Refuse the project: nothing loads and it is not asked again."""
+        key = project_key(root)
+        self._update(key, lambda p: p.__setitem__(key, {"trusted": False, "path": str(root)}))
 
-        self._update(key, change)
-
-    def forget(self, key: str, kind: str, name: str) -> None:
-        """Drop one entry's approval (``/mcp remove``)."""
-
-        def change(project: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-            if project is None:
-                return None
-            entries = project.get("entries")
-            if isinstance(entries, dict) and isinstance(entries.get(kind), dict):
-                entries = dict(entries)
-                by_name = dict(entries[kind])
-                by_name.pop(name, None)
-                entries[kind] = by_name
-                project["entries"] = entries
-            return project
-
-        self._update(key, change)
-
-    def refuse(self, key: str, path: str) -> None:
-        """"Never ask for this project": drop its approvals and remember the refusal."""
-        self._update(key, lambda _project: {"path": path, "refused": True, "entries": {}})
-
-    def revoke(self, key: str) -> None:
-        """Forget the project entirely: no approvals, no refusal; it asks again."""
-        self._update(key, lambda _project: None)
+    def revoke(self, root: Path) -> None:
+        """Forget the decision: the next session finds the project undecided."""
+        key = project_key(root)
+        self._update(key, lambda p: p.pop(key, None))

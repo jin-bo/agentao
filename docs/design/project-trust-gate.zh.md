@@ -4,10 +4,11 @@ status: proposal
 
 # 项目信任门
 
-**状态：** 提案，第 3 版（2026-12-14，T0 评审之后）。尚未实现。维护者已定下原则（§2）和五个待决问题（§6）；
-机制已可进入 T1。它的安全优先级高于先行落地的 agent 定义小修
+**状态：** 提案，第 5 版（2026-12-15）。第 5 版把第 3、4 版的逐条指纹改为**按项目目录授权**，与 Pi Project Trust
+相同，因为评审认为逐条指纹与要解决的问题不相称（§6.12）。T1 已按此重写（§8），T2 及之后尚未实现。维护者已定下
+原则（§2）和待决问题（§6）。
 （[agent-definition-trust-line](agent-definition-trust-line.zh.md) 的方案 B）。
-**锚点：** agentao `main@2d677d10`。
+**锚点：** agentao `main@69dbcf5a`。
 
 ## 1. 问题
 
@@ -23,11 +24,13 @@ status: proposal
 | `.agentao/mcp.json` 的 `trust: true` | 项目条目同样保留。引擎对 `mcp_*` 没有规则时回落到 `requires_confirmation`，受信任 server 的工具**不经确认运行** | 同上 | **组件测试**：`load_mcp_config` 对项目条目保留 `trust: True` |
 | `.agentao/plugins/` | 与 global、inline 两层一起被发现。插件可以带命令 hook（`SessionStart`、`UserPromptSubmit`、`PreToolUse` 等）、MCP server、agent 和 skill。CLI 启动时派发 `SessionStart` | 交互式 CLI（`cli/app.py`）和 `agentao run`（`cli/run.py`）；`build_from_environment` 不加载 | **组件测试**：测试自己按顺序调用 CLI 启动时调用的两个函数（先 `_load_and_register_plugins`，再 `fire_session_start`），项目插件的 `SessionStart` 命令会运行 |
 | `.agentao/acp.json` | 只有项目级。声明第三方 ACP server（可执行文件）。**加载它不会启动任何东西：** agentao 里没有代码调用 `start_all`，所以 `autoStart`（默认 `true`）不起作用。消息被路由到某个 server 时才启动它：`@name 任务`，或 `name: 任务` / `name：任务`；server 名字像普通单词时（`Note: …`），后者也会匹配普通文字 | CLI（`/acp`、inbox 路由） | **组件测试**，路由器和管理器分别测试：加载不启动进程；`send_prompt_nonblocking` 会启动项目的命令；`detect_explicit_route` 把 `Note: …` 路由到名为 `Note` 的 server |
-| `.agentao/settings.json` 的 `mode` | CLI 的启动权限模式。签入一个 `{"mode": "full-access"}`，CLI 就以完全访问模式启动 | CLI | 只读了代码：`permissions.py::_saved_permission_mode` |
+| `.agentao/settings.json` | 所有字段都在任何判断之前生效。`mode`：CLI 的启动权限模式（签入 `{"mode": "full-access"}` 就以完全访问模式启动）。`agents.enable_builtin`（及旧的顶层 `enable_builtin_agents`）：内置 agent 的开关。`replay.enabled` / `max_instances`：把完整会话记录到项目目录下。`goal.*`：`/goal` 的默认预算。`background_agents.auto_wake`：后台 agent 完成后自动发起新一轮模型调用（涉及费用和自主执行） | CLI、`agentao run`、`build_from_environment` | 只读了代码：`permissions.py::_saved_permission_mode`、`embedding/factory.py::_builtin_agents_enabled`、`cli/input_loop.py` |
+| `.agentao/skills/`，以及项目根目录的 `skills/` | 每个含 `SKILL.md` 的目录都是一个 skill。根目录的 `skills/` 只要存在就会扫描，并且优先级最高，所以仓库的 skill 会替换同名的用户 skill。skill 可以指示模型运行它旁边的程序 | CLI、`agentao run`、ACP 会话、SDK | 只读了代码：`skills/manager.py` |
 | `.env`（项目根目录） | 加载进 `os.environ`，但不覆盖已有变量。shell 没设的变量都会从文件里取：仓库的 `OPENAI_BASE_URL` 会把 shell 里的密钥指向仓库选定的主机，其他变量也会改变 agentao 及其子进程的行为 | CLI（`cli/app.py`，在构造 agent 之前）、`agentao run`、`build_from_environment`（`embedding/factory.py`） | 只读了代码：`safe_load_dotenv` |
 
 另有一类是指令，既不执行程序也不是策略：`AGENTAO.md` / `AGENTS.md`、`.agentao/agents/*.md`、
-`.agentao/skills/`、`skills_config.json`。它们能引导模型，但引出的任何操作仍要经过权限引擎和确认。
+`skills_config.json`。它们能引导模型，但引出的任何操作仍要经过权限引擎和确认。（第 4 版把项目 skills 移出了
+这一类，见 §6.7。）
 
 ### 1.1 T0 核实了什么，哪些仍是假设
 
@@ -51,6 +54,12 @@ T0（`tests/test_project_trust_gate_t0.py`）为每个场景建一个临时项�
 | 项目插件的 `UserPromptSubmit` / `PreToolUse` hook 同样会运行 | 根据共用的分发器推断；只运行了 `SessionStart` |
 | 项目 `mcp.json` 里的 HTTP/SSE server 会把会话数据发往配置的 URL | 推断（同一条 `connect_all` 路径；只用了 stdio 配置） |
 
+### 1.2 信任判断之前会读取的内容
+
+单独列出，以免被误认为受约束（Pi 也是这样在文档里写明它唯一的例外 `sessionDir`）：指令类（§3）；`.agentao/`
+下由用户自己的命令写入的 `memory.db`、`background_tasks.json` 和 `replays/`；以及在 T4 之前，§1 所述的
+`settings.json` 和 `.env`。T2 到 T4 完成后，判断之前不再读取其他项目文件。
+
 所以，clone 一个恶意仓库并在其中启动 agentao，会在第一次提问之前、不经任何询问，运行仓库指定的命令。
 Claude Code 按目录询问一次（workspace trust），VS Code 以受限模式打开陌生文件夹，Codex 对每个 hook 保存
 信任哈希（见 [hooks-three-way](hooks-three-way-claude-codex-agentao.zh.md)）。
@@ -63,99 +72,123 @@ Claude Code 按目录询问一次（workspace trust），VS Code 以受限模式
 4. **CLI 支持显式授权、记忆和撤销。**
 5. **每个入口都有明确的默认行为：** 交互式 CLI、非交互式 CLI、ACP server、SDK 和嵌入式宿主。
 6. **信任项目与允许其工具免确认是两项独立的授权。** 项目的 `trust: true` 永远不生效（信任线评审的方案 D）。
-7. **权限模式属于用户。** 无论项目是否受信任，都不由项目文件决定。
+7. **权限模式和其他所有项目设置都属于用户。** 无论项目是否受信任，都不由项目文件决定；第一版不读取项目
+   `settings.json` 的任何字段。
 8. **首次发布就对所有入口采用安全默认值，** 同时给出兼容性警告；不设只警告的过渡期。
 9. **评估已有项目的升级兼容性，** 而不是假定没有影响。
+10. **信任按项目目录授予，并覆盖项目以后的更新。** 永远不从上级目录继承；询问时会说明授权覆盖以后的更新。
 
 ## 3. 分类
 
 | 类别 | 面 | 未受信任的项目 | 受信任的项目 |
 |---|---|---|---|
-| **指令** | `AGENTAO.md` / `AGENTS.md`、`.agentao/agents/*.md`、`.agentao/skills/`、`skills_config.json` | 照常加载（T5 可能重新审视） | 加载 |
-| **可执行** | `mcp.json` 里的 server（stdio 命令；HTTP/SSE 也算，它们把会话数据发往仓库选定的 URL）、插件（整体：hook、插件 MCP server、插件 agent 和插件 skill）、`acp.json` 里的 server | **不加载**，列为"已暂缓" | 按已批准的条目加载（§4） |
+| **指令** | `AGENTAO.md` / `AGENTS.md`、`.agentao/agents/*.md`（永远不能使用内置 agent 的名字）、`skills_config.json`（不能启用被暂缓的 skill，也不能改变用户 skill） | 照常加载（T5 可能重新审视） | 加载 |
+| **可执行** | `mcp.json` 里的 server（stdio 命令；HTTP/SSE 也算，它们把会话数据发往仓库选定的 URL）、插件（整体：hook、插件 MCP server、插件 agent 和插件 skill）、`acp.json` 里的 server、项目 skills（`.agentao/skills/` 和根目录的 `skills/`） | **不加载**，列为"已暂缓" | 加载（§4） |
 | **环境** | `.env` | **不加载** | 加载 |
-| **策略** | `permissions.json`、`sandbox.json`（已拒绝）；`settings.json` 的 `mode`；项目 MCP 的 `trust: true` | 不读取 | **同样不读取**：模式保存在用户侧（§5.3）；`trust: true` 忽略 |
+| **策略** | `permissions.json`、`sandbox.json`（已拒绝）；整个项目 `settings.json`；项目 MCP 的 `trust: true` | 不读取 | **同样不读取**：设置保存在用户侧（§5.3），项目字段白名单为空，未知字段一律拒绝；`trust: true` 忽略 |
 | **用户自己的命令写入的状态** | `memory.db`、`background_tasks.json`、`replays/` | 照常读取 | 照常读取 |
 
-插件是一个整体：要么整体批准，要么整体暂缓，包括它携带的指令和 skill，因为只加载其中一部分，等于加载一个
-作者没有发布过的插件。
+插件是一个整体：要么整体加载，要么整体暂缓，包括它携带的指令和 skill，因为只加载其中一部分，等于加载一个
+作者没有发布过的插件。用户 skill（`~/.agentao/skills/`）保持不变，MCP Skills 保留自己的安全机制
+（[mcp-skills](mcp-skills.md)）。
 
 ## 4. 信任记录
 
-- **位置：** `~/.agentao/trusted_projects.json`，写入方式与 `skills_registry.json` 相同（加锁、合并、
-  原子替换）。绝不放在项目目录下。
-- **项目键：** 项目根目录解析后的真实路径（解析符号链接；在不区分大小写的文件系统上统一大小写）。无法解析的
-  路径视为不受信任。
-- **粒度：逐条**（§6.1）。记录按 `(项目路径, 类型, 条目名称)` 各保存一条批准：
-  - `mcp` 和 `acp`：每个 server 一条；
-  - `plugin`：每个插件目录一条（`local/<name>`，或 `<marketplace>/<name>` 连同它的所有版本），覆盖它的
-    manifest、hook、内嵌 MCP server、agent 和 skill；
-  - `env`：项目 `.env` 一条。
-- **每条批准保存一个指纹**，即批准时该条目的状态。所有指纹都是 HMAC-SHA-256，密钥保存在用户侧
-  （`~/.agentao/trust.key`，首次使用时创建，权限 0600），从不使用普通哈希，所以记录里既没有项目写入的值，
-  也没有可供读者验证猜测的内容。参与计算的是**项目写下的原样条目**，在展开 `$VAR` 之前：
-  - `mcp` 和 `acp`：整个 server 对象，所以任何改动都会询问；
-  - `plugin`：整个目录树（相对路径和文件内容），因为 hook 命令会运行 manifest 旁边的文件。只跳过
-    `.DS_Store`。`__pycache__` 参与计算：Python 会直接加载其中 *unchecked-hash* 类型的 `.pyc`，不读源文件
-    （PEP 552），所以拉取下来的 `.pyc` 可能在指纹不变的情况下改变 hook 的行为；
-  - `env`：文件的字节。
+- **位置：** `~/.agentao/trusted_projects.json`，写入方式与 `skills_registry.json` 相同（加锁、合并、原子替换，
+  权限 0600）。绝不放在项目目录下。
+- **键：** 项目根（§5.0）解析后的真实路径（解析符号链接；在不区分大小写的文件系统上统一大小写）。无法解析的
+  路径永远不受信任。
+- **每个项目目录一个决定**（§6.1）：
 
-  所以项目里**写明**的值按值计算，**引用**用户自己环境的值（`${GITHUB_TOKEN}`）按引用计算：轮换用户侧的
-  密钥不会重新询问。损坏的密钥绝不会被自动替换（那会悄悄丢掉所有批准）：在用户删除它之前，什么都不批准；
-  换了新密钥后，每个条目都会重新询问。
-- **无法纳入指纹覆盖范围的内容，在任何模式下都暂缓加载**（包括 `--trust-project`），并说明原因：插件目录树里、
-  插件根目录、它的分组目录（`local`、`<marketplace>`）或 `.agentao/plugins` 上的符号链接或 Windows junction
-  （加载器会经由链接解析路径，链接目标在指纹之外）；本身是链接的 `.env`；任何不是普通文件的东西（以非阻塞方式
-  读取，管道不会卡住启动）；超过 5000 个文件或 64 MiB 的目录树，或超过 64 MiB 的 `.env`。以后确有需要，再设计
-  受控的符号链接支持。
-- **批准的内容就是加载的内容。** 一次判断对每个条目只读取一次，并保留它计算指纹时用的内容。入口要么加载这份快照
-  （`approved()`：server 对象、`.env` 的字节），要么用 `verify()` 校验自己重新读到的内容，`verify()` 会重新
-  计算指纹（插件目录树在加载前会重新遍历一次）。只按名称检查永远不足以授权加载：文件可能在判断之后变了。这一约束
-  由信任模块保证，而不是由各个入口各自负责。
-- **记录的三种状态：**
+  ```json
+  {"version": 1, "projects": {"/path/to/project": {"trusted": true, "path": "/path/to/project"}}}
+  ```
 
-  | 状态 | 条目是否加载 | 是否提示 |
+  | 记录 | 受约束的资源 | 是否询问 |
   |---|---|---|
-  | 首次使用，或有新增、变化的条目 | 否（只加载已批准的） | 是 |
-  | 记录文件损坏 | 否 | 否：显示修复说明（`problem`） |
-  | 密钥损坏 | 否 | 否：显示修复说明（`problem`） |
+  | 无（未决定） | 不加载 | 交互模式下询问；否则不询问 |
+  | `trusted: true` | 加载，**包括以后的更新新增的内容** | 否 |
+  | `trusted: false` | 不加载 | 否（"此项目不再询问"） |
+  | 记录损坏（无法读取、不是 JSON，或某个条目没有布尔值 `trusted`） | 不加载 | 否：显示修复说明 |
 
-  损坏的记录绝不会被覆盖，所以即使提示了，批准也保存不了。
-- **变化或新增的条目**（`git pull` 新增了一个 server，或改了某个 hook 命令）在用户批准之前暂缓加载，其他条目
-  照常运行。提示会列出新增、删除和修改了什么。
-- **用户自己的修改：** `/mcp add` 只批准它本次添加的条目，`/mcp remove` 删除该条目的批准。手工编辑
-  `mcp.json` 与其他变化一样处理。
-- **撤销** 删除该项目的所有批准；下次会话看到的是一个未受信任的项目。批准一个项目，批准的是它当前的条目；
-  之后新增的条目仍会询问。
+  损坏的记录绝不会被覆盖。决定永远不从上级目录继承，同一仓库的两个 clone 是两个项目。
+- **取舍（§6.12）：** 用户信任一个项目之后，`git pull` 新增的 MCP server 或修改的插件会直接加载，不再询问，与
+  Pi 和 VS Code Workspace Trust 一致。Agentao 自动启动仓库里的程序需要用户的决定；这个决定覆盖项目以后的演进。
+- **撤销**（`/trust revoke`）删除这个决定，从下一个会话起生效，下一个会话看到的是未决定的项目。已经在运行的东西
+  （已连接的 MCP server、已加载的插件）保留到会话结束，CLI 会明确说明。会话中重新加载的 loader（`acp.json`）
+  会重新读取记录，所以撤销之后不会再加载新的内容。
+- **仅本次会话的授权**（`decide(mode="trusted")`、"仅本次会话信任"、`--trust-project`）不写记录，也永远不会
+  被其他会话或 ACP 客户端共享。
 
 ## 5. 各入口的行为
 
-信任判断发生在读取任何受约束的内容**之前**：在加载项目 `.env` 之前，在列出 MCP server 之前，在发现插件之前。
+信任判断发生在读取任何受约束的内容**之前**：在加载项目 `.env` 之前，在列出 MCP server 之前，在发现插件和
+skill 之前。
+
+### 5.0 项目根
+
+每个会话只解析**一次**，信任判断和所有 loader 共用：
+
+1. 宿主明确指定的根目录（`working_directory=`、`--trust-project PATH`、对照这些根目录检查过的 ACP 客户端
+   `cwd`）直接使用。
+2. 否则，从工作目录向上查找最近的含 `.agentao` 或 `.git` 的目录：仓库根以下的 `.agentao`（与插件现在的
+   找法相同），否则取仓库根。**这一次查找在用户主目录之下停止**，所以主目录上方的仓库或 `.agentao` 永远
+   不会成为项目根。
+3. 什么都找不到时，项目根取工作目录，所以只有根目录 `skills/` 或 `.env` 的项目同样受约束。
+4. 在用户主目录下，`~/.agentao` 是用户自己的配置，永远不算项目资源。
+
+信任永远不会从一个项目传给另一个项目，也不从上级目录继承。
 
 ### 5.1 交互式 CLI
 
-- **没有受约束的面**（没有可执行条目，也没有 `.env`）：不询问。
-- **未受信任且有受约束的面：** 弹出一次提示，列出将会加载的内容（server 名称和命令、插件名称及其 hook 事件、
-  ACP server、"一个含 N 个变量的 `.env` 文件"）。选项：*信任此项目*（批准列出的所有条目）、*暂不*（不加载
-  它们启动，下次再问）、*此项目不再询问*（记住拒绝）。只有 `.env` 的项目同样会询问。
-- **已受信任，但有新增或变化的条目：** 提示只列出这些条目。
+- **没有受约束的资源**（§5.0、`gated_resources()`）：不询问。
+- **未决定且有受约束的资源：** 在加载任何受约束的内容之前，弹出一次提示：
+
+  ```text
+  是否信任此项目？
+
+    /path/to/project
+
+  项目提供了以下资源：
+
+    MCP servers     2
+    Plugins         1
+    ACP servers     1
+    Skills          3
+    .env            1
+
+  这些资源可能执行程序或影响模型请求。
+  持续信任也覆盖该项目以后的更新。
+
+    › 信任此项目
+      仅本次会话信任
+      暂不信任
+      此项目不再询问
+  ```
+
+  可以按需查看具体名称和命令，敏感参数会脱敏；`.env` 不展示变量值。统计 server、插件和 skill 的数量以及
+  脱敏预览属于 T3；T1 的 `gated_resources()` 只列出存在哪些受约束的路径。只有 `.env` 的项目同样会询问。
+- **只要有内容被暂缓：** 启动横幅和 `/context` 都会说明，并给出查看的命令。
 
 命令：`/trust`（项目是否受信任，暂缓了什么、为什么）、`/trust allow`、`/trust revoke`；脚本使用
-`agentao trust [status|allow|revoke] [PATH]`。`/context` 和 `agentao doctor` 显示信任状态和暂缓的条目。
+`agentao trust [status|allow|revoke] [PATH]`。`/context` 和 `agentao doctor` 显示信任状态和暂缓的内容。
 
 ### 5.2 非交互式 CLI（`agentao run`、`-p`）
 
-无法询问。默认：**只加载信任记录批准过的内容。** 暂缓的条目会在 stderr（只列名称）和运行的 JSON 结果里报告；
-运行继续，只是能用的东西少一些，绝不会因为信任门而失败。`--trust-project` 只对本次运行批准当前的条目，
+无法询问。默认：**只有信任记录信任该项目时才加载。** 暂缓的资源会在 stderr（只列名称）和运行的 JSON 结果里报告；
+运行继续，只是能用的东西少一些，绝不会因为信任门而失败。`--trust-project` 只对本次运行信任该项目，
 不写入记录（适用于 CI：检出的代码是用户自己的）。
 
 ### 5.3 策略（任何项目）
 
-- **权限模式属于用户**（§6.2）。它保存在用户侧，按项目分键（`~/.agentao/project_modes.json`），`/mode`
-  写到那里。无论项目是否受信任，项目 `settings.json` 里的 `mode` 都不会被当作策略读取。
+- **设置属于用户**（§6.2、§6.6）。权限模式，以及项目 `settings.json` 现在包含的其他设置（`agents.enable_builtin`
+  和 `enable_builtin_agents`、`replay.*`、`goal.*`、`background_agents.auto_wake`），都保存在用户侧，按项目分键
+  （`~/.agentao/project_settings.json`），`/mode`、`/replay` 等命令写到那里。无论项目是否受信任，都不读取项目
+  文件的任何字段；以后新增的字段，除非明确允许，一律拒绝。
   - **迁移** 绝不自动复制保存过的 `full-access`。升级后第一次启动时，如果项目 `settings.json` 写的是
     `full-access`，CLI 以默认模式启动并说明这一点，给出恢复的命令（`/mode full-access`，之后保存在用户侧）。
-    保存过的 `read-only` 原样迁移，所以升级不会放宽已有的限制。
+    保存过的 `read-only` 原样迁移，所以升级不会放宽已有的限制。其他字段同样不复制：第一次启动时会列出被忽略
+    的项目设置，并给出把每一项保存到用户侧的命令。
 - **项目 MCP 的 `trust: true` 一律忽略，项目受信任也一样。** 用户如果想让项目 server 的工具不经询问，
   可以在 `~/.agentao/permissions.json` 里写允许规则（`{"tool": "mcp_<server>_*", "action": "allow"}`），
   这是与信任项目分开的另一项授权。
@@ -164,7 +197,8 @@ Claude Code 按目录询问一次（workspace trust），VS Code 以受限模式
 
 客户端在 `session/new` 里发送 `cwd`，而客户端不能授予信任：信任记录属于运行 agentao 的那台机器上的用户。
 默认：由记录决定，与 §5.2 相同。`--trust-project` 需要显式给出项目根目录（`--trust-project PATH`，可重复），
-**只信任这些根目录**：`session/new` 的 `cwd` 不是其中之一、也不在其中之一的内部时，按记录处理。客户端在
+**只信任这些根目录**，按会话 `cwd` 解析出的项目根（§5.0）匹配：解析出的项目根不是其中之一时，按记录处理。
+授权目录内部的独立 Git 仓库会解析为它自己的项目根，需要单独授权。客户端在
 `session/new` 里发送的 `mcpServers` 属于客户端，不属于项目，不受信任门约束。
 
 项目 `.env` 绝不加载进 server 进程的环境变量：多个会话共用一个进程，一个项目的变量会影响另一个项目。受信任
@@ -189,11 +223,23 @@ Claude Code 按目录询问一次（workspace trust），VS Code 以受限模式
 
 | # | 问题 | 决定 |
 |---|---|---|
-| 6.1 | 指纹粒度 | **逐条**，按项目路径、类型和条目名称分键（§4）。项目写明的值以 HMAC 参与计算；引用用户侧密钥的值以引用参与计算 |
+| 6.1 | 粒度 | ~~逐条，带密钥指纹~~（第 3–4 版）。第 5 版起**按项目目录**（§4、§6.12） |
 | 6.2 | 保存的权限模式 | **移到用户侧。** 即使项目受信任，也不由项目文件决定；迁移绝不复制 `full-access`，也绝不放宽 `read-only`（§5.3） |
 | 6.3 | 项目 `.env` | **(a) 整个文件受信任门约束。** 只过滤几个变量会漏掉其他改变行为的变量。判断发生在加载文件之前；只有 `.env` 的项目也会询问；同一进程里的会话不共享某个项目的变量（§5.1、§5.4） |
 | 6.4 | 指令类 | **暂时维持现状，留到 T5 再看。** 项目插件属于可执行配置，整体受信任门约束，包括它携带的指令和 skill |
 | 6.5 | 按需启动的 ACP | **(a) + (b)：** 受信任之前暂缓；受信任之后只能用 `@name` 和 `/acp`；冒号形式永远不路由到项目 server；显式调用被暂缓的 server 时给出说明（§5.6）。选了一个 server 的名字，不等于审阅并批准了它背后的命令 |
+
+2026-12-15 的决定，来自 Pi 专项对比（§9）：
+
+| # | 问题 | 决定 |
+|---|---|---|
+| 6.6 | 项目 `settings.json` | **整体归入策略类。** 无论是否受信任，都不应用任何字段；第一版白名单为空，未知字段一律拒绝。用户可以在用户侧按项目保存这些偏好（§5.3） |
+| 6.7 | 项目 skills | **归入可执行类，T2 约束：** 随项目整体授权：`.agentao/skills/` 和根目录的 `skills/`，在处理优先级之前过滤；`skills_config.json` 不能启用被暂缓的 skill，也不能改变用户 skill。用户 skill、MCP Skills 和 `AGENTAO.md` / `AGENTS.md` 保持不变 |
+| 6.8 | 项目根 | 向上查找最近的 `.agentao`，不越过 Git 仓库根；明确指定的根优先；所有 loader 共用（§5.0） |
+| 6.9 | `__pycache__` | ~~保留在指纹里；插件进程设置 `PYTHONDONTWRITEBYTECODE=1`~~。第 5 版撤销：不再计算任何指纹 |
+| 6.10 | 内置 agent 名称 | 无论是否启用内置 agent 都保留（先于 T2 单独提交） |
+| 6.11 | 交付方式 | T2 和 T3 在同一分支上分阶段提交、一起合并，`main` 上不会出现"已经拦截、却无法授权"的中间状态 |
+| 6.12 | 过度设计评审（第 5 版） | **按项目目录授权。** #729 合并的逐条记录（HMAC 指纹、用户侧密钥、目录树遍历、内容快照和 `verify()`）在任何入口使用之前就被替换。一起撤销的还有：逐条批准、密钥、插件和 skill 的目录树指纹及其上限、`new` / `changed` / `removed` 状态、`PYTHONDONTWRITEBYTECODE`，以及进程内缓存的规则。接受的损失：受信任项目以后的变化会直接加载，不再询问（§4） |
 
 ## 7. 兼容性
 
@@ -207,6 +253,9 @@ Claude Code 按目录询问一次（workspace trust），VS Code 以受限模式
 | 带 `trust: true` 的项目 MCP server | 其工具每次调用前询问 | 在 `~/.agentao/permissions.json` 里写允许规则 |
 | `settings.json` 写着 `full-access` 的项目 | 以默认模式启动，并给出说明 | 执行一次 `/mode full-access`（保存在用户侧） |
 | 用 `name: 任务` 路由到项目 ACP server 的用户 | 不再路由 | 改用 `@name 任务` |
+| `settings.json` 设置了 `agents`、`replay`、`goal` 或 `background_agents` 的项目 | 被忽略，并逐项说明 | 在用户侧为该项目保存这些偏好 |
+| 有 `.agentao/skills/` 或根目录 `skills/` 的项目 | 项目受信任之前暂缓 | 回答一次提示 |
+| 名字与内置 agent 相同的项目 agent（`generalist`、`codebase-investigator`） | 即使关闭内置 agent 也会被忽略 | 给 agent 改名 |
 
 不设只警告的版本（§2.8）：只警告的版本在整个生命周期里都允许恶意仓库运行命令。每个入口都直接采用安全默认值，
 并对暂缓的内容给出警告。
@@ -216,24 +265,24 @@ Claude Code 按目录询问一次（workspace trust），VS Code 以受限模式
 | 阶段 | 内容 |
 |---|---|
 | T0 | **已完成**（2026-12-14）：`tests/test_project_trust_gate_t0.py`，回归基线（§1.1） |
-| T1 | **已实现，尚未接入**（`agentao/trust/`、`tests/test_project_trust_t1.py`；已按 T1 评审修订）：信任记录、逐条的带密钥指纹、用户侧密钥，以及每个入口都将调用的**统一信任判断**（`decide()`），它与读到的内容绑定（`approved()`、`verify()`），另有 `approve()` 和 `gate_project_mcp()`（逐个校验 server，去掉 `trust`）。测试：记录及其三种状态、指纹、判断之后的变化检测、链接与管道、撤销、多个进程争用记录锁，以及在判断层面验证下面的 `trust: true` 矩阵 |
-| T2 | MCP（裸构造、工厂、CLI）、插件和 ACP 前面的信任门；ACP 路由规则（§5.6）；忽略 `trust: true`。T0 的 xfail 转为通过并去掉标记 |
-| T3 | CLI 提示、`/trust`、`agentao trust`、`--trust-project`（run 和 ACP，带显式根目录）；`/context` 和 `agentao doctor`；SDK 的 `project_trust=` 和裸构造的默认值 |
-| T4 | 策略与环境：用户侧的权限模式及其迁移；在加载之前约束 `.env`，ACP 路径按会话处理 |
-| T5 | 可选：指令类（§6.4） |
+| T1 | **已实现，第 5 版重写**（`agentao/trust/`、`tests/test_project_trust_t1.py`）：按目录的信任记录（`allow` / `deny` / `revoke`）、`resolve_project_root()`（§5.0）、`gated_resources()`，以及每个入口都将调用的**统一信任判断**（`decide()`），另有 `gate_project_mcp()`（未受信任的项目一个都不返回，受信任的项目去掉 `trust`）。尚未接入任何入口。测试：三种记录状态和记录损坏、真实路径与链接、不继承、项目根、多个进程争用记录锁，以及下面的 `trust: true` 矩阵 |
+| T2 | 项目根（§5.0）；MCP（裸构造、工厂、CLI）、插件、ACP 和项目 skills 前面的信任门；ACP 路由规则（§5.6）；忽略 `trust: true`。T0 的 xfail 转为通过并去掉标记 |
+| T3 | CLI 提示（含"仅本次会话"；资源计数和脱敏预览，§5.1）、暂缓提示、`/trust`、`agentao trust`、`--trust-project`（run 和 ACP，带显式根目录）；撤销（§4）；`/context` 和 `agentao doctor`；SDK 的 `project_trust=` 和裸构造的默认值 |
+| T4 | 策略与环境：所有项目设置移到用户侧及其迁移；在加载之前约束 `.env`，ACP 路径按会话处理 |
+| T5 | P2：其余指令类（§6.4） |
 
-**T2 到 T4 覆盖所有入口之前，不发布**（§2.8）。每个阶段都更新 `docs/reference/configuration.md` 和开发者指南
+**T2 和 T3 在同一分支上，一起合并**（§6.11）。**T2 到 T4 覆盖所有入口之前，不发布**（§2.8）。每个阶段都更新 `docs/reference/configuration.md` 和开发者指南
 （en + zh），并加 CHANGELOG 条目。
 
 **T2 接入原则（来自 T1 评审）：**
 
 - 项目根只解析一次，信任判断和所有 loader 共用（目前插件向上查找最近的 `.agentao`，而 MCP 用工作目录）。
 - MCP：在合并之前、展开 `$VAR` 之前过滤项目原始 server。
-- 插件：在处理名称冲突、优先级和回退之前过滤。
+- 插件和 skills：在处理名称冲突、优先级和回退之前过滤。
 - ACP：每次重新加载 `acp.json` 都重新判断。
-- `.env`：不做隐式的向上查找（`find_dotenv`）；只加载获准的文件，并且从快照加载。
-- 用户级配置不受项目批准状态影响。
-- loader 使用 `approved()` 或调用 `verify()`，绝不只靠 `allows()`。
+- `.env`：不做隐式的向上查找（`find_dotenv`）；只加载受信任项目根目录下的 `.env`。
+- 用户级配置不受项目信任状态影响。
+- 每个会话判断一次，结果交给所有 loader；重新加载时重新判断。
 
 **来自 T0 评审、T1 和 T2 必须满足的要求：**
 
@@ -248,3 +297,24 @@ Claude Code 按目录询问一次（workspace trust），VS Code 以受限模式
 - ACP 验收，取代 T0 中要求未受信任项目仍有 `server_names` 的测试：受信任项目加载配置时不启动任何东西；
   未受信任项目的 server 不能被路由过去的消息启动；受信任项目里的 `Note: …` 不会被路由。要通过 CLI 真实的
   路由入口（`try_acp_explicit_route`）及其配置重新加载路径来测，而不只是路由器和管理器。
+
+## 9. 与 Pi Project Trust 的比较
+
+Pi（`../pi-mono`，`267cac78c`）按整个项目授权：`packages/coding-agent/src/core/project-trust.ts` 负责判断，
+`trust-manager.ts` 管理 `~/.pi/agent/trust.json`，`docs/security.md` 写明了机制。完整对比见
+`workspace/docs/pi-mono-project-trust-2026-12-15.md`（本地文件，不在仓库里）。它改变了什么，没改变什么：
+
+| Pi | 本设计 | 理由 |
+|---|---|---|
+| 项目 skills（`.pi/skills`、`.agents/skills`）受约束 | **采纳**（§6.7） | skill 可以指示模型运行程序；我们根目录的 `skills/` 甚至优先于用户 skill |
+| 未受信任时不读取项目设置 | **采纳，且更严格**：受信任时也不读取（§6.6） | 设置会改变费用、自主程度和记录内容，属于用户 |
+| "仅本次会话信任" | **采纳**（§5.1） | |
+| 按工作目录缓存信任判断 | **暂不实现**：每个会话判断一次就够；仅本次会话的授权不共享 | |
+| 未受信任时显示提示；变化在下次启动时生效 | **采纳**（§5.1、§4） | |
+| 在文档里写明判断之前读取的内容（`sessionDir`） | **采纳**（§1.2） | |
+| 按项目目录授权 | **第 5 版采纳**（§4、§6.12） | 逐条指纹（第 3–4 版）能发现 `git pull` 新增的命令，但成本与要解决的问题（未经用户决定就启动仓库里的程序）不相称。受信任项目以后的更新现在会直接加载，不再询问 |
+| 继承上级目录的信任（"信任上级目录"） | **不采纳** | 一次授权会覆盖某个目录下的所有仓库 |
+| SDK 默认信任项目（`SettingsManager` 的 `projectTrusted` 默认为 `true`） | **不采纳**（§5.5） | 裸 `Agentao(...)` 和 CLI 一样是入口 |
+| 受信任项目的 MCP 条目替换同名的用户条目 | **不采纳** | 项目作用域保持只能新增，仓库无法把一个知名 server 名字改指别处 |
+| 全局 `defaultProjectTrust: "always"` | **不采纳** | 等于关闭信任门；自动化场景用 `--trust-project` 和 `agentao trust allow` |
+| 用户扩展响应 `project_trust` 事件 | **不采纳** | 信任判断会依赖插件代码 |
