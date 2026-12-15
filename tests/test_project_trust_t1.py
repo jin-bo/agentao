@@ -157,6 +157,24 @@ def test_an_unresolvable_project_is_never_trusted(tmp_path, user):
     assert not user.path.exists()
 
 
+def test_a_deleted_project_can_still_be_revoked(tmp_path, user):
+    """Otherwise a later clone at the same path would inherit the grant."""
+    import shutil
+
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    keep = tmp_path / "keep"
+    keep.mkdir()
+    user.allow(gone)
+    user.allow(keep)
+    shutil.rmtree(gone)
+    user.revoke(gone)
+    assert list(json.loads(user.path.read_text(encoding="utf-8"))["projects"]) == [project_key(keep)]
+    gone.mkdir()  # a new checkout at the same path
+    _write_json(gone / ".agentao" / "mcp.json", {"mcpServers": {"m": SERVER}})
+    assert decide(gone, record=user).needs_prompt
+
+
 def test_a_damaged_record_trusts_nothing_asks_nothing_and_is_not_overwritten(project, user):
     user.allow(project)
     user.path.write_text("{broken", encoding="utf-8")
@@ -282,6 +300,17 @@ def test_the_walk_stops_at_the_users_home(tmp_path, monkeypatch):
     monkeypatch.setattr("agentao.paths.user_home", lambda: home)
     assert resolve_project_root(work) == Path(os.path.realpath(work))
     assert resolve_project_root(home) == Path(os.path.realpath(home))
+
+
+def test_home_typed_in_another_case_is_still_home(tmp_path, monkeypatch):
+    home = tmp_path / "Home"
+    (home / ".agentao" / "skills").mkdir(parents=True)
+    other = Path(str(home).swapcase())
+    if not os.path.exists(other):
+        pytest.skip("case-sensitive filesystem")
+    monkeypatch.setattr("agentao.paths.user_home", lambda: home)
+    assert gated_resources(other) == ()
+    assert resolve_project_root(other / ".agentao" / "skills") == Path(os.path.realpath(other / ".agentao" / "skills"))
 
 
 def test_a_repository_above_home_is_not_the_project(tmp_path, monkeypatch):

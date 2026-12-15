@@ -2,7 +2,7 @@
 
 One decision per project, keyed by :func:`project_key`:
 
-    {"version": 1, "projects": {"<key>": {"trusted": true, "path": "<as given>"}}}
+    {"version": 1, "projects": {"<key>": {"trusted": true, "path": "<absolute path as given>"}}}
 
 No entry means undecided (ask when possible); ``trusted: false`` means the
 user refused (do not load, do not ask again). Trust is per directory and
@@ -162,14 +162,27 @@ class TrustRecord:
     def allow(self, root: Path) -> None:
         """Trust the project, and its future updates."""
         key = project_key(root)
-        self._update(key, lambda p: p.__setitem__(key, {"trusted": True, "path": str(root)}))
+        self._update(key, lambda p: p.__setitem__(key, {"trusted": True, "path": os.path.abspath(root)}))
 
     def deny(self, root: Path) -> None:
         """Refuse the project: nothing loads and it is not asked again."""
         key = project_key(root)
-        self._update(key, lambda p: p.__setitem__(key, {"trusted": False, "path": str(root)}))
+        self._update(key, lambda p: p.__setitem__(key, {"trusted": False, "path": os.path.abspath(root)}))
 
     def revoke(self, root: Path) -> None:
-        """Forget the decision: the next session finds the project undecided."""
+        """Forget the decision: the next session finds the project undecided.
+
+        Also for a project directory that no longer exists (deleted or
+        moved): its entry is found by the path it was saved with."""
         key = project_key(root)
-        self._update(key, lambda p: p.pop(key, None))
+        if key is not None:
+            self._update(key, lambda p: p.pop(key, None))
+            return
+        given = os.path.abspath(root)
+        fallback = os.path.normcase(os.path.realpath(root))
+
+        def change(projects: Dict[str, Any]) -> None:
+            for k in [k for k, v in projects.items() if k == fallback or v.get("path") == given]:
+                projects.pop(k, None)
+
+        self._update(fallback, change)

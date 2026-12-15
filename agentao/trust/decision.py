@@ -57,7 +57,7 @@ def resolve_project_root(working_directory: Path, *, explicit: bool = False) -> 
         return start
     home = _home()
     for directory in (start, *start.parents):
-        if directory == home:
+        if _same_dir(directory, home):
             break
         if (directory / ".agentao").is_dir() or os.path.lexists(directory / ".git"):
             return directory
@@ -73,12 +73,25 @@ def _home() -> Optional[Path]:
         return None
 
 
+def _same_dir(a: Path, b: Optional[Path]) -> bool:
+    """Whether ``a`` and ``b`` are one directory, also when the path was
+    typed in another case on a case-insensitive filesystem."""
+    if b is None:
+        return False
+    if a == b:
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def gated_resources(root: Path) -> Tuple[str, ...]:
     """The gated paths that exist under ``root`` (links count: they are not
     followed). In the user's home, ``.agentao`` is the user's own
     configuration, not a project's, and is not listed."""
     home = _home()
-    in_home = home is not None and Path(os.path.realpath(root)) == home
+    in_home = _same_dir(Path(os.path.realpath(root)), home)
     return tuple(
         rel for rel in GATED
         if not (in_home and rel.startswith(".agentao/")) and os.path.lexists(root / rel)
