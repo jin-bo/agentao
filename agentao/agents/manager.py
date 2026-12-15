@@ -1,13 +1,92 @@
-"""AgentManager — loads agent definitions and creates AgentToolWrapper instances."""
+"""AgentManager — loads agent definitions and creates AgentToolWrapper instances.
 
+**Trust.** A project definition (``.agentao/agents/*.md``) is repository
+content, read like ``AGENTAO.md``: instructions, not policy. It cannot widen
+what a sub-agent may do. ``tools`` only narrows the parent's registry, the
+child's permission engine is a snapshot of the parent's, and its key, base URL
+and wire are the parent's (a ``Provider/`` prefix on ``model`` is dropped).
+Three things are still enforced here, because a checked-in file must not
+change them behind the user's back:
+
+- a project definition never replaces a built-in agent of the same name (the
+  built-in is kept and a warning logged); names are compared as the tool name
+  they become, so ``codebase_investigator`` collides with
+  ``codebase-investigator``;
+- ``max_turns`` is capped at :data:`MAX_TURNS_LIMIT`;
+- ``temperature`` must be a finite number in ``[0, 2]``.
+
+An invalid ``max_turns`` or ``temperature`` falls back to the default (15
+turns; the parent's temperature) with a warning, rather than dropping the
+whole definition. Executing what a project supplies (MCP servers, plugin
+hooks) is a separate question: ``docs/design/project-trust-gate.md``.
+"""
+
+import logging
+import math
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING
+from typing import AbstractSet, Any, Callable, Dict, List, Optional, TYPE_CHECKING
 
 from agentao.frontmatter import parse_frontmatter
 
 from ..tools.base import RegistrableTool, Tool
 from ..transport.events import AgentEvent
 from .tools import AgentToolWrapper, CheckBackgroundAgentTool
+
+logger = logging.getLogger(__name__)
+
+#: The most turns a definition may ask for; the built-in agents use 100.
+MAX_TURNS_LIMIT = 100
+DEFAULT_MAX_TURNS = 15
+#: The range every supported wire accepts.
+TEMPERATURE_RANGE = (0.0, 2.0)
+
+
+def _tool_key(name: Any) -> str:
+    """The name as the ``agent_*`` tool it becomes (``AgentToolWrapper.name``)."""
+    return str(name).replace("-", "_")
+
+
+def _max_turns(raw: Any, source: str, warn: Callable[[str], None]) -> int:
+    """``raw`` as a turn count in ``[1, MAX_TURNS_LIMIT]``."""
+    if raw is None:
+        return DEFAULT_MAX_TURNS
+    value: Optional[int] = None
+    if isinstance(raw, bool):
+        value = None
+    elif isinstance(raw, int):
+        value = raw
+    elif isinstance(raw, float) and math.isfinite(raw) and raw.is_integer():
+        value = int(raw)
+    elif isinstance(raw, str) and raw.strip().isdigit():
+        value = int(raw.strip())
+    if value is None or value < 1:
+        warn(f"{source}: max_turns {raw!r} is not a positive integer; using {DEFAULT_MAX_TURNS}")
+        return DEFAULT_MAX_TURNS
+    if value > MAX_TURNS_LIMIT:
+        warn(f"{source}: max_turns {value} is above the limit; using {MAX_TURNS_LIMIT}")
+        return MAX_TURNS_LIMIT
+    return value
+
+
+def _temperature(raw: Any, source: str, warn: Callable[[str], None]) -> Optional[float]:
+    """``raw`` as a finite temperature in range, or ``None`` (inherit the parent's)."""
+    if raw is None:
+        return None
+    value: Optional[float] = None
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        value = float(raw)
+    elif isinstance(raw, str):
+        try:
+            value = float(raw.strip())
+        except ValueError:
+            value = None
+    low, high = TEMPERATURE_RANGE
+    if value is None or not math.isfinite(value) or not low <= value <= high:
+        warn(f"{source}: temperature {raw!r} is not a number in [{low:g}, {high:g}]; "
+             "inheriting the parent's")
+        return None
+    return value
+
 
 if TYPE_CHECKING:
     # Declared here, not at module scope: the plugin subsystem is an
@@ -30,21 +109,30 @@ class AgentManager:
         include_builtin_agents: bool = False,
     ):
         self.definitions: Dict[str, Dict[str, Any]] = {}
+        #: What loading refused or corrected, in order; also logged.
+        self.load_warnings: List[str] = []
         self.project_root = (project_root or Path.cwd()).expanduser().resolve()
         self.include_builtin_agents = include_builtin_agents
         self._load_definitions()
+
+    def _warn(self, message: str) -> None:
+        self.load_warnings.append(message)
+        logger.warning("%s", message)
 
     def _load_definitions(self):
         # 1. Built-in definitions: agentao/agents/definitions/*.md
         if self.include_builtin_agents:
             builtin_dir = Path(__file__).parent / "definitions"
             self._scan_directory(builtin_dir)
+        builtin = {_tool_key(name) for name in self.definitions}
 
-        # 2. User-defined: .agentao/agents/*.md (project-level)
+        # 2. User-defined: .agentao/agents/*.md (project-level). Never over a
+        # built-in: the user would run the repository's prompt, tools and
+        # model under a name they trust.
         user_dir = self.project_root / ".agentao" / "agents"
-        self._scan_directory(user_dir)
+        self._scan_directory(user_dir, reserved=builtin)
 
-    def _scan_directory(self, directory: Path):
+    def _scan_directory(self, directory: Path, reserved: AbstractSet[str] = frozenset()):
         if not directory.exists():
             return
 
@@ -54,14 +142,19 @@ class AgentManager:
                 frontmatter, body = parse_frontmatter(content, source=str(md_file))
 
                 name = frontmatter.get("name", md_file.stem)
+                if _tool_key(name) in reserved:
+                    self._warn(
+                        f"{md_file}: agent {name!r} has the name of a built-in agent; "
+                        "the built-in is kept and this definition is ignored. Rename it."
+                    )
+                    continue
                 description = frontmatter.get("description", "")
                 tools_list = frontmatter.get("tools")  # None means all tools
-                max_turns = int(frontmatter.get("max_turns", 15))
+                max_turns = _max_turns(frontmatter.get("max_turns"), str(md_file), self._warn)
                 # model: optional "Provider/model-name" or bare "model-name"; None = inherit parent
                 model = frontmatter.get("model") or None
                 # temperature: optional float; None = inherit parent
-                raw_temp = frontmatter.get("temperature")
-                temperature = float(raw_temp) if raw_temp is not None else None
+                temperature = _temperature(frontmatter.get("temperature"), str(md_file), self._warn)
 
                 # Parse tools as list if it's a string
                 if isinstance(tools_list, str):
@@ -76,7 +169,8 @@ class AgentManager:
                     "model": model,
                     "temperature": temperature,
                 }
-            except Exception:
+            except Exception as exc:
+                self._warn(f"{md_file}: agent definition not loaded ({type(exc).__name__})")
                 continue
 
     # ------------------------------------------------------------------
@@ -114,16 +208,15 @@ class AgentManager:
             if isinstance(tools_list, str):
                 tools_list = [t.strip() for t in tools_list.split(",")]
 
-            raw_temp = frontmatter.get("temperature")
-
+            source = str(defn.source_path)
             self.definitions[defn.runtime_name] = {
                 "name": defn.runtime_name,
                 "description": defn.description or frontmatter.get("description", ""),
                 "tools": tools_list,
-                "max_turns": int(frontmatter.get("max_turns", 15)),
+                "max_turns": _max_turns(frontmatter.get("max_turns"), source, self._warn),
                 "system_instructions": body.strip() or None,
                 "model": frontmatter.get("model") or None,
-                "temperature": float(raw_temp) if raw_temp is not None else None,
+                "temperature": _temperature(frontmatter.get("temperature"), source, self._warn),
                 # Plugin metadata
                 "plugin_name": defn.plugin_name,
                 "source_path": str(defn.source_path),

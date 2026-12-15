@@ -495,8 +495,8 @@ in full as well, 720. Each stage starts only when the previous one is reviewed.
 ## 5. Decisions
 
 1. **Primary model.** Named by the maintainer before M4 and written into the record of
-   the run. Candidates: `qwen3.8-flash`, with `deepseek-v4.1-flash-1017` as the
-   independent second. M3 can run on either.
+   the run. Candidates: `QWEN/qwen4-max` (M3's candidate since 2026-12-14, replacing
+   `qwen3.8-flash`), with `deepseek-v4.1-flash-1017` as the independent second.
 2. **Temperature.** The provider's default; `temperature_requested: null`; the served
    model is recorded from the response. A temperature the provider does not disclose
    is not guessed.

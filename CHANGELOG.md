@@ -15,6 +15,8 @@ _Targeting 0.5.27. Add entries under the relevant heading as work lands._
 
 ### Changed
 
+- **A project agent definition can no longer replace a built-in agent.** With the built-in agents on (`agents.enable_builtin`), a `.agentao/agents/*.md` file named `generalist` or `codebase-investigator` (also with `_` for `-`) used to replace the built-in silently, with its own prompt, tools and model. The built-in is now kept and the file ignored, with a warning in `agentao.log`; rename the project agent to keep it. A definition's `max_turns` is now capped at 100 (a larger value is lowered; one that is not a positive integer becomes 15, where `0` and negative values used to be accepted), and its `temperature` must be a finite number in `[0, 2]` (anything else is ignored and the parent's temperature is used; an unparseable value used to drop the whole definition without a word). Plugin agents get the same field checks. A definition that cannot be read is now reported in `agentao.log` instead of skipped silently. `AgentManager.load_warnings` lists what loading refused or corrected.
+
 ### Fixed
 
 ## [0.5.26] — 2026-12-14
