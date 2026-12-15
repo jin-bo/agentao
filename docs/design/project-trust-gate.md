@@ -102,16 +102,45 @@ carries, since loading part of it would load a plugin its author did not ship.
 - **Granularity: per entry** (§6.1). The record keeps one approval per
   `(project path, kind, entry name)`:
   - `mcp` and `acp`: one per server;
-  - `plugin`: one per plugin, covering its manifest, hooks, embedded MCP servers, agents and skills;
+  - `plugin`: one per plugin directory (`local/<name>`, or `<marketplace>/<name>` with all its
+    versions), covering its manifest, hooks, embedded MCP servers, agents and skills;
   - `env`: one for the project `.env`.
-- **Each approval stores a fingerprint** of the entry as approved: a SHA-256 over its normalized
-  definition (transport, command, args, url, cwd; for a plugin its manifest and hook commands; for
-  `.env` its variable names). **Values the project supplies directly count**: an `env` or header
-  value written in `mcp.json`, or a value in `.env`, enters the fingerprint as an HMAC-SHA-256
-  under a key kept on the user's side (`~/.agentao/trust.key`, created at first use, mode 0600),
-  so no value is stored in clear. A value that **refers** to the user's own environment
-  (`${GITHUB_TOKEN}`) enters as the reference, not the resolved value, so rotating a user-side
-  secret does not ask again.
+- **Each approval stores a fingerprint** of the entry as approved. Every fingerprint is an
+  HMAC-SHA-256 under a key kept on the user's side (`~/.agentao/trust.key`, created at first use,
+  mode 0600), never a plain hash, so the record holds no value the project wrote and nothing a
+  reader could test a guess against. What is fingerprinted is the entry **as the project wrote
+  it**, before `$VAR` expansion:
+  - `mcp` and `acp`: the whole server object, so any change asks;
+  - `plugin`: the whole directory tree (relative paths and file contents), because a hook command
+    runs files next to the manifest. Only `.DS_Store` is skipped. `__pycache__` counts: Python
+    loads an *unchecked-hash* `.pyc` there without reading the source (PEP 552), so a pulled
+    `.pyc` could change a hook behind an unchanged fingerprint;
+  - `env`: the bytes of the file.
+
+  So a value **written** into the project counts as the value, and a value that **refers** to the
+  user's own environment (`${GITHUB_TOKEN}`) counts as the reference: rotating a user-side secret
+  does not ask again. A damaged key is never replaced on its own (that would drop every approval
+  silently): nothing is approved until the user removes it, and a new key asks for every entry.
+- **What cannot be covered is withheld, in every mode** (including `--trust-project`), with the
+  reason: a symlink or Windows junction anywhere in a plugin's tree, at its root, at its group
+  directory (`local`, `<marketplace>`) or at `.agentao/plugins` (the loader resolves paths through
+  links, so their targets lie outside the fingerprint); a `.env` that is a link; anything that is
+  not a regular file (read non-blocking, so a pipe never stalls startup); a tree over 5000 files
+  or 64 MiB, or a `.env` over 64 MiB. Controlled link support can come later if it is needed.
+- **What is approved is what loads.** A decision reads each entry once and keeps what it
+  fingerprinted. An entry point loads that snapshot (`approved()`: the server objects, the `.env`
+  bytes), or checks what it reads again with `verify()`, which fingerprints it anew (a plugin's
+  tree is walked again just before it loads). A check by name alone never authorizes loading: the
+  file may have changed since the decision. The trust module enforces this, not each entry point.
+- **Three states of the record:**
+
+  | State | Entries load | Prompt |
+  |---|---|---|
+  | First use, or new or changed entries | No (only approved ones) | Yes |
+  | Record file damaged | No | No: show how to fix it (`problem`) |
+  | Key damaged | No | No: show how to fix it (`problem`) |
+
+  A damaged record is never overwritten, so an approval could not be saved anyway.
 - **A changed or new entry** (a `git pull` added a server, changed a hook command) is withheld
   until the user approves it; the other entries keep running. The prompt names what was added,
   removed or changed.
@@ -224,7 +253,7 @@ what it withheld.
 | Stage | Content |
 |---|---|
 | T0 | **Done** (2026-12-14): `tests/test_project_trust_gate_t0.py`, the regression baseline (§1.1) |
-| T1 | The trust record (per entry, fingerprints with HMAC for project-supplied values, the user-side key) and **one trust decision interface** every entry point asks. Tests: the record, fingerprints, change detection, revocation; and the `trust: true` matrix below |
+| T1 | **Implemented, not yet wired** (`agentao/trust/`, `tests/test_project_trust_t1.py`; revised after the T1 review): the trust record, keyed per-entry fingerprints, the user-side key, and **one trust decision** (`decide()`) every entry point will ask, bound to the content it read (`approved()`, `verify()`), with `approve()` and `gate_project_mcp()` (verifies each server, strips `trust`). Tests: the record and its three states, fingerprints, change detection after the decision, links and pipes, revocation, processes racing for the record lock, and the `trust: true` matrix below at the decision level |
 | T2 | The gate in front of MCP (bare, factory, CLI), plugins and ACP; the ACP routing rules (§5.6); `trust: true` ignored. The T0 xfails pass and lose their markers |
 | T3 | CLI prompt, `/trust`, `agentao trust`, `--trust-project` (run and ACP, with explicit roots); `/context` and `agentao doctor`; SDK `project_trust=` and the bare-construction default |
 | T4 | Policy and environment: the user-side permission mode and its migration; the `.env` gate before loading, per session on the ACP path |
@@ -232,6 +261,17 @@ what it withheld.
 
 **Nothing is released until T2 to T4 cover every entry point** (§2.8). Every stage updates
 `docs/reference/configuration.md` and the developer guide (en + zh) and adds a CHANGELOG entry.
+
+**T2 wiring rules, from the T1 review:**
+
+- One project-root resolution, shared by the decision and every loader (today plugins walk up to
+  the nearest `.agentao` while MCP uses the working directory).
+- MCP: filter the raw project servers before the merge and before `$VAR` expansion.
+- Plugins: filter before name collisions, precedence and fallback are resolved.
+- ACP: decide again on every reload of `acp.json`.
+- `.env`: no implicit upward search (`find_dotenv`); load only the approved file, from its snapshot.
+- User-scope configuration is unaffected by the project's state.
+- Loaders take `approved()` or call `verify()`; never `allows()` alone.
 
 **Required by T1 and T2, from the T0 review:**
 
