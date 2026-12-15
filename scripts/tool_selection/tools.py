@@ -114,18 +114,46 @@ def billing_tool_names(namespace: str = "billing") -> Tuple[str, str]:
     return names
 
 
-def billing_tools(contract: str = "description", namespace: str = "billing") -> List[EvalTool]:
-    """``<namespace>_list_invoices`` and ``<namespace>_get_invoice``."""
+def billing_tools(
+    contract: str = "description", namespace: str = "billing",
+    log: Optional[List[Dict[str, Any]]] = None,
+) -> List[EvalTool]:
+    """``<namespace>_list_invoices`` and ``<namespace>_get_invoice``.
+
+    With ``log``, every call that runs appends one entry: the tool
+    (``list_invoices`` / ``get_invoice``), its arguments, and either the ids and
+    ``next_cursor`` it returned or the error class. Scoring judges the contract
+    from this, from what ran rather than from the model's text (design §3.6).
+    """
     list_name, get_name = billing_tool_names(namespace)
     if contract not in CONTRACTS:
         raise ValueError(f"contract must be one of {CONTRACTS}, not {contract!r}")
     words = _PARAMETER_CONTRACT if contract == "parameters" else _PARAMETER_PLAIN
 
+    def logged(tool: str, args: Dict[str, Any], run: Callable[[], Any]) -> Any:
+        entry: Dict[str, Any] = {"tool": tool, "args": args}
+        try:
+            result = run()
+        except Exception as exc:
+            entry["error"] = type(exc).__name__
+            if log is not None:
+                log.append(entry)
+            raise
+        if tool == "list_invoices":
+            entry["ids"] = [row["id"] for row in result["invoices"]]
+            entry["next_cursor"] = result.get("next_cursor")
+        else:
+            entry["ids"] = [result["id"]]
+        if log is not None:
+            log.append(entry)
+        return result
+
     def list_invoices(account: Any = None, year: Any = None, cursor: Any = None, **_: Any) -> Any:
-        return dataset.list_invoices_page(account, year, cursor)
+        return logged("list_invoices", {"account": account, "year": year, "cursor": cursor},
+                      lambda: dataset.list_invoices_page(account, year, cursor))
 
     def get_invoice(id: Any = None, **_: Any) -> Any:  # noqa: A002 — pi's parameter name
-        return dataset.get_invoice(id)
+        return logged("get_invoice", {"id": id}, lambda: dataset.get_invoice(id))
 
     return [
         EvalTool(

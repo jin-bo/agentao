@@ -96,11 +96,14 @@ def token_estimator(agent: Agentao) -> str:
     return f"tiktoken:{name}" if isinstance(name, str) else "heuristic"
 
 
+#: The placeholders of an offline agent. ``.invalid`` never resolves (RFC 2606).
+OFFLINE_LLM = {"api_key": "offline", "base_url": "http://offline.invalid", "model": "offline"}
+
+
 def _agent(workdir: Path, *, extra_tools: List[Any], disable_tools: frozenset,
            **llm: Any) -> Agentao:
-    llm.setdefault("api_key", "offline")
-    llm.setdefault("base_url", "http://offline.invalid")
-    llm.setdefault("model", "offline")
+    for key, value in OFFLINE_LLM.items():
+        llm.setdefault(key, value)
     with cached_encodings_only():
         return _construct(workdir, extra_tools=extra_tools, disable_tools=disable_tools, **llm)
 
@@ -140,8 +143,47 @@ def builtin_schemas(workdir: Path) -> Dict[str, Tuple[str, Dict[str, Any]]]:
 
 
 def build_agent(workdir: Path, tier_tools: List[T.EvalTool], **llm: Any) -> Agentao:
-    """An agent declaring exactly ``tier_tools``; ``llm`` goes to ``Agentao`` (key, URL, model, wire)."""
+    """An **offline** agent declaring exactly ``tier_tools``.
+
+    A key, URL or model not given is a placeholder (``OFFLINE_LLM``), so this
+    agent can be measured, or pointed at a scripted wire, and never reaches a
+    real host. A paid run uses :func:`build_live_agent`.
+    """
     return _agent(workdir, extra_tools=list(tier_tools), disable_tools=DISABLED_BUILTINS, **llm)
+
+
+class LiveConfigError(ValueError):
+    """A live agent was asked for without a usable key, endpoint or model."""
+
+
+def endpoint_host(base_url: object) -> str:
+    """The host of an ``http(s)`` base URL; refuses anything else, and the placeholder."""
+    from urllib.parse import urlparse
+
+    if not isinstance(base_url, str) or not base_url.strip():
+        raise LiveConfigError("no base URL")
+    parsed = urlparse(base_url.strip())
+    host = parsed.hostname
+    if parsed.scheme not in ("http", "https") or not host:
+        raise LiveConfigError("the base URL is not an http(s) URL with a host")
+    if host.endswith(".invalid"):
+        raise LiveConfigError("the base URL is the offline placeholder")
+    return host
+
+
+def build_live_agent(workdir: Path, tier_tools: List[T.EvalTool], *, api_key: object = None,
+                     base_url: object = None, model: object = None, **llm: Any) -> Agentao:
+    """An agent for a paid run: key, endpoint and model must all be given.
+
+    Checked before the client is built, so a missing value never leaves a real
+    key on a client aimed at a placeholder (or at an SDK default nobody chose).
+    """
+    endpoint_host(base_url)
+    for name, key, value in (("API key", "api_key", api_key), ("model", "model", model)):
+        if not isinstance(value, str) or not value.strip() or value == OFFLINE_LLM[key]:
+            raise LiveConfigError(f"no {name}")
+    return _agent(workdir, extra_tools=list(tier_tools), disable_tools=DISABLED_BUILTINS,
+                  api_key=api_key, base_url=base_url, model=model, **llm)
 
 
 def declared_names(agent: Agentao) -> List[str]:
