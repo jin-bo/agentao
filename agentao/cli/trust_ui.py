@@ -478,6 +478,19 @@ def session_lines(session: TrustDecision, *, load: SessionLoad) -> List[str]:
     return lines
 
 
+def waiting_for_restart(res: "ProjectResources", load: SessionLoad) -> List[str]:
+    """The kinds ("MCP servers", "Plugins") with a project entry on disk that
+    this agent did not load, which a restart would load. A project MCP entry
+    that another source's server shadows (``load.mcp_ignored``) never loads,
+    so it is skipped; that list names MCP servers only, never plugins."""
+    kinds = (
+        ("MCP servers", [n for n, _c in res.mcp], load.mcp, load.mcp_ignored),
+        ("Plugins", list(res.plugins), load.plugins, ()),
+    )
+    return [kind for kind, disk, held, ignored in kinds
+            if any(n not in held and n not in ignored for n in disk)]
+
+
 def session_summary(session: TrustDecision, *, load: SessionLoad) -> str:
     """One line for ``/context``: the session's state and anything out of line."""
     live = redecide(session)
@@ -485,7 +498,7 @@ def session_summary(session: TrustDecision, *, load: SessionLoad) -> str:
     disk = {"MCP servers": [n for n, _c in res.mcp], "Plugins": list(res.plugins)}
     held = {"MCP servers": load.mcp, "Plugins": load.plugins}
     notes = []
-    restart = [k for k in disk if any(n not in held[k] and n not in load.mcp_ignored for n in disk[k])]
+    restart = waiting_for_restart(res, load)
     running = [k for k in disk if held[k]]
     gone = [k for k in disk if any(n not in disk[k] for n in held[k])]
     kinds = {label for label, _n in res.counts()}
