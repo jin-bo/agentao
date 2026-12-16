@@ -201,8 +201,14 @@ def entrypoint():
             "agentao: --stdio requires --acp (no other transport mode uses stdio)\n"
         )
         sys.exit(2)
+    if getattr(args, "trust_project_roots", None):
+        sys.stderr.write(
+            "agentao: --trust-project PATH requires --acp; `agentao run --trust-project` "
+            "trusts one run, and `agentao trust allow` saves the decision\n"
+        )
+        sys.exit(2)
 
-    if extras and args.subcommand not in ("run", "doctor", "mcp", "config"):
+    if extras and args.subcommand not in ("run", "doctor", "mcp", "config", "trust"):
         # The interactive session, ``-p``, ``init``, ``plugin`` and ``skill``
         # would otherwise start with the leftover ignored: a typo
         # (``-p hi --jsno``) ran the turn anyway. The four automation
@@ -245,6 +251,12 @@ def entrypoint():
             parser.error("unrecognized arguments: " + " ".join(extras))
         from .mcp_auth import handle_mcp_subcommand
         sys.exit(handle_mcp_subcommand(args))
+    elif args.subcommand == "trust":
+        if extras:
+            sys.stderr.write("agentao trust: unrecognized arguments: " + " ".join(extras) + "\n")
+            sys.exit(2)
+        from .trust_ui import handle_trust_subcommand
+        sys.exit(handle_trust_subcommand(args))
     elif args.subcommand == "config":
         if extras:
             sys.stderr.write(

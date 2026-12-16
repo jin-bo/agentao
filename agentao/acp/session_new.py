@@ -114,6 +114,7 @@ def default_agent_factory(
     mcp_servers: Optional[Dict[str, Dict[str, Any]]] = None,
     model: Optional[str] = None,
     llm_config: Optional["ResolvedLLMConfig"] = None,
+    project_trust: Any = None,
 ) -> "Agentao":
     """Default factory — constructs a real :class:`Agentao` runtime bound
     to the session's working directory (Issue 05) and any session-scoped
@@ -163,6 +164,8 @@ def default_agent_factory(
     }
     if model:  # empty string / None → use default discovered by factory
         overrides["model"] = model
+    if project_trust is not None:
+        overrides["project_trust"] = project_trust
 
     resolved_llm = llm_config.llm_kwargs() if llm_config is not None else None
     return build_from_environment(
@@ -189,6 +192,29 @@ def default_factory_llm_config(
     from .llm_auth import resolve_session_llm
 
     return resolve_session_llm(server, cwd)
+
+
+def session_project_trust(
+    server: "AcpServer", cwd: Path, agent_factory: AgentFactory,
+) -> Optional[Any]:
+    """The session's trust decision when the default factory builds it (§5.4).
+
+    The project root is resolved from the session's ``cwd``; it is trusted
+    for this session only when the operator named exactly that root with
+    ``--trust-project PATH``, else the user's record decides. Nothing the
+    client sends can change it. ``None`` for a host-injected factory, which
+    decides for itself.
+    """
+    if agent_factory is not default_agent_factory:
+        return None
+    from ..trust import decide, project_key, resolve_project_root
+
+    root = resolve_project_root(cwd)
+    granted = getattr(server, "trusted_root_keys", frozenset())
+    key = project_key(root)
+    if key is not None and key in granted:
+        return decide(root, mode="trusted")
+    return decide(root)
 
 
 def bind_llm_config(state: AcpSessionState, llm_config: Optional["ResolvedLLMConfig"]) -> None:
@@ -430,6 +456,9 @@ def handle_session_new(
     factory_kwargs: Dict[str, Any] = {}
     if llm_config is not None:
         factory_kwargs["llm_config"] = llm_config
+    project_trust = session_project_trust(server, cwd, agent_factory)
+    if project_trust is not None:
+        factory_kwargs["project_trust"] = project_trust
 
     agent = None
     try:

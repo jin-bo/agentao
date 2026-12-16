@@ -24,6 +24,26 @@ MEMORY_WIPE_RACE_NOTE = (
 )
 
 
+def project_config_root(agent):
+    """Where the session's project configuration lives: its trust decision's root.
+
+    Every read, edit and diagnosis of a gated project file (``mcp.json``,
+    ``acp.json``, skills, plugins) uses this root, the one the loaders read,
+    so a command run from a subdirectory never writes a second ``.agentao``
+    that would become the project root at the next start. The shell, the
+    file tools and the workspace keep ``working_directory``. An agent
+    without a decision (a test double) falls back to its working directory.
+    """
+    from pathlib import Path
+
+    from ..trust import TrustDecision
+
+    trust = getattr(agent, "project_trust", None)
+    if isinstance(trust, TrustDecision):
+        return trust.project_root
+    return Path(agent.working_directory)
+
+
 def refuse_arguments(args: str, notice: str, *, allowed: tuple[str, ...] = ()) -> bool:
     """Print ``notice`` and return True when ``args`` is not blank (#574).
 
@@ -154,7 +174,7 @@ _SLASH_COMMANDS = [
     '/replay delete', '/replay delete all',
     '/skills', '/skills list', '/skills manage', '/skills activate', '/skills deactivate',
     '/skills disable', '/skills enable', '/skills reload', '/status', '/temperature',
-    '/thinking', '/todos', '/tools',
+    '/thinking', '/todos', '/tools', '/trust', '/trust allow', '/trust revoke',
 ]
 
 

@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from .agents.bg_store import BackgroundTaskStore  # noqa: F401
     from .capabilities import FileSystem, MCPRegistry, ShellExecutor
     from .mcp import McpClientManager  # type-only; MCP SDK is heavy
+    from .trust import ProjectTrust, TrustDecision
     from .memory import MemoryManager
     from .replay import ReplayConfig, ReplayManager  # type-only — replay no longer in core surface
     from .host.models import ActivePermissions, HostEvent
@@ -240,6 +241,9 @@ class Agentao:
         # Republish each sub-agent's host events on this agent's ``events()``
         # stream, in the sub-agent's own session. Off by default.
         relay_subagent_events: bool = False,
+        # The session's project trust decision (``agentao.trust.decide``).
+        # ``None``: decided here, with ``working_directory`` as the root.
+        project_trust: Optional["ProjectTrust"] = None,
     ) -> None:
         """Initialize Agentao agent.
 
@@ -340,6 +344,14 @@ class Agentao:
                 to this agent's session does not. Replay does not record
                 them. Fixed at construction. See
                 ``docs/design/subagent-event-channels.md``.
+            project_trust: Whether the project's MCP servers, plugins, ACP
+                servers and skills may load, with ``working_directory`` as
+                the project root: ``"trusted"``, ``"untrusted"``,
+                ``"record"`` (the user's ``~/.agentao/trusted_projects.json``
+                decides) or a :class:`agentao.trust.TrustDecision`. ``None``
+                (default) is ``"untrusted"``, with a warning naming each
+                project file skipped. Read back from ``agent.project_trust``.
+                See ``docs/design/project-trust-gate.md``.
 
         The eight legacy callback kwargs (``confirmation_callback``,
         ``step_callback``, ``thinking_callback``, ``ask_user_callback``,
@@ -381,6 +393,23 @@ class Agentao:
         self._working_directory: Path = (
             Path(working_directory).expanduser().resolve()
         )
+        # One project trust decision per session, taken before any project
+        # loader runs (design §5). A wrong type fails here, never open.
+        # A bare construction trusts nothing of the project (design §5.5):
+        # the host opts in with "trusted" or "record", and each gated file
+        # skipped by default is named in a warning.
+        from .trust import TrustDecision, session_decision
+
+        bare_default = project_trust is None
+        self.project_trust: TrustDecision = session_decision(
+            project_trust, self._working_directory, default="untrusted", caller="Agentao()",
+        )
+        if bare_default and self.project_trust.resources:
+            _logger.warning(
+                "Project resources not loaded for %s: %s. Pass project_trust=\"trusted\" "
+                "(or \"record\" to follow the user's trust record) to load them.",
+                self.project_trust.project_root, ", ".join(self.project_trust.resources),
+            )
 
         # Host tool injection (registered during ``_wire_tooling``).
         # ``extra_tools`` are pre-built instances; ``disable_tools`` skips
@@ -1211,7 +1240,8 @@ class Agentao:
             self.skill_manager = skill_manager
         else:
             self.skill_manager = SkillManager(
-                working_directory=self._working_directory,
+                working_directory=self.project_trust.project_root,
+                project_trust=self.project_trust,
             )
         from .memory import MemoryManager, MemoryRetriever, SQLiteMemoryStore
         from .memory.render import MemoryPromptRenderer

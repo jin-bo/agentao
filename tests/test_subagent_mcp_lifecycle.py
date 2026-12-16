@@ -35,6 +35,14 @@ from agentao.permissions import PermissionEngine
 from tests.support.stdio_mcp_server import started, stdio_server
 
 
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
+
+
 pytestmark = pytest.mark.usefixtures("isolated_home", "isolated_skill_dirs")
 
 
@@ -151,6 +159,7 @@ def test_a_sub_agent_is_closed_on_every_exit_path_and_launches_no_mcp_server(
     parent = Agentao(
         working_directory=tmp_path, api_key="k",
         base_url="https://test.local/v1", model="m",
+        project_trust=_trusted(tmp_path),
         enable_builtin_agents=True,
         permission_engine=PermissionEngine(project_root=tmp_path, user_root=tmp_path / "user"),
     )
@@ -270,6 +279,7 @@ def test_a_background_sub_agent_publishes_its_outcome_before_it_closes(
     parent = Agentao(
         working_directory=tmp_path, api_key="k",
         base_url="https://test.local/v1", model="m",
+        project_trust=_trusted(tmp_path),
         enable_builtin_agents=True, bg_store=store,
         permission_engine=PermissionEngine(project_root=tmp_path, user_root=tmp_path / "user"),
     )
@@ -320,6 +330,7 @@ def test_a_failing_close_is_logged_and_does_not_replace_the_outcome(
     parent = Agentao(
         working_directory=tmp_path, api_key="k",
         base_url="https://test.local/v1", model="m",
+        project_trust=_trusted(tmp_path),
         enable_builtin_agents=True, bg_store=store,
     )
     real_close = Agentao.close

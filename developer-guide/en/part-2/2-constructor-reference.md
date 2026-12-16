@@ -42,6 +42,7 @@ Both produce an `Agentao` instance. They combine in one way: every `Agentao` key
 | **Prompt** | `project_instructions` | Tier 2 |
 | **Bring your own object** | `logger`, `memory_manager`, `skill_manager`, `filesystem`, `shell` | Tier 3 |
 | **Opt-in subsystems** (off by default) | `bg_store`, `sandbox_policy`, `replay_config`, `enable_builtin_agents`, `relay_subagent_events` | Tier 3 |
+| **Project trust** | `project_trust` | Tier 3 |
 
 Parameters joined by *or*, and the two Model rows, are mutually exclusive: passing both sides raises `ValueError`; see [Mutual-exclusion rules](#mutual-exclusion-rules).
 
@@ -199,6 +200,17 @@ With a value set:
 - **`replay_config`** records to `<wd>/.agentao/replays/*.jsonl` only after the host calls `agent.start_replay()`. The CLI and ACP do this per session. Neither the factory nor `Agentao(...)` does. Replay records a session; it does not re-run one ([6.6](/en/part-6/6-observability#axis-three-session-replay)).
 :::
 
+::: details Project trust — `project_trust`
+Whether the project's MCP servers (`.agentao/mcp.json`), skills (`.agentao/skills/`, `skills/`), plugins and ACP servers may load ([project trust](/en/cli/10-config-reference#project-trust)): `"record"` (the user's `~/.agentao/trusted_projects.json`), `"trusted"`, `"untrusted"`, or an `agentao.trust.TrustDecision`. **Omitted, a bare `Agentao(...)` is `"untrusted"`** and logs a warning naming what it skipped; `build_from_environment()` defaults to `"record"`. Another string raises `ValueError`, another type `TypeError`. `working_directory` is the project root.
+
+```python
+agent = Agentao(working_directory=repo, project_trust="trusted")   # your own checkout
+agent = Agentao(working_directory=repo, project_trust="record")    # follow the user's decision
+```
+
+`"trusted"` trusts the project for this agent only and writes nothing. An injected `mcp_registry=` or `skill_manager=` is your own and is not gated. Read the decision back from `agent.project_trust`.
+:::
+
 ::: details Logger injection — `logger`
 Pass `logger=app.logger` to skip Agentao's package-root level / handler mutation in `LLMClient.__init__`. Your logging stack stays untouched, and the default rolling `<wd>/agentao.log` file is **not** created (the file-handler branch is skipped along with the rest of the mutation).
 
@@ -290,12 +302,13 @@ What it does, in order ([`embedding/factory.py`](https://github.com/jin-bo/agent
 | # | Step | If it goes wrong |
 |---|------|------------------|
 | 1 | Resolves `working_directory` to an absolute path and freezes it. Omitted, it is `Path.cwd()`, which an embedded host should not rely on | — |
+| 1a | Takes the project trust decision, before any gated project file (MCP, plugins, ACP, skills) is loaded: the project root is the nearest directory with a `.agentao` or a `.git` above `wd`, and the decision comes from `~/.agentao/trusted_projects.json`. Pass `project_trust=` to decide yourself ([project trust](/en/cli/10-config-reference#project-trust)) | An untrusted project's MCP servers, skills, plugins and ACP servers do not load |
 | 2 | Reads `<wd>/.agentao/settings.json` for factory toggles such as `agents.enable_builtin` | A malformed file is logged and ignored |
 | 3 | Loads `<wd>/.env` into `os.environ`. Without one, it loads the nearest `.env` from the process cwd upward. A non-empty variable already in the environment wins | — |
 | 4 | Reads the LLM settings from `LLM_PROVIDER` (default `OPENAI`) and `{PROVIDER}_API_KEY` / `_BASE_URL` / `_MODEL` / `_API_FORMAT`, plus `LLM_TEMPERATURE`, `LLM_MAX_TOKENS`, `LLM_EXTRA_BODY`, `LLM_PROMPT_CACHE`, `LLM_PROMPT_CACHE_TTL`. Skipped when you pass `llm_client=` | A non-numeric `LLM_TEMPERATURE` / `LLM_MAX_TOKENS` raises. A bad `LLM_EXTRA_BODY` is warned about and skipped |
 | 5 | Reads `~/.agentao/permissions.json` and builds `PermissionEngine(project_root=wd, user_root=~/.agentao)` with its rules. Its `shell` block picks the shell executor | **Fails closed**: a file that exists but is unreadable or invalid raises `PermissionConfigError`. Dropping it would turn a `deny` rule into an ask, or into no prompt at all for an `mcp_*` tool. `<wd>/.agentao/permissions.json` is never loaded, only warned about |
 | 6 | Wires the opt-in subsystems: `BackgroundTaskStore(persistence_dir=wd)`, `SandboxPolicy(project_root=wd)`, `replay_config` from the `replay` block of `settings.json`, and `enable_builtin_agents` from step 2 | A malformed replay block means no replay |
-| 7 | Uses `FileBackedMCPRegistry(project_root=wd, user_root=~/.agentao)` unless you pass `mcp_registry=` or `mcp_manager=` | — |
+| 7 | Uses `FileBackedMCPRegistry(project_root=<project root>, user_root=~/.agentao, project_trust=<step 1a>)` unless you pass `mcp_registry=` or `mcp_manager=` | — |
 | 8 | Opens memory: the project store at `<wd>/.agentao/memory.db` and the user store at `~/.agentao/memory.db` | The project store falls back to an in-memory database. If the user store cannot be opened, the session has none: existing user memories are not read, and a new user-scope write is saved to the project store, with a log entry ([5.5](/en/part-5/5-memory#graceful-degradation)) |
 | 9 | Calls `Agentao(...)` with all of the above as explicit keywords. **Your overrides win** over everything discovered | If construction raises, the factory closes the memory stores it opened |
 

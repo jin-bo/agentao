@@ -18,6 +18,8 @@ If you only ever use the built-in tools, you'll never need this chapter. The mom
 
 Live config: `.agentao/mcp.json` (project) and `~/.agentao/mcp.json` (user-global).
 
+The project file loads only when you trust the project (see [project trust](/en/cli/10-config-reference#project-trust)). Otherwise its servers are withheld and named in `agentao.log`. A project entry's `"trust": true` is ignored even then: to run a project server's tools without confirmation, add an allow rule in `~/.agentao/permissions.json`.
+
 ```json
 {
   "mcpServers": {
@@ -220,6 +222,7 @@ Live config: `.agentao/acp.json` in the project root. Each entry under `servers`
 What to know:
 
 - **Project only.** There is no user-global `~/.agentao/acp.json`.
+- **Only a trusted project's servers load** (see [project trust](/en/cli/10-config-reference#project-trust)). An untrusted project's servers are not listed, routed to or started. The decision is checked again on each reload of `acp.json`.
 - **Nothing starts by itself.** The CLI loads `acp.json` on the first `/acp` command or routed message, not at startup. It does not launch servers because `autoStart` is `true`. The first `/acp start` or `/acp send` launches a server, and `/acp send` also connects it.
 - **Edits are picked up.** When `acp.json` changes, the next routed message reloads it.
 - **Replies stay separate.** A server's output goes to the ACP inbox and your screen. It never enters the main agent's conversation.
@@ -369,7 +372,6 @@ You can hand a turn to a configured server without `/acp send`. Start the messag
 
 ```text
 > @reviewer check the latest diff
-> reviewer: check the latest diff
 > 让 reviewer 检查最新的 diff
 > 请 reviewer 检查最新的 diff
 ```
@@ -377,9 +379,11 @@ You can hand a turn to a configured server without `/acp send`. Start the messag
 The CLI prints `ACP Delegation → reviewer` and runs the turn exactly as `/acp send` does, with permission and input requests handled inline.
 
 - **Only configured names match.** An unknown name goes to the main agent as an ordinary message. When names overlap, the longest wins (`qa.bot` before `qa`).
-- **`让` / `请` need a space** before the name, so ordinary Chinese prose such as `请问…` is not routed. The colon form also accepts the full-width `：`.
+- **`让` / `请` need a space** before the name, so ordinary Chinese prose such as `请问…` is not routed.
+- **`name: task` does not route.** That shape is common in prose (`Note: …`), and every ACP server is named by the project's `acp.json`, so a server named like a word would take ordinary messages. Use `@name task`.
+- **A withheld server.** A message addressed to a server of an untrusted project is not sent to the main agent: the CLI says the server is withheld. Trust is asked again at every task, `/acp start`, `/acp restart` and `/acp login`, so after you revoke it a server started earlier gets no new task; `/acp stop` still ends it.
 - **No task, no turn.** A name with no task after it prints a usage hint.
-- **A broken `acp.json`.** The `@`, `让` and `请` forms print the load error and consume the message, so your delegation never reaches the main agent by mistake. The `name:` form is common in prose (`Note: …`), so it falls through to the main agent after a one-time warning.
+- **A broken `acp.json`.** The `@`, `让` and `请` forms print the load error and consume the message, so your delegation never reaches the main agent by mistake.
 - **The main agent does not see the result.** Routing means "hand this turn to that server", not "tell the main agent". The reply stays in the ACP inbox.
 
 Nothing is routed by guesswork. Only these prefix forms count. (A design that pushed server results into the main conversation was dropped before it shipped.) Source: [`agentao/acp_client/router.py`](https://github.com/jin-bo/agentao/blob/main/agentao/acp_client/router.py).
@@ -445,6 +449,8 @@ ACP interactions: 1 pending
 ## `/plugins` — lifecycle hooks
 
 `/plugins` (alias `/plugin`) shows what hook plugins are loaded for the current working directory.
+
+A project's plugins (`.agentao/plugins/`) and its `plugins_config.json` load only when you trust the project (see [project trust](/en/cli/10-config-reference#project-trust)). An untrusted project's plugin cannot replace or re-enable one of yours.
 
 Plugins are external Python packages that hook into agent lifecycle events:
 

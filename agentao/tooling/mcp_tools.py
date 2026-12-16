@@ -72,6 +72,7 @@ def init_mcp(agent: "Agentao") -> Optional["McpClientManager"]:
     configured. All failures are logged via ``agent.llm.logger``.
     """
     registry = getattr(agent, "_mcp_registry", None)
+    project_names: set = set()
     try:
         if registry is not None:
             # Embedded host (or factory) provided an explicit registry.
@@ -79,14 +80,22 @@ def init_mcp(agent: "Agentao") -> Optional["McpClientManager"]:
             # pre-Protocol disk-read behavior; programmatic registries
             # skip the filesystem entirely.
             configs = registry.list_servers()
+            # Only the file-backed registry knows which came from the
+            # project; any other source counts as not the project's.
+            known = getattr(registry, "project_servers", None)
+            if isinstance(known, frozenset):
+                project_names = set(known)
         else:
             # Bare-construction fallback: the legacy disk source. CLI
             # and ACP paths set ``_mcp_registry`` via the factory, so
             # this branch is only hit by ``Agentao(working_directory=...)``
             # without going through ``build_from_environment``.
+            trust = agent.project_trust
             configs = load_mcp_config(
-                project_root=agent.working_directory,
+                project_root=trust.project_root,
                 user_root=user_root(),
+                project_trust=trust,
+                project_names=project_names,
             )
     except Exception as e:
         agent.llm.logger.warning(f"Failed to load MCP config: {e}")
@@ -112,6 +121,9 @@ def init_mcp(agent: "Agentao") -> Optional["McpClientManager"]:
     _ensure_mcp_classes()
 
     manager = McpClientManager(configs)
+    # An ACP or plugin entry replaces a project one of the same name.
+    manager.project_servers = frozenset(
+        n for n in project_names if n in configs and n not in (agent._extra_mcp_servers or {}))
     # The manager is not returned yet, so nothing else can release it: a
     # failed registration, or an interrupt (Ctrl-C) while servers are still
     # connecting, disconnects it here, then propagates as before.

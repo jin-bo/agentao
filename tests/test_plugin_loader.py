@@ -8,6 +8,14 @@ from agentao.embedding.plugins.diagnostics import PluginDiagnostics, build_diagn
 from agentao.embedding.plugins.manager import PluginManager
 
 
+def _trusted(cwd):
+    """A session-only grant for the project ``cwd`` is in: these tests load
+    project plugins (the gate itself: tests/test_project_trust_t2.py)."""
+    from agentao.trust import decide, resolve_project_root
+
+    return decide(resolve_project_root(cwd), mode="trusted")
+
+
 def _write_plugin(plugin_dir: Path, manifest: dict):
     """Write a plugin.json into *plugin_dir*.
 
@@ -77,14 +85,14 @@ class TestDiscovery:
         inline_dir = tmp_path / "my-plugin"
         _write_plugin(inline_dir, {"name": "inline-plug"})
 
-        mgr = PluginManager(cwd=tmp_path, inline_dirs=[inline_dir])
+        mgr = PluginManager(project_trust=_trusted(tmp_path), cwd=tmp_path, inline_dirs=[inline_dir])
         candidates = mgr.discover_candidates()
         inline = [c for c in candidates if c.source == "inline"]
         assert len(inline) == 1
         assert inline[0].name == "inline-plug"
 
     def test_missing_dir_no_error(self, tmp_path):
-        mgr = PluginManager(cwd=tmp_path)
+        mgr = PluginManager(project_trust=_trusted(tmp_path), cwd=tmp_path)
         # No .agentao/plugins exists — should be fine.
         candidates = mgr.discover_candidates()
         # May pick up global plugins if they exist, but no crash.
@@ -115,7 +123,7 @@ class TestPrecedence:
             manifest=PluginManifest(name="shared", version="2.0"),
         )
 
-        mgr = PluginManager(cwd=tmp_path)
+        mgr = PluginManager(project_trust=_trusted(tmp_path), cwd=tmp_path)
         resolved = mgr.resolve_precedence([global_c, project_c])
         assert len(resolved) == 1
         assert resolved[0].manifest.version == "2.0"
@@ -139,7 +147,7 @@ class TestPrecedence:
             manifest=PluginManifest(name="shared", version="3.0"),
         )
 
-        mgr = PluginManager(cwd=tmp_path)
+        mgr = PluginManager(project_trust=_trusted(tmp_path), cwd=tmp_path)
         resolved = mgr.resolve_precedence([project_c, inline_c])
         assert len(resolved) == 1
         assert resolved[0].manifest.version == "3.0"
@@ -156,7 +164,7 @@ class TestPrecedence:
             source_rank=1, manifest=PluginManifest(name="plug-b"),
         )
 
-        mgr = PluginManager(cwd=tmp_path)
+        mgr = PluginManager(project_trust=_trusted(tmp_path), cwd=tmp_path)
         resolved = mgr.resolve_precedence([a, b])
         assert len(resolved) == 2
 
@@ -182,7 +190,7 @@ class TestDisableRules:
             source_rank=1, manifest=PluginManifest(name="bad-plug"),
         )
 
-        mgr = PluginManager(cwd=cwd)
+        mgr = PluginManager(project_trust=_trusted(cwd), cwd=cwd)
         result = mgr.filter_disabled([c])
         assert result == []
 
@@ -194,7 +202,7 @@ class TestDisableRules:
             source_rank=1, manifest=PluginManifest(name="good"),
         )
 
-        mgr = PluginManager(cwd=tmp_path)
+        mgr = PluginManager(project_trust=_trusted(tmp_path), cwd=tmp_path)
         result = mgr.filter_disabled([c])
         assert len(result) == 1
 
@@ -213,7 +221,7 @@ class TestDisableRules:
             source_rank=1, manifest=PluginManifest(name="off-plug"),
         )
 
-        mgr = PluginManager(cwd=cwd)
+        mgr = PluginManager(project_trust=_trusted(cwd), cwd=cwd)
         result = mgr.filter_disabled([c])
         assert result == []
 
@@ -228,7 +236,7 @@ class TestLoadPlugin:
         plugins_dir = tmp_path / "project" / ".agentao" / "plugins"
         _write_local_plugin(plugins_dir, "demo", {"name": "demo", "version": "0.1.0"})
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         candidates = mgr.discover_candidates()
         project_candidates = [c for c in candidates if c.source == "project"]
         assert len(project_candidates) == 1
@@ -244,7 +252,7 @@ class TestLoadPlugin:
         plugin_dir = _write_local_plugin(plugins_dir, "demo", {"name": "demo", "skills": ["./skills"]})
         (plugin_dir / "skills").mkdir()
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         candidates = mgr.discover_candidates()
         demo = next(c for c in candidates if c.name == "demo")
         loaded = mgr.load_plugin(demo)
@@ -258,7 +266,7 @@ class TestLoadPlugin:
         bad_dir.mkdir(parents=True)
         (bad_dir / "plugin.json").write_text("{bad", encoding="utf-8")
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         assert any(p.name == "good" for p in loaded)
         assert len(mgr.get_errors()) >= 1
@@ -267,7 +275,7 @@ class TestLoadPlugin:
         plugins_dir = tmp_path / "project" / ".agentao" / "plugins"
         _write_local_plugin(plugins_dir, "unsafe", {"name": "unsafe", "skills": "/etc/passwd"})
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         assert not any(p.name == "unsafe" for p in loaded)
         assert len(mgr.get_errors()) >= 1
@@ -284,7 +292,7 @@ class TestFullPipeline:
         _write_local_plugin(plugins_dir, "alpha", {"name": "alpha", "version": "1.0"})
         _write_local_plugin(plugins_dir, "beta", {"name": "beta", "version": "2.0"})
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         names = {p.name for p in loaded}
         assert {"alpha", "beta"}.issubset(names)
@@ -306,7 +314,7 @@ class TestDiagnostics:
         bad_dir.mkdir(parents=True)
         (bad_dir / "plugin.json").write_text("{bad", encoding="utf-8")
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
 
         diag = build_diagnostics(loaded, mgr.get_warnings(), mgr.get_errors())
@@ -340,7 +348,7 @@ class TestNoManifestLoading:
         bare = plugins_dir / "local" / "bare-plugin"
         bare.mkdir(parents=True)
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         candidates = mgr.discover_candidates()
         assert any(c.name == "bare-plugin" for c in candidates)
 
@@ -350,7 +358,7 @@ class TestNoManifestLoading:
         bare = plugins_dir / "local" / "bare-plugin"
         bare.mkdir(parents=True)
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         assert any(p.name == "bare-plugin" for p in loaded)
 
@@ -365,7 +373,7 @@ class TestNoManifestLoading:
             encoding="utf-8",
         )
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         plugin = next(p for p in loaded if p.name == "bare-plugin")
         from agentao.embedding.plugins.resolvers.skills import resolve_plugin_entries
@@ -384,7 +392,7 @@ class TestNoManifestLoading:
             encoding="utf-8",
         )
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         plugin = next(p for p in loaded if p.name == "bare-plugin")
         assert len(plugin.hook_specs) == 1
@@ -400,7 +408,7 @@ class TestNoManifestLoading:
             encoding="utf-8",
         )
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         plugin = next(p for p in loaded if p.name == "bare-plugin")
         from agentao.embedding.plugins.resolvers.skills import resolve_plugin_entries
@@ -412,7 +420,7 @@ class TestNoManifestLoading:
         inline_dir = tmp_path / "my-plugin"
         inline_dir.mkdir()
 
-        mgr = PluginManager(cwd=tmp_path, inline_dirs=[inline_dir])
+        mgr = PluginManager(project_trust=_trusted(tmp_path), cwd=tmp_path, inline_dirs=[inline_dir])
         loaded = mgr.load_plugins()
         assert any(p.name == "my-plugin" for p in loaded)
 
@@ -431,7 +439,7 @@ class TestMarketplaceDiscovery:
         _write_mp_plugin(plugins_dir, "official", "tool-a", "1.0.0",
                          {"name": "tool-a", "version": "1.0.0"})
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         plugin = next(p for p in loaded if p.name == "tool-a")
         assert plugin.marketplace == "official"
@@ -443,7 +451,7 @@ class TestMarketplaceDiscovery:
         plugins_dir = tmp_path / "project" / ".agentao" / "plugins"
         _write_local_plugin(plugins_dir, "my-tool", {"name": "my-tool", "version": "0.1"})
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         plugin = next(p for p in loaded if p.name == "my-tool")
         assert plugin.marketplace == "local"
@@ -456,7 +464,7 @@ class TestMarketplaceDiscovery:
         _write_mp_plugin(plugins_dir, "mp", "tool", "2.0.0", {"name": "tool", "version": "2.0.0"})
         _write_mp_plugin(plugins_dir, "mp", "tool", "1.5.0", {"name": "tool", "version": "1.5.0"})
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         plugin = next(p for p in loaded if p.name == "tool")
         assert plugin.version == "2.0.0"
@@ -467,7 +475,7 @@ class TestMarketplaceDiscovery:
         _write_mp_plugin(plugins_dir, "mp", "tool", "2.0.0", {"name": "tool", "version": "2.0.0"})
         _write_mp_plugin(plugins_dir, "mp", "tool", "10.0.0", {"name": "tool", "version": "10.0.0"})
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         plugin = next(p for p in loaded if p.name == "tool")
         assert plugin.version == "10.0.0"
@@ -485,7 +493,7 @@ class TestMarketplaceDiscovery:
         _write_mp_plugin(plugins_dir, "mp-b", "shared", "2.0",
                          {"name": "shared", "version": "2.0"})
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         shared_plugins = [p for p in loaded if p.name == "shared"]
         # Only one winner — the other is suppressed with a warning.
@@ -502,7 +510,7 @@ class TestMarketplaceDiscovery:
         inline_dir = tmp_path / "dev-tool"
         _write_plugin(inline_dir, {"name": "tool", "version": "dev"})
 
-        mgr = PluginManager(cwd=tmp_path / "project", inline_dirs=[inline_dir])
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project", inline_dirs=[inline_dir])
         loaded = mgr.load_plugins()
         tool = next(p for p in loaded if p.name == "tool")
         assert tool.version == "dev"
@@ -514,7 +522,7 @@ class TestMarketplaceDiscovery:
         _write_mp_plugin(plugins_dir, "openai-codex", "codex", "1.0.2",
                          {"name": "codex", "version": "1.0.2"})
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         candidates = mgr.discover_candidates()
         c = next(c for c in candidates if c.name == "codex")
         assert c.qualified_name == "codex@openai-codex"
@@ -525,7 +533,7 @@ class TestMarketplaceDiscovery:
         inline_dir = tmp_path / "my-plugin"
         _write_plugin(inline_dir, {"name": "my-plugin"})
 
-        mgr = PluginManager(cwd=tmp_path, inline_dirs=[inline_dir])
+        mgr = PluginManager(project_trust=_trusted(tmp_path), cwd=tmp_path, inline_dirs=[inline_dir])
         loaded = mgr.load_plugins()
         plugin = next(p for p in loaded if p.name == "my-plugin")
         assert plugin.marketplace is None
@@ -548,7 +556,7 @@ class TestMarketplaceDiscovery:
             marketplace="mp-a", qualified_name="tool@mp-a",
         )
 
-        mgr = PluginManager(cwd=cwd)
+        mgr = PluginManager(project_trust=_trusted(cwd), cwd=cwd)
         result = mgr.filter_disabled([c])
         assert result == []
 
@@ -558,7 +566,7 @@ class TestMarketplaceDiscovery:
         _write_mp_plugin(plugins_dir, "official", "tool", "1.0",
                          {"name": "tool", "version": "1.0"})
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         diag = build_diagnostics(loaded, mgr.get_warnings(), mgr.get_errors())
         report = diag.format_report()
@@ -573,7 +581,7 @@ class TestMarketplaceDiscovery:
             json.dumps({"name": "tool"}), encoding="utf-8",
         )
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         assert not any(p.name == "tool" for p in loaded)
 
@@ -584,7 +592,7 @@ class TestMarketplaceDiscovery:
         _write_mp_plugin(plugins_dir, "official", "mp-tool", "1.0",
                          {"name": "mp-tool"})
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         names = {p.name for p in loaded}
         assert {"local-tool", "mp-tool"}.issubset(names)
@@ -596,7 +604,7 @@ class TestMarketplaceDiscovery:
         version_dir.mkdir(parents=True)
         # No plugin.json — auto-discovery should use "my-tool" not "1.0.0"
 
-        mgr = PluginManager(cwd=tmp_path / "project")
+        mgr = PluginManager(project_trust=_trusted(tmp_path / "project"), cwd=tmp_path / "project")
         loaded = mgr.load_plugins()
         plugin = next(p for p in loaded if p.marketplace == "official")
         assert plugin.name == "my-tool"

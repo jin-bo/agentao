@@ -6,8 +6,8 @@ status: proposal
 
 **Status:** proposal, revision 5 (2026-12-15). Revision 5 replaces the per-entry fingerprints of
 revisions 3 and 4 with **trust per project directory**, as in Pi Project Trust, after a review
-found them out of proportion to the problem (§6.12). T1 is rewritten to match (§8); T2 onward is
-not implemented. The maintainer has decided the principle (§2) and the open questions (§6). It ranks above the small agent-definition fixes that shipped
+found them out of proportion to the problem (§6.12). T1 is rewritten to match, and T2 and T3 are
+implemented (§8); T4 onward is not. T2 merges only together with T3 (§6.11). The maintainer has decided the principle (§2) and the open questions (§6). It ranks above the small agent-definition fixes that shipped
 first ([agent-definition-trust-line](agent-definition-trust-line.zh.md), option B).
 **Anchor:** agentao `main@69dbcf5a`.
 
@@ -143,18 +143,36 @@ carries, since loading part of it would load a plugin its author did not ship. U
 ## 5. Behaviour per entry point
 
 The trust decision is taken **before** anything gated is read: before the project `.env` is
-loaded, before MCP servers are listed, before plugins and skills are discovered.
+loaded, before MCP servers are listed, before plugins and skills are discovered. Since T2 the
+decision comes before every gated loader; the CLI still loads the project `.env` and
+`settings.json` before it until T4 moves them. "Read" here means used: to name the servers it
+withholds, the MCP and ACP loaders parse an untrusted project's file, and nothing in it is
+expanded, started or registered.
 
 ### 5.0 The project root
 
 Resolved **once** per session and shared by the decision and every loader:
 
-1. A root the host names explicitly (`working_directory=`, `--trust-project PATH`, the ACP
-   client's `cwd` checked against those roots) is used as is.
+1. A root the host names explicitly (a bare `Agentao(working_directory=)`, `project_trust=`,
+   `--trust-project PATH`, the ACP client's `cwd` checked against those roots) is used as is.
+   `build_from_environment()` is the CLI's factory (the CLI, `agentao run` and ACP sessions all
+   build through it), so it resolves its `working_directory` by rule 2, as the CLI does.
 2. Otherwise, walk up from the working directory to the nearest directory with a `.agentao` or a
    `.git`: a `.agentao` below the repository's root (as plugins find it today), else the
    repository's root. **The one walk stops below the user's home**, so a repository or a
-   `.agentao` above home is never a project's root.
+   `.agentao` above home is never a project's root, **and, on POSIX, below an ancestor that
+   another user owns** (`root` included), so a `.agentao` planted in a shared directory such as
+   `/tmp` is never found. The working directory itself is always checked. Windows keeps the home
+   boundary only for now: ownership there is an ACL question, out of scope. The boundary applies
+   to this discovery only; a root the host names explicitly (rule 1) still goes through the
+   trust decision. **A `.agentao` that holds only runtime state Agentao writes itself**
+   (`memory.db`, `sessions/`, `replays/`, `tool-outputs/`, drafts, locks: `RUNTIME_STATE` in
+   `trust/decision.py`) **is not a root**: the first start from a subdirectory writes
+   `<subdir>/.agentao/memory.db`, and that must not move the next start's root. Any other entry
+   counts, so an unknown one stops the walk rather than reaching a trusted parent; so does a
+   `.agentao` that exists but cannot be listed (only an absent one lets the walk go on). `agentao
+   skill install` uses the same walk (`find_project_root`), adding `pyproject.toml` /
+   `package.json` only when no project is found, within the same boundaries.
 3. With nothing found, the root is the working directory, so a project with only a root `skills/`
    or a `.env` is still gated.
 4. In the user's home, `~/.agentao` is the user's configuration and never a project resource.
@@ -249,10 +267,15 @@ without writing `os.environ`).
 ### 5.6 ACP routing in the CLI
 
 - An untrusted project's ACP servers are withheld: they are not routed to and never started.
-- A trusted project's servers are reached explicitly only: `@name task` and `/acp`.
+- A trusted project's servers are reached explicitly only: `@name task`, `让 name …`, `请 name …`
+  and `/acp`.
+- The decision is asked at every start, restart, login and task, not only when `acp.json`
+  changes: a revocation leaves the file as it was. Servers already running stay until `/acp
+  stop` or the session ends; stopping, cancelling and status stay allowed.
 - **The colon shapes (`name: task`, `name：task`) never route to a project server,** trusted or
-  not: a server named like a word would take ordinary prose. They keep working for servers the
-  user configures on their own side.
+  not: a server named like a word would take ordinary prose. They would keep working for
+  servers the user configures on their own side, but `acp.json` has no user-side file, so since
+  T2 the colon shapes route nowhere.
 - A message explicitly addressed to a withheld server (`@name …`) is not passed to the main
   model in silence: the CLI says the server is withheld and how to trust the project.
 
@@ -264,7 +287,7 @@ without writing `os.environ`).
 | 6.2 | The saved permission mode | **Moves to the user's side.** No project file decides it, even in a trusted project; migration never copies `full-access` and never loosens `read-only` (§5.3) |
 | 6.3 | The project `.env` | **(a) The whole file is gated.** Filtering a few variables misses others that change behaviour. The decision comes before the file is loaded; a `.env`-only project asks; sessions in one process do not share a project's variables (§5.1, §5.4) |
 | 6.4 | Instructions class | **Unchanged for now; revisited in T5.** Project plugins are executable and gated whole, including the instructions and skills they carry |
-| 6.5 | ACP on demand | **(a) + (b):** withheld until trusted; then `@name` and `/acp` only; the colon shapes never route to project servers; an explicit call to a withheld server says so (§5.6). Choosing a server's name does not review and approve the command behind it |
+| 6.5 | ACP on demand | **(a) + (b):** withheld until trusted; then `@name`, `让 name` / `请 name` and `/acp` only; the colon shapes never route to project servers; an explicit call to a withheld server says so (§5.6). Choosing a server's name does not review and approve the command behind it |
 
 Decisions of 2026-12-15, after the Pi comparison (§9):
 
@@ -304,8 +327,8 @@ what it withheld.
 |---|---|
 | T0 | **Done** (2026-12-14): `tests/test_project_trust_gate_t0.py`, the regression baseline (§1.1) |
 | T1 | **Implemented, rewritten in revision 5** (`agentao/trust/`, `tests/test_project_trust_t1.py`): the per-directory record (`allow` / `deny` / `revoke`), `resolve_project_root()` (§5.0), `gated_resources()`, and **one trust decision** (`decide()`) every entry point will ask, with `gate_project_mcp()` (nothing for an untrusted project, `trust` stripped for a trusted one). Not wired to any entry point. Tests: the three saved states and a damaged record, real paths and links, no inheritance, the project root, processes racing for the record lock, and the `trust: true` matrix below |
-| T2 | The project root (§5.0); the gate in front of MCP (bare, factory, CLI), plugins, ACP and project skills; the ACP routing rules (§5.6); `trust: true` ignored. The T0 xfails pass and lose their markers |
-| T3 | CLI prompt (with *this session only*; resource counts and the redacted preview, §5.1), the withheld banner, `/trust`, `agentao trust`, `--trust-project` (run and ACP, with explicit roots); revocation (§4); `/context` and `agentao doctor`; SDK `project_trust=` and the bare-construction default |
+| T2 | **Implemented** (`tests/test_project_trust_t2.py`; T0 passes without markers). The project root with the ownership boundary (§5.0); one decision per session on `Agentao.project_trust`, taken in the constructor or the factory before the gated loaders run, and handed to every loader and command: `load_mcp_config` / `FileBackedMCPRegistry` / `init_mcp` (bare, factory, CLI plugin pass, `agentao mcp login`), `PluginManager` (also `plugins_config.json`, `/plugins`), `load_acp_client_config` / `ACPManager.from_project` (CLI route and `/acp`), `SkillManager` (both directories, and `skills_config.json`). Loaders that reload (`acp.json`, `reload_skills()`) ask again with `redecide()`: a session's own grant or refusal stands, a record decision is read again. ACP asks again at every start, restart, login and task, not only when `acp.json` changes, so a revocation stops new dispatch at once; servers already running stay until `/acp stop` or the session ends. `trust: true` is ignored for the project's `mcp.json` and its project plugins' MCP servers. Every read, edit and diagnosis of a gated project file uses the decision's root (`/mcp add|remove`, `/mcp verbose`, `/acp registry add`, `/crystallize`, `agentao skill install`, `doctor`); the shell and file tools keep `working_directory`. `skills_config.json`: an untrusted project's file is ignored, and `/skills disable|enable` there holds for the session without writing it; T4 moves the setting to the user side. `/acp add` validates the existing file ungated (JSON `null` included), so it never overwrites an invalid file. **Not yet:** the CLI still loads the project `.env` and `settings.json` before the decision (`cli/app.py`; T4) |
+| T3 | **Implemented** (`tests/test_project_trust_t3.py`). SDK: `project_trust=` takes `"record"` / `"trusted"` / `"untrusted"` or a `TrustDecision` (`trust/decision.py::session_decision`); `build_from_environment()` defaults to `"record"`, a bare `Agentao(...)` to `"untrusted"` with a warning naming what it skipped. CLI (`cli/trust_ui.py`): the prompt (§5.1) runs in `AgentaoCLI.__init__` before the default factory builds the agent, only with a TTY on stdin and stdout; *this session only* is `decide(mode="trusted")` and writes nothing; `d` shows the redacted preview (`security.secret_scan.redact`, `env` key names only). The withheld banner, `/trust [allow|revoke]` (saved for the next session; what this session loaded keeps running), `agentao trust [status|allow|revoke] [PATH]`, and the state in `/context`, `doctor` (reads, never writes) and `/mcp verbose`. `agentao run`: the record, or `--trust-project` for the run (a flag, never a spec field); withheld names on stderr, in `warnings` and in `RunResult.withheld`. ACP: `--trust-project PATH` (repeatable, a directory, only with `--acp`) keyed by `project_key`; `session/new` and `session/load` resolve the root from the session `cwd` and trust it only on an exact key match (`acp/session_new.py::session_project_trust`), else the record; a host-injected factory decides for itself. `/new`, `/clear` and `/sessions resume` keep the agent, so a switch syncs the decision (`commands/trust.py::confirm_session_switch`): the next session adopts the record on the agent and in the skills (`SkillManager.adopt_project_trust`, which owns the skills' state change, `skills_config.json` included); MCP servers and plugins change only at a restart. Whether the session holds project resources is judged by what the agent loaded, never by a new disk scan (a plugin moved away keeps what it registered). While it holds resources the record does not allow (a session-only grant, trust revoked since), it asks first: trust (saved), the new session only, or stay (the switch is cancelled). No resource is unloaded at runtime. `/trust`, `/context` and `/mcp verbose` show what the session actually has, read from the MCP manager's clients and the start's plugin load report (`commands/trust.py::session_load`); the switch uses its own conservative rule: the session may hold project resources if the start's decision or the current one trusted the project while it had gated resources, never judged by a new disk scan. `adopt_project_trust` and the `SkillManager` constructor refuse a decision for another project root (`project_key`) and bind an accepted one to the real root the manager scans. MCP origin is the merge's: `McpClientManager.project_servers` (set by `init_mcp` from `load_mcp_config(project_names=)`), minus names an ACP or plugin server replaced. Masking is `/mcp verbose`'s (`security/arg_mask.py`). **Differs from §5.1:** `.env` is not in `GATED` until T4, so no surface (prompt, `/trust`, `doctor`, `/context`, the SDK warning) counts it and a project with only a `.env` is not asked: it still loads before the decision, and counting it would promise a protection the session does not have. T4 adds it with the gate |
 | T4 | Policy and environment: every project setting moved to the user's side, and the migration; the `.env` gate before loading, per session on the ACP path |
 | T5 | P2: the remaining instructions class (§6.4) |
 

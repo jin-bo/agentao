@@ -18,20 +18,27 @@ def _ensure_acp_manager(cli: AgentaoCLI):
 
     Returns the manager (may be ``None`` if no config found).
     """
-    if cli._acp_manager is not None:
+    # A cached manager with no servers is loaded again, as the ``@server``
+    # route does: one built while the project was untrusted is empty, and
+    # must not hide the servers after ``/trust allow``. It runs nothing.
+    if cli._acp_manager is not None and cli._acp_manager.server_names:
         return cli._acp_manager
 
     try:
-        from pathlib import Path
-
         from ...acp_client import ACPManager
+        from ..acp_inbox import acp_project_trust
         from .acp_login import terminal_login_available
+        # The same root and trust decision as the ``@server`` route: an
+        # untrusted project's servers are not loaded (design §5.6).
+        trust = acp_project_trust(cli)
         try:
-            loaded_mtime = (Path(".agentao") / "acp.json").stat().st_mtime
+            loaded_mtime = (trust.project_root / ".agentao" / "acp.json").stat().st_mtime
         except OSError:
             loaded_mtime = None
         cli._acp_manager = ACPManager.from_project(
+            trust.project_root,
             terminal_auth=terminal_login_available(),
+            project_trust=trust,
         )
         # Same bookkeeping as the ``@server`` route, which otherwise sees an
         # unrecorded mtime as a config change and replaces this manager —
@@ -186,6 +193,9 @@ def _acp_start(cli: AgentaoCLI, name: str) -> None:
     if not name:
         console.print("\n[error]Usage: /acp start <name>[/error]\n")
         return
+    from ..acp_inbox import acp_launch_allowed
+    if not acp_launch_allowed(cli, name):
+        return
     mgr = _ensure_acp_manager(cli)
     if mgr is None:
         return
@@ -215,6 +225,9 @@ def _acp_stop(cli: AgentaoCLI, name: str) -> None:
 def _acp_restart(cli: AgentaoCLI, name: str) -> None:
     if not name:
         console.print("\n[error]Usage: /acp restart <name>[/error]\n")
+        return
+    from ..acp_inbox import acp_launch_allowed
+    if not acp_launch_allowed(cli, name):
         return
     mgr = _ensure_acp_manager(cli)
     if mgr is None:
@@ -374,6 +387,9 @@ def run_acp_prompt_inline(cli: AgentaoCLI, name: str, message: str) -> None:
         console.print(
             "\n[error]ACP routing: missing server or empty task.[/error]\n"
         )
+        return
+    from ..acp_inbox import acp_launch_allowed
+    if not acp_launch_allowed(cli, name):
         return
     mgr = _ensure_acp_manager(cli)
     if mgr is None:

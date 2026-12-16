@@ -11,7 +11,7 @@ import threading
 import time
 from contextlib import AsyncExitStack
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -2136,6 +2136,10 @@ class McpClientManager:
     event loop is already running", and the tool executor runs a batch's calls
     on parallel threads.
     """
+
+    #: The servers whose config came from the project's ``mcp.json``, set by
+    #: ``tooling/mcp_tools.py::init_mcp``; empty when that origin is unknown.
+    project_servers: FrozenSet[str] = frozenset()
 
     def __init__(
         self,

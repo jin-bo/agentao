@@ -1104,7 +1104,11 @@ def test_a_skill_loaded_by_uri_can_be_disabled(tmp_path):
     server = SkillsServer(tmp_path / "s", pages=[[]], get={entry["uri"]: entry}, files=files)
     manager = _manager({"docs": server.config()})
     try:
-        agent = _agent(tmp_path, manager)
+        from agentao.trust import decide
+
+        # A trusted project: its skills_config.json is where the disable lands.
+        (tmp_path / "wd").mkdir()
+        agent = _agent(tmp_path, manager, project_trust=decide(tmp_path / "wd", mode="trusted"))
         assert "<mcp-skill" in _call(agent, "activate_skill", skill_name=PDF, task_description="t")
         assert PDF not in agent.skill_manager.available_skills
         assert PDF in agent.skill_manager.active_skills

@@ -53,6 +53,24 @@ def _instructions_line(agent: object, cm: object) -> str:
     return f"none [dim](no {' or '.join(PROJECT_INSTRUCTION_FILES)} in the working directory)[/dim]"
 
 
+def _trust_line(cli: "AgentaoCLI") -> str:
+    """This session's project trust: its decision, and anything this session
+    has loaded or withheld that the decision does not match yet."""
+    from ...trust import TrustDecision
+    from ..trust_ui import session_summary
+    from .trust import session_load
+
+    decision = getattr(cli.agent, "project_trust", None)
+    if not isinstance(decision, TrustDecision):
+        return "[dim]unknown[/dim]"
+    load = session_load(cli, decision)
+    line = escape(session_summary(decision, load=load))
+    if line.startswith("nothing"):
+        return f"[dim]{line}[/dim]"
+    held = bool(load.mcp or load.plugins or load.skills or decision.trusted)
+    return line if held else f"[warning]{line}[/warning]"
+
+
 def handle_context_command(cli: AgentaoCLI, args: str) -> None:
     """Handle /context command."""
     args = args.strip()
@@ -111,6 +129,7 @@ def handle_context_command(cli: AgentaoCLI, args: str) -> None:
         console.print(f"  Usage:            [{color}]{pct:.1f}%[/{color}]")
         console.print(f"  Messages:         {stats['message_count']}")
         console.print(f"  Instructions:     {_instructions_line(cli.agent, cm)}")
+        console.print(f"  Project trust:    {_trust_line(cli)}")
 
         failures = stats.get("circuit_breaker_failures", 0)
         if failures > 0:

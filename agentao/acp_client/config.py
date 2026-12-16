@@ -9,24 +9,40 @@ traversal.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from .models import AcpClientConfig, AcpConfigError, AcpServerConfig
 from .. import json_parse
 from ..config_file import read_config_text
 
+if TYPE_CHECKING:
+    from ..trust import TrustDecision
+
+_logger = logging.getLogger(__name__)
+
 
 def load_acp_client_config(
     project_root: Optional[Path] = None,
+    *,
+    project_trust: Optional["TrustDecision"] = None,
 ) -> AcpClientConfig:
     """Load and validate ACP client config from ``.agentao/acp.json``.
+
+    **The servers load only for a trusted project** (design
+    ``project-trust-gate.md`` §5.6): for an untrusted one the result is an
+    empty config, and the withheld names are logged. Nothing is started
+    either way.
 
     Args:
         project_root: Directory containing the ``.agentao/`` folder.
             Defaults to ``Path.cwd()`` when ``None``.
+        project_trust: The session's decision; ``None`` decides here, from
+            the user's trust record, for ``project_root``. A caller that
+            reloads asks again on each reload.
 
     Returns:
         Validated :class:`AcpClientConfig`.  If the config file does not
@@ -37,6 +53,41 @@ def load_acp_client_config(
             validation failure.
     """
     root = project_root if project_root is not None else Path.cwd()
+    parsed = _read_parsed(root)
+    if parsed is _MISSING:
+        return AcpClientConfig()
+
+    from ..trust import decide
+
+    decision = project_trust if project_trust is not None else decide(root)
+    if not decision.trusted:
+        withheld = _server_names(parsed)
+        if withheld:
+            _logger.warning(
+                "Project ACP servers withheld, the project is not trusted: %s (%s)",
+                ", ".join(withheld), root / ".agentao" / "acp.json",
+            )
+        return AcpClientConfig()
+    return AcpClientConfig.from_dict(parsed, project_root=root)
+
+
+def _validated(root: Path) -> AcpClientConfig:
+    """Read and validate ``acp.json`` whatever the project's trust: for
+    ``add_server_entry``, which must refuse an invalid file rather than
+    overwrite it, and loads nothing."""
+    parsed = _read_parsed(root)
+    return AcpClientConfig() if parsed is _MISSING else AcpClientConfig.from_dict(parsed, project_root=root)
+
+
+#: What :func:`_read_parsed` returns when there is no file. Not ``None``:
+#: a file holding JSON ``null`` parses to ``None`` and must be validated
+#: (and refused), not read as absent.
+_MISSING: Any = object()
+
+
+def _read_parsed(root: Path) -> Any:
+    """The parsed ``acp.json``, or :data:`_MISSING` when there is none.
+    Raises :class:`AcpConfigError` for a file that cannot be read or parsed."""
     config_path = root / ".agentao" / "acp.json"
 
     try:
@@ -54,14 +105,29 @@ def load_acp_client_config(
     except OSError as exc:
         raise AcpConfigError(f"cannot read {config_path}: {exc}") from exc
     if text is None:
-        return AcpClientConfig()
+        return _MISSING
 
     try:
-        parsed = json_parse.loads(text)
+        return json_parse.loads(text)
     except json.JSONDecodeError as exc:
         raise AcpConfigError(f"invalid JSON in {config_path}: {exc}") from exc
 
-    return AcpClientConfig.from_dict(parsed, project_root=root)
+
+def _server_names(parsed: Any) -> List[str]:
+    servers = parsed.get("servers") if isinstance(parsed, dict) else None
+    return sorted(str(name) for name in servers) if isinstance(servers, dict) else []
+
+
+def project_server_names(project_root: Path) -> List[str]:
+    """The server names ``<project_root>/.agentao/acp.json`` declares, read
+    without validating or loading anything, so the CLI can say a server is
+    withheld instead of passing the message to the model. Best effort: an
+    unreadable or invalid file has no names."""
+    try:
+        text = read_config_text(Path(project_root) / ".agentao" / "acp.json")
+        return _server_names(json_parse.loads(text)) if text is not None else []
+    except (OSError, ValueError):
+        return []
 
 
 def add_server_entry(
@@ -130,9 +196,9 @@ _CONFIG_LOCK_TIMEOUT_S = 10.0
 
 def _add_locked(config_path: Path, root: Path, name: str, server: Dict[str, Any]) -> None:
     """``add_server_entry`` body — caller holds the config lock."""
-    # Same reader and validation the manager uses; raises AcpConfigError,
-    # including for a directory or a pipe at the path.
-    load_acp_client_config(project_root=root)
+    # Same reader and validation the manager uses, trusted project or not;
+    # raises AcpConfigError, including for a directory or a pipe at the path.
+    _validated(root)
     try:
         text = read_config_text(config_path)
     except OSError as exc:

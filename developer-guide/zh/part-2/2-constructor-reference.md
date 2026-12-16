@@ -42,6 +42,7 @@
 | **提示词** | `project_instructions` | 第 2 档 |
 | **自带对象** | `logger`、`memory_manager`、`skill_manager`、`filesystem`、`shell` | 第 3 档 |
 | **可选子系统**（默认关闭） | `bg_store`、`sandbox_policy`、`replay_config`、`enable_builtin_agents`、`relay_subagent_events` | 第 3 档 |
+| **项目信任** | `project_trust` | 第 3 档 |
 
 用*或*连接的参数、以及两行"模型"，彼此互斥：两边都传会抛 `ValueError`；见[互斥规则](#互斥规则)。
 
@@ -199,6 +200,17 @@ agent = Agentao(
 - **`replay_config`** 只有在宿主调用 `agent.start_replay()` 之后才往 `<wd>/.agentao/replays/*.jsonl` 写记录。CLI 和 ACP 每个会话都会调一次，工厂和 `Agentao(...)` 都不会。replay 只记录会话，不会重跑会话（[6.6](/zh/part-6/6-observability#维度三-session-replay)）。
 :::
 
+::: details 项目信任 — `project_trust`
+项目的 MCP 服务器（`.agentao/mcp.json`）、技能（`.agentao/skills/`、`skills/`）、插件和 ACP 服务器能否加载（[项目信任](/zh/cli/10-config-reference#project-trust)）：`"record"`（用户的 `~/.agentao/trusted_projects.json`）、`"trusted"`、`"untrusted"`，或一个 `agentao.trust.TrustDecision`。**不传时，直接构造的 `Agentao(...)` 为 `"untrusted"`**，并记录一条警告列出跳过的内容；`build_from_environment()` 默认为 `"record"`。其他字符串抛 `ValueError`，其他类型抛 `TypeError`。项目根就是 `working_directory`。
+
+```python
+agent = Agentao(working_directory=repo, project_trust="trusted")   # 你自己的代码库
+agent = Agentao(working_directory=repo, project_trust="record")    # 按用户的决定
+```
+
+`"trusted"` 只对这个 agent 信任该项目，不写任何记录。注入的 `mcp_registry=` 或 `skill_manager=` 属于你自己，不受约束。决定可以从 `agent.project_trust` 读回。
+:::
+
 ::: details Logger 注入 — `logger`
 传 `logger=app.logger` 后跳过 `LLMClient.__init__` 里对包根 logger 的 level/handler 改动，宿主日志栈保持不变。这条路径**也不会**创建默认的 `<wd>/agentao.log` 文件——file handler 分支随这次改写一并跳过。
 
@@ -290,12 +302,13 @@ agent = build_from_environment(
 | # | 步骤 | 出错时 |
 |---|------|--------|
 | 1 | 把 `working_directory` 解析成绝对路径并冻结。不传就是 `Path.cwd()`，嵌入宿主不应依赖它 | — |
+| 1a | 在加载任何受约束的项目文件（MCP、插件、ACP、skill）之前作出项目信任判断：项目根是 `wd` 往上最近一个含 `.agentao` 或 `.git` 的目录，决定来自 `~/.agentao/trusted_projects.json`。传 `project_trust=` 可自行决定（[项目信任](/zh/cli/10-config-reference#project-trust)） | 未受信任项目的 MCP 服务器、技能、插件和 ACP 服务器都不加载 |
 | 2 | 读 `<wd>/.agentao/settings.json` 里的工厂开关，例如 `agents.enable_builtin` | 文件格式不对时记日志并忽略 |
 | 3 | 把 `<wd>/.env` 载入 `os.environ`。没有这个文件时，从进程 cwd 往上找最近的 `.env`。环境里已有的非空变量优先 | — |
 | 4 | 读 LLM 设置：`LLM_PROVIDER`（默认 `OPENAI`）与 `{PROVIDER}_API_KEY` / `_BASE_URL` / `_MODEL` / `_API_FORMAT`，以及 `LLM_TEMPERATURE`、`LLM_MAX_TOKENS`、`LLM_EXTRA_BODY`、`LLM_PROMPT_CACHE`、`LLM_PROMPT_CACHE_TTL`。传了 `llm_client=` 就跳过 | `LLM_TEMPERATURE` / `LLM_MAX_TOKENS` 不是数字时抛错。`LLM_EXTRA_BODY` 有问题时警告并跳过 |
 | 5 | 读 `~/.agentao/permissions.json`，用其中规则构造 `PermissionEngine(project_root=wd, user_root=~/.agentao)`。文件里的 `shell` 块决定 shell 执行器 | **失败即关闭**：文件存在但读不了或不合法时抛 `PermissionConfigError`。若悄悄丢掉它，`deny` 规则会变成询问，对 `mcp_*` 工具甚至变成不提示。`<wd>/.agentao/permissions.json` 从不加载，只会警告 |
 | 6 | 接上可选子系统：`BackgroundTaskStore(persistence_dir=wd)`、`SandboxPolicy(project_root=wd)`、从 `settings.json` 的 `replay` 块读出的 `replay_config`，以及来自第 2 步的 `enable_builtin_agents` | replay 块格式不对时不启用 replay |
-| 7 | 除非你传了 `mcp_registry=` 或 `mcp_manager=`，否则用 `FileBackedMCPRegistry(project_root=wd, user_root=~/.agentao)` | — |
+| 7 | 除非你传了 `mcp_registry=` 或 `mcp_manager=`，否则用 `FileBackedMCPRegistry(project_root=<项目根>, user_root=~/.agentao, project_trust=<第 1a 步>)` | — |
 | 8 | 打开记忆库：项目库 `<wd>/.agentao/memory.db`，用户库 `~/.agentao/memory.db` | 项目库回落到内存数据库。用户库打不开时，这次会话就没有用户库：已有的用户记忆读不到，新的用户作用域写入存进项目库，并记一条日志（[5.5](/zh/part-5/5-memory#降级-文件系统不可写怎么办)） |
 | 9 | 把以上全部作为显式关键字参数传给 `Agentao(...)`。**你的覆盖项优先**于一切自动发现的值 | 构造抛错时，工厂会关掉它打开的记忆库 |
 

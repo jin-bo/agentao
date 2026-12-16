@@ -323,6 +323,7 @@ def _build_command_table() -> Dict[str, "CommandHandler"]:
         handle_crystallize_command,
     )
     from .replay_commands import handle_replay_command
+    from .commands.trust import handle_trust_command
     from .subcommands import handle_plugins_command
 
     return {
@@ -359,6 +360,7 @@ def _build_command_table() -> Dict[str, "CommandHandler"]:
         "thinking": handle_thinking_command,
         "todos": handle_todos_command,
         "tools": handle_tools_command,
+        "trust": handle_trust_command,
     }
 
 

@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from agentao.paths import user_home, user_root
+from agentao.paths import user_root
 from agentao.plugins.models import (
     LoadedPlugin,
     PluginCandidate,
@@ -18,6 +18,9 @@ from agentao.plugins.models import (
 from .manifest import PluginManifestParser
 from ... import json_parse
 from ...config_file import read_config_text
+
+if TYPE_CHECKING:
+    from agentao.trust import TrustDecision
 
 logger = logging.getLogger(__name__)
 
@@ -38,36 +41,19 @@ def _version_sort_key(d: Path) -> tuple:
         return (False, d.name)
 
 
-def _find_project_root(start: Path) -> Path:
-    """Walk up from *start* to find the nearest *project-level* ``.agentao``.
-
-    This ensures that plugins and ``plugins_config.json`` in the project
-    root are discovered even when ``agentao`` is launched from a
-    subdirectory.  The user's home directory is excluded so that the
-    global ``~/.agentao`` is never mistaken for a project root.
-
-    Falls back to *start* itself if no project-level ``.agentao`` is
-    found.
-    """
-    home = user_home().resolve()
-    current = start.resolve()
-    while True:
-        if current != home and (current / ".agentao").is_dir():
-            return current
-        parent = current.parent
-        if parent == current:
-            break
-        current = parent
-    return start.resolve()
-
-
 class PluginManager:
     """Discovers, resolves, and loads plugins from the three-layer hierarchy.
 
     Layers (lowest to highest precedence):
       1. global   — ``~/.agentao/plugins``
-      2. project  — ``<cwd>/.agentao/plugins``
+      2. project  — ``<project root>/.agentao/plugins``, **only for a trusted
+         project** (docs/design/project-trust-gate.md); the project's
+         ``plugins_config.json`` is read only then too
       3. inline   — explicit ``--plugin-dir`` paths
+
+    The project root and the trust decision are the session's
+    (``project_trust=``); without one, both are decided here from ``cwd``
+    as the CLI does (``agentao.trust.resolve_project_root``).
     """
 
     def __init__(
@@ -75,8 +61,14 @@ class PluginManager:
         *,
         cwd: Path | None = None,
         inline_dirs: list[Path] | None = None,
+        project_trust: "TrustDecision | None" = None,
     ) -> None:
-        self._cwd = _find_project_root(cwd or Path.cwd())
+        if project_trust is None:
+            from agentao.trust import decide, resolve_project_root
+
+            project_trust = decide(resolve_project_root(cwd or Path.cwd()))
+        self._trust = project_trust
+        self._cwd = Path(project_trust.project_root).resolve()
         self._inline_dirs = [d.resolve() for d in (inline_dirs or [])]
         self._parser = PluginManifestParser()
 
@@ -98,9 +90,16 @@ class PluginManager:
         global_dir = user_root() / "plugins"
         candidates.extend(self._scan_dir(global_dir, "global"))
 
-        # 2. project
+        # 2. project: withheld before precedence, so an untrusted project's
+        # plugin can neither load nor shadow a user plugin of the same name.
         project_dir = self._cwd / ".agentao" / "plugins"
-        candidates.extend(self._scan_dir(project_dir, "project"))
+        if self._trust.trusted:
+            candidates.extend(self._scan_dir(project_dir, "project"))
+        elif project_dir.is_dir():
+            self._warnings.append(PluginWarning(
+                plugin_name="project",
+                message=f"project plugins withheld, the project is not trusted: {project_dir}",
+            ))
 
         # 3. inline
         for d in self._inline_dirs:
@@ -397,7 +396,10 @@ class PluginManager:
         plugin that global config disables, the plugin stays enabled.
         """
         global_cfg = self._read_config(user_root() / "plugins_config.json")
-        project_cfg = self._read_config(self._cwd / ".agentao" / "plugins_config.json")
+        project_cfg = (
+            self._read_config(self._cwd / ".agentao" / "plugins_config.json")
+            if self._trust.trusted else {}
+        )
 
         disabled: set[str] = set()
 

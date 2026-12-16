@@ -51,8 +51,9 @@ import sys
 import threading
 import traceback
 import uuid
+from pathlib import Path
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import Any, Callable, Dict, IO, List, Mapping, Optional
+from typing import Any, Callable, Dict, IO, List, Mapping, Optional, Sequence
 
 from .models import (
     AcpConnectionState,
@@ -191,6 +192,7 @@ class AcpServer:
         model_catalog: Optional[List[Dict[str, Any]]] = None,
         resume_directive: Optional[ResumeDirective] = None,
         launch_env: Optional[Mapping[str, str]] = None,
+        trusted_roots: Sequence[Any] = (),
     ) -> None:
         # Capture the *real* stdout BEFORE any swap so responses keep flowing.
         self._in: IO[str] = stdin if stdin is not None else sys.stdin
@@ -216,6 +218,17 @@ class AcpServer:
         # starting blank. ``None`` means "always start fresh". See
         # ``session_new.handle_session_new`` and :class:`ResumeDirective`.
         self.resume_directive: Optional[ResumeDirective] = resume_directive
+
+        # ``--trust-project PATH`` grants (design §5.4): the project roots the
+        # operator trusts for this process, by record key. A session whose cwd
+        # resolves to one of them is trusted for that session only; any other
+        # gets the user's record. The client cannot add to this set.
+        from ..trust import project_key
+
+        keys = [project_key(Path(root)) for root in trusted_roots]
+        if any(k is None for k in keys):
+            raise ValueError(f"--trust-project: a path cannot be resolved: {list(trusted_roots)}")
+        self.trusted_root_keys: frozenset = frozenset(k for k in keys if k is not None)
 
         # The environment the server was launched with, snapshotted once. The
         # default session path resolves each session's LLM configuration from

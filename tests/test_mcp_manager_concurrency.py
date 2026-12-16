@@ -36,6 +36,7 @@ from agentao.mcp.client import (
 
 from tests.support.stdio_mcp_server import calls as _calls, started as _started, stdio_server
 
+
 _TEARDOWN_WARNINGS = ("cancel scope", "Error disconnecting")
 
 
@@ -98,8 +99,11 @@ def test_two_mcp_calls_in_one_batch(tmp_path, server, read_only):
     tools run on two threads, and the server saw them in flight together.
     Others run one after the other (codex #52245), so it never did."""
     config, marks = server(read_only=read_only)
-    (tmp_path / ".agentao").mkdir()
-    (tmp_path / ".agentao" / "mcp.json").write_text(json.dumps({"mcpServers": {"probe": config}}))
+    # The user's own mcp.json: its ``trust: true`` is honoured, a project's
+    # never is (docs/design/project-trust-gate.md §5.3).
+    user_dir = tmp_path / "home" / ".agentao"
+    user_dir.mkdir(parents=True, exist_ok=True)
+    (user_dir / "mcp.json").write_text(json.dumps({"mcpServers": {"probe": config}}))
     agent = Agentao(
         working_directory=tmp_path, api_key="k",
         base_url="https://test.local/v1", model="m",

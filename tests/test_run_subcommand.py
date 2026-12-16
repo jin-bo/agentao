@@ -24,6 +24,14 @@ from typing import Any, Dict, List
 
 import pytest
 
+
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
+
 # Agentao here writes to the process cwd: see ``isolated_cwd`` in conftest.py.
 pytestmark = pytest.mark.usefixtures("isolated_cwd")
 
@@ -46,6 +54,7 @@ def _build_args(**overrides: Any) -> argparse.Namespace:
         max_iterations=overrides.get("max_iterations"),
         skills=overrides.get("skills"),
         replay=overrides.get("replay"),
+        trust_project=overrides.get("trust_project", False),
     )
 
 
@@ -1233,7 +1242,8 @@ def test_a_spec_skill_does_not_copy_the_prompt_into_the_tail(
     )
     _no_stdin(monkeypatch)
 
-    args = _build_args(spec_path=str(spec_path), output_format="json")
+    # The skill is the project's: this run trusts it (``--trust-project``).
+    args = _build_args(spec_path=str(spec_path), output_format="json", trust_project=True)
     assert run._execute_with_args(args) == run.EXIT_OK
 
     tail = sent[0][-1]

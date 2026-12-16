@@ -361,6 +361,11 @@ class RunResult(BaseModel):
     #: that every step it wanted ran.
     denials: List[RunDenial] = Field(default_factory=list)
     warnings: List[str] = Field(default_factory=list)
+    #: The project's resources this run did not load because the project is
+    #: not trusted, by kind (``mcp_servers``, ``plugins``, ``acp_servers``,
+    #: ``skills``, ``skill_settings``): names only. Empty when trusted or nothing is gated. The
+    #: run continues without them and never fails because of the gate.
+    withheld: Dict[str, List[str]] = Field(default_factory=dict)
 
     model_config = ConfigDict(extra="ignore")
 

@@ -15,6 +15,7 @@ Context Window Status:
   Usage:            18.4%
   Messages:         54
   Instructions:     AGENTAO.md (~1,204 tokens; AGENTS.md also present, not read; read at session start)
+  Project trust:    trusted (project resources loaded)
   Compact failures: 0/3
   Last compact:     2026-04-30 14:08:12  82,419 → 31,204 tokens | 21 summarized, 18 kept
   Re-injected files: src/auth.py, tests/test_auth.py
@@ -28,6 +29,7 @@ Context Window Status:
 | Usage | `Estimated / Effective`（没有 Effective 行时即 `Max`）。颜色：绿（<55%）、黄（<65%）、红（≥65%） |
 | Messages | `agent.messages` 里的消息数 |
 | Instructions | 系统提示里的项目指令从哪来。Agentao 在会话开始时读一次工作目录下 `AGENTAO.md`、`AGENTS.md` 中第一个存在的文件；这一行写出该文件名、大小，以及存在但没被读取的其它指令文件。`set by the host` —— 宿主传了 `project_instructions=`（`agentao run` 即 spec 里的 instructions）。`could not be read` —— 文件存在但读取失败，原因见 `agentao.log`，且不会退而读下一个文件。`none` —— 没有指令文件。修改文件要到新会话才生效，当前会话不会重新读取 |
+| Project trust | 本次会话是否加载了项目的 MCP 服务器、插件、ACP 服务器和 skill（[项目信任](/zh/cli/10-config-reference#project-trust)）：本次会话的决定（`trusted for this session only`，或所跟随的已保存决定），以及与之不一致的部分：需要重启才能加载的 MCP 服务器和插件、需要 `/skills reload` 的 skill，或被暂缓的内容并提示 `/trust`。没有受约束的内容时显示 `nothing in the project needs trust` |
 | Compact failures | 本会话中自动压缩失败次数 / 熔断阈值。打到阈值就关掉自动压缩 |
 | Last compact | 上次自动压缩的时间、压缩前后 token 数、被摘要的消息数 vs 保留的消息数 |
 | Re-injected files | 压缩后被重新挂回上下文的文件（agent 最近读过的，被判为"还活着"） |

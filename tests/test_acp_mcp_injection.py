@@ -635,6 +635,9 @@ class TestAgentaoMergeLogic:
 
         agent = Agentao.__new__(Agentao)
         agent._working_directory = cwd
+        from agentao.trust import decide
+
+        agent.project_trust = decide(cwd, mode="trusted")
         agent._extra_mcp_servers = {
             name: dict(cfg) for name, cfg in (extras or {}).items()
         }
@@ -650,7 +653,8 @@ class TestAgentaoMergeLogic:
         to ``McpClientManager``."""
         captured: Dict[str, Any] = {}
 
-        def fake_load_mcp_config(*, project_root, user_root=None):
+        def fake_load_mcp_config(*, project_root, user_root=None, project_trust=None,
+                                 project_names=None):
             return {}  # no file-loaded servers
 
         class _FakeManager:
@@ -691,7 +695,8 @@ class TestAgentaoMergeLogic:
         """Per-name override: ACP-injected entry replaces a file-loaded one."""
         captured: Dict[str, Any] = {}
 
-        def fake_load_mcp_config(*, project_root, user_root=None):
+        def fake_load_mcp_config(*, project_root, user_root=None, project_trust=None,
+                                 project_names=None):
             return {
                 "foo": {"command": "/usr/bin/from-file", "args": []},
                 "bar": {"command": "/usr/bin/keep-me", "args": []},

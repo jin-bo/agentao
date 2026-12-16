@@ -33,6 +33,14 @@ from agentao.acp_client.registry import (
 )
 from agentao.cli.commands_ext import acp_registry as registry_cli
 
+
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
+
 INDEX = {
     "version": "1.0.0",
     "agents": [
@@ -249,7 +257,7 @@ def test_add_creates_the_file(tmp_path, agents):
     assert config.auto_start is False
     assert config.startup_timeout_ms == REGISTRY_STARTUP_TIMEOUT_MS
     assert config.cwd == str(tmp_path.resolve())
-    loaded = load_acp_client_config(tmp_path)
+    loaded = load_acp_client_config(tmp_path, project_trust=_trusted(tmp_path))
     assert loaded.servers["auggie"].args == ["--yes", "@augmentcode/auggie@0.36.0", "--acp"]
 
 
@@ -337,6 +345,17 @@ def project(tmp_path, monkeypatch, agents):
     return tmp_path
 
 
+def _session(mgr):
+    """A CLI whose session trusts the project (the cwd), without a record."""
+    from pathlib import Path
+
+    from agentao.trust import decide
+
+    return SimpleNamespace(
+        _acp_manager=mgr, agent=SimpleNamespace(project_trust=decide(Path.cwd(), mode="trusted")),
+    )
+
+
 def _answer(monkeypatch, yes):
     monkeypatch.setattr(registry_cli.Confirm, "ask", staticmethod(lambda *a, **k: yes))
 
@@ -356,17 +375,17 @@ def _manager_with_running(tmp_path):
 
 
 def test_search_lists_matches(project, capsys):
-    registry_cli.acp_registry(SimpleNamespace(_acp_manager=None), "search claude")
+    registry_cli.acp_registry(_session(None), "search claude")
 
     out = capsys.readouterr().out
     assert "claude-acp" in out and "0.84.0" in out and "npx" in out
 
 
 def test_search_marks_unsupported_and_reports_no_match(project, capsys):
-    registry_cli.acp_registry(SimpleNamespace(_acp_manager=None), "search native")
+    registry_cli.acp_registry(_session(None), "search native")
     assert "unsupported" in capsys.readouterr().out
 
-    registry_cli.acp_registry(SimpleNamespace(_acp_manager=None), "search zzz")
+    registry_cli.acp_registry(_session(None), "search zzz")
     assert "No ACP Registry agent matches" in capsys.readouterr().out
 
 
@@ -374,7 +393,7 @@ def test_add_confirms_writes_and_registers_without_starting(project, monkeypatch
     mgr = _manager_with_running(project)
     _answer(monkeypatch, True)
 
-    registry_cli.acp_registry(SimpleNamespace(_acp_manager=mgr), "add auggie aug")
+    registry_cli.acp_registry(_session(mgr), "add auggie aug")
 
     out = capsys.readouterr().out
     assert "npx --yes @augmentcode/auggie@0.36.0 --acp" in out  # shown before confirming
@@ -389,7 +408,7 @@ def test_add_confirms_writes_and_registers_without_starting(project, monkeypatch
 def test_declining_writes_nothing(project, monkeypatch, capsys):
     _answer(monkeypatch, False)
 
-    registry_cli.acp_registry(SimpleNamespace(_acp_manager=None), "add auggie")
+    registry_cli.acp_registry(_session(None), "add auggie")
 
     assert "Not added" in capsys.readouterr().out
     assert not _acp_json(project).exists()
@@ -399,7 +418,7 @@ def test_add_refuses_a_name_the_manager_already_has(project, monkeypatch, capsys
     mgr = _manager_with_running(project)
     _answer(monkeypatch, True)
 
-    registry_cli.acp_registry(SimpleNamespace(_acp_manager=mgr), "add auggie existing")
+    registry_cli.acp_registry(_session(mgr), "add auggie existing")
 
     assert "already configured" in capsys.readouterr().out
     assert not _acp_json(project).exists()
@@ -408,7 +427,7 @@ def test_add_refuses_a_name_the_manager_already_has(project, monkeypatch, capsys
 def test_add_refuses_a_binary_only_entry(project, monkeypatch, capsys):
     _answer(monkeypatch, True)
 
-    registry_cli.acp_registry(SimpleNamespace(_acp_manager=None), "add native-only")
+    registry_cli.acp_registry(_session(None), "add native-only")
 
     assert "only npx and uvx" in capsys.readouterr().out
     assert not _acp_json(project).exists()
@@ -417,9 +436,9 @@ def test_add_refuses_a_binary_only_entry(project, monkeypatch, capsys):
 def test_a_saved_entry_is_loaded_by_a_later_manager(project, monkeypatch):
     _answer(monkeypatch, True)
 
-    registry_cli.acp_registry(SimpleNamespace(_acp_manager=None), "add fast-agent")
+    registry_cli.acp_registry(_session(None), "add fast-agent")
 
-    assert ACPManager.from_project(project).get_handle("fast-agent") is not None
+    assert ACPManager.from_project(project, project_trust=_trusted(project)).get_handle("fast-agent") is not None
 
 
 # ---------------------------------------------------------------------------
@@ -448,7 +467,7 @@ def _plain_output(capsys):
 
 
 def test_search_output_drops_control_and_bidi_characters(hostile, capsys):
-    registry_cli.acp_registry(SimpleNamespace(_acp_manager=None), "search evil")
+    registry_cli.acp_registry(_session(None), "search evil")
 
     out, found = _plain_output(capsys)
     assert "evil" in out and found == []
@@ -457,7 +476,7 @@ def test_search_output_drops_control_and_bidi_characters(hostile, capsys):
 def test_add_confirmation_drops_control_and_bidi_characters(hostile, monkeypatch, capsys):
     _answer(monkeypatch, False)
 
-    registry_cli.acp_registry(SimpleNamespace(_acp_manager=None), "add evil")
+    registry_cli.acp_registry(_session(None), "add evil")
 
     out, found = _plain_output(capsys)
     assert "Command:" in out and found == []
@@ -490,3 +509,24 @@ def test_a_writer_waits_for_the_config_lock(tmp_path, agents):
 
     assert errors == []
     assert set(json.loads(_acp_json(tmp_path).read_text())["servers"]) == {"auggie", "fast"}
+
+
+def test_add_in_an_untrusted_project_writes_the_file_but_registers_nothing(project, monkeypatch, capsys):
+    """The file is the user's to write; the session's manager gets no server
+    the project is not trusted to start (design §5.6)."""
+    from pathlib import Path
+
+    from agentao.trust import decide
+
+    mgr = _manager_with_running(project)
+    _answer(monkeypatch, True)
+    cli = SimpleNamespace(
+        _acp_manager=mgr,
+        agent=SimpleNamespace(project_trust=decide(Path.cwd(), mode="untrusted")),
+    )
+
+    registry_cli.acp_registry(cli, "add auggie aug")
+
+    assert "aug" in json.loads(_acp_json(project).read_text())["servers"]
+    assert mgr.get_handle("aug") is None
+    assert "withheld" in capsys.readouterr().out

@@ -9,13 +9,16 @@ the CLI and operator recovery paths.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from ..client import AcpServerNotFound
 from ..config import load_acp_client_config
 from ..models import AcpServerConfig, ServerState
 from ..process import ACPProcessHandle
 from .helpers import logger
+
+if TYPE_CHECKING:
+    from ...trust import TrustDecision
 
 
 class LifecycleMixin:
@@ -31,15 +34,18 @@ class LifecycleMixin:
         project_root: Optional[Path] = None,
         *,
         terminal_auth: bool = False,
+        project_trust: Optional["TrustDecision"] = None,
     ) -> "LifecycleMixin":
         """Load ``acp.json`` and build a manager with handles for every server.
 
         Args:
             project_root: Forwarded to :func:`load_acp_client_config`.
+            project_trust: Forwarded too: an untrusted project's servers
+                are not loaded (``None`` decides from the trust record).
             terminal_auth: Forwarded to the constructor — declare Terminal
                 Auth only when the host can run a terminal login.
         """
-        config = load_acp_client_config(project_root=project_root)
+        config = load_acp_client_config(project_root=project_root, project_trust=project_trust)
         return cls(config, terminal_auth=terminal_auth)
 
     def add_server(self, name: str, config: AcpServerConfig) -> None:

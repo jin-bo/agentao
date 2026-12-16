@@ -19,6 +19,7 @@ from agentao.cli.skills_picker import (
     build_skills_picker_app,
 )
 from agentao.skills.manager import SkillManager
+from agentao.trust import decide
 
 
 def _write_skill(skills_dir: Path, name: str, description: str = "A skill") -> None:
@@ -39,7 +40,7 @@ def _manager(tmp_path, names, disabled=()):
         cfg.parent.mkdir(parents=True, exist_ok=True)
         cfg.write_text(json.dumps({"disabled_skills": list(disabled)}), encoding="utf-8")
     with patch.multiple(_mod, _GLOBAL_SKILLS_DIR=g, _BUNDLED_SKILLS_DIR=tmp_path / "b"):
-        return SkillManager(working_directory=tmp_path)
+        return SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted"))
 
 
 def _on_disk(tmp_path):

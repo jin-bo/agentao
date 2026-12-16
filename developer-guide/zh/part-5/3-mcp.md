@@ -30,6 +30,8 @@
 <working_dir>/.agentao/mcp.json ← 项目级（仅可声明新 name，不能覆盖用户级同名条目）
 ```
 
+只有用户信任了项目，项目文件才会加载（[项目信任](/zh/cli/10-config-reference#project-trust)），即使加载，其中的 `trust` 字段也会被忽略。注入的 `mcp_registry=` 属于宿主自己，不受约束。
+
 ::: tip 为何仅可新增？
 项目级 `mcp.json` 一旦 checked-in 进 git，就可能被恶意（或意外）地把已知 server name（如 `github`）静默重定向到不同 transport 或 endpoint。冲突时打 warning + 跳过项目项。要解决，请改名项目项或移除用户级同名条目。
 :::

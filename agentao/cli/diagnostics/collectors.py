@@ -322,6 +322,44 @@ def _validate_mcp_server_fields(servers: Dict[str, Any]) -> List[str]:
     return messages
 
 
+def _project_trusted(root: Path) -> bool:
+    from ...trust import decide
+
+    return decide(root).trusted
+
+
+def _collect_trust(root: Path, report: DiagnosticReport) -> None:
+    """The project's trust state and what it withholds (design §5.1).
+
+    Read-only: the record is read, never written. A withheld project is a
+    warning, not an error, so ``doctor`` still exits 0 for it.
+    """
+    from ...trust import decide
+    from ..trust_ui import _state, project_resources
+
+    decision = decide(root)
+    counts = dict(project_resources(root).counts()) if decision.resources else {}
+    report.sections["trust"] = {
+        "project_root": str(decision.project_root),
+        "state": _state(decision),
+        "trusted": decision.trusted,
+        "saved": decision.saved,
+        "resources": list(decision.resources),
+        "counts": counts,
+        "problem": decision.problem,
+    }
+    if decision.problem and decision.resources:
+        report.add(Finding(level="warning", area="trust",
+                           message=f"project trust cannot be checked: {decision.problem}",
+                           source=str(decision.project_root)))
+    elif decision.resources and not decision.trusted:
+        what = ", ".join(f"{n} {label}" for label, n in counts.items()) or ", ".join(decision.resources)
+        report.add(Finding(level="warning", area="trust",
+                           message=f"project not trusted ({_state(decision)}): {what} withheld; "
+                                   "`agentao trust allow` trusts it",
+                           source=str(decision.project_root)))
+
+
 def _collect_mcp(wd: Path, report: DiagnosticReport) -> None:
     """Validate MCP config files and report server counts."""
     from ...paths import user_root
@@ -337,6 +375,8 @@ def _collect_mcp(wd: Path, report: DiagnosticReport) -> None:
         "project_path": str(project_path),
         "project_status": "absent",
         "project_server_count": 0,
+        # The project file's servers load only for a trusted project.
+        "project_trusted": _project_trusted(wd),
     }
     server_names: Dict[str, set] = {"user": set(), "project": set()}
 

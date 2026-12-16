@@ -51,7 +51,8 @@ def project(tmp_path) -> Path:
 
 
 @pytest.mark.parametrize("rel", [
-    ".agentao/mcp.json", ".agentao/acp.json", ".agentao/plugins", ".agentao/skills", "skills", ".env",
+    ".agentao/mcp.json", ".agentao/acp.json", ".agentao/plugins", ".agentao/skills", "skills",
+    ".agentao/skills_config.json",
 ])
 def test_each_gated_resource_makes_a_project_ask(tmp_path, user, rel):
     root = tmp_path / "p"
@@ -64,6 +65,16 @@ def test_each_gated_resource_makes_a_project_ask(tmp_path, user, rel):
     decision = decide(root, record=user)
     assert decision.resources == (rel,)
     assert decision.needs_prompt and not decision.trusted
+
+
+def test_a_dotenv_alone_does_not_ask_before_t4(tmp_path, user):
+    """The CLI still loads ``.env`` before the decision (T4 gates it), so no
+    surface may list it as withheld: it is not in ``GATED`` until then."""
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / ".env").write_text("X=1\n", encoding="utf-8")
+    decision = decide(root, record=user)
+    assert decision.resources == () and not decision.needs_prompt
 
 
 def test_instructions_settings_and_a_bare_agentao_do_not_ask(tmp_path, user):
@@ -375,6 +386,31 @@ def test_without_agentao_the_root_is_the_repository_then_the_directory(tmp_path)
     loose = tmp_path / "loose"
     loose.mkdir()
     assert resolve_project_root(loose) == Path(os.path.realpath(loose))
+
+
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX ownership")
+def test_the_walk_stops_below_a_directory_another_user_owns(tmp_path, monkeypatch):
+    """A ``.agentao`` or ``.git`` planted in a shared directory is never found."""
+    shared = tmp_path / "shared"
+    (shared / ".agentao").mkdir(parents=True)
+    _git(shared)
+    work = shared / "work" / "sub"
+    work.mkdir(parents=True)
+    real_stat = os.stat
+    other = os.getuid() + 1
+
+    def stat(path, *a, **k):
+        st = real_stat(path, *a, **k)
+        if Path(path) == Path(os.path.realpath(shared)):
+            return os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, other, *tuple(st)[5:]))
+        return st
+
+    monkeypatch.setattr("agentao.trust.decision.os.stat", stat)
+    assert resolve_project_root(work) == Path(os.path.realpath(work))
+    # the working directory itself is always checked, whoever owns it
+    assert resolve_project_root(shared) == Path(os.path.realpath(shared))
+    # an explicit root is used as is
+    assert resolve_project_root(work, explicit=True) == Path(os.path.realpath(work))
 
 
 def test_an_explicit_root_is_used_as_is(tmp_path):

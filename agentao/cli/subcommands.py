@@ -72,9 +72,10 @@ def _skill_list(args) -> None:
 
     # Default: show all discoverable skills (managed + unmanaged).
     from ..skills.manager import SkillManager
-    from ..skills.registry import _find_project_root
-    project_root = _find_project_root() or Path.cwd()
-    sm = SkillManager(working_directory=project_root)
+    from ..trust import decide, resolve_project_root
+    # The project's skills are listed only for a trusted project, as they load.
+    trust = decide(resolve_project_root(Path.cwd()))
+    sm = SkillManager(working_directory=trust.project_root, project_trust=trust)
     all_skills = sm.available_skills
 
     if getattr(args, "json_output", False):
@@ -332,7 +333,7 @@ def _load_and_register_plugins(agent) -> PluginLoadReport:
     from ..embedding.plugins.resolvers.agents import resolve_plugin_agents
     from ..embedding.plugins.resolvers.skills import resolve_plugin_entries
 
-    mgr = PluginManager(inline_dirs=_plugin_inline_dirs or None)
+    mgr = PluginManager(inline_dirs=_plugin_inline_dirs or None, project_trust=agent.project_trust)
     loaded = mgr.load_plugins()
     report = PluginLoadReport(
         discovery_warnings=list(mgr.get_warnings()),
@@ -394,9 +395,11 @@ def _load_and_register_plugins(agent) -> PluginLoadReport:
 
     from ..mcp.config import load_mcp_config
     from ..paths import user_root
+    trust = agent.project_trust
     base_mcp = load_mcp_config(
-        project_root=agent.working_directory,
+        project_root=trust.project_root,
         user_root=user_root(),
+        project_trust=trust,
     )
     merge_result = merge_plugin_mcp_servers(base_mcp, active_plugins)
     for err in merge_result.errors:
@@ -442,7 +445,7 @@ def handle_plugins_command(cli, args: str) -> None:
 
     sub, _rest = split_subcommand(args, default="list", lower=True)
     if sub == "list":
-        _handle_plugins_interactive()
+        _handle_plugins_interactive(getattr(getattr(cli, "agent", None), "project_trust", None))
     elif sub == "hooks":
         report = getattr(cli, "_plugin_load_report", None)
         console.print("\n" + escape("\n".join(hooks_report_lines(report))) + "\n")
@@ -451,12 +454,16 @@ def handle_plugins_command(cli, args: str) -> None:
         console.print("[dim]Usage: /plugins [list|hooks][/dim]\n")
 
 
-def _handle_plugins_interactive() -> None:
-    """Handle the interactive ``/plugins`` command."""
+def _handle_plugins_interactive(project_trust=None) -> None:
+    """Handle the interactive ``/plugins`` command.
+
+    ``project_trust`` is the session's decision, so the list shows what the
+    session loaded; ``None`` (no session) reads the record.
+    """
     from ..embedding.plugins.diagnostics import build_diagnostics
     from ..embedding.plugins.manager import PluginManager
 
-    mgr = PluginManager(inline_dirs=_plugin_inline_dirs or None)
+    mgr = PluginManager(inline_dirs=_plugin_inline_dirs or None, project_trust=project_trust)
     loaded = mgr.load_plugins()
     diag = build_diagnostics(loaded, mgr.get_warnings(), mgr.get_errors())
     console.print(diag.format_report())

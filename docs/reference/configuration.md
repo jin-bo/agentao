@@ -19,14 +19,15 @@ User-facing configuration files (the surfaces you may hand-edit):
 | 1 | LLM env | `.env` (cwd) | shell env | `dotenv.load_dotenv` → `discover_llm_kwargs` | — (see `.env.example`) |
 | 2 | Runtime mode + builtin agents | `.agentao/settings.json` | — | `embedding/factory.py::_load_settings`, `plan/controller.py::_load_settings` | [developer guide 5.4](../../developer-guide/en/part-5/4-permissions.md) |
 | 3 | Tool permissions | — *(user-only; project file is ignored)* | `~/.agentao/permissions.json` | `permissions.py::PermissionEngine` | [developer guide 5.4](../../developer-guide/en/part-5/4-permissions.md) |
-| 4 | MCP servers | `.agentao/mcp.json` *(add-only — cannot override user-scope names)* | `~/.agentao/mcp.json` | `mcp/FileBackedMCPRegistry` (see `mcp/config.py`) | `CLAUDE.md` § MCP |
-| 5 | ACP subagents | `.agentao/acp.json` | — *(project-only)* | `acp_client/config.py` | [CLI 8 · `/acp`](../../developer-guide/en/cli/8-mcp-acp-plugins.md) / [developer guide 3.4](../../developer-guide/en/part-3/4-reverse-acp-call.md) |
+| 4 | MCP servers | `.agentao/mcp.json` *(trusted project only, §12; add-only — cannot override user-scope names)* | `~/.agentao/mcp.json` | `mcp/FileBackedMCPRegistry` (see `mcp/config.py`) | `CLAUDE.md` § MCP |
+| 5 | ACP subagents | `.agentao/acp.json` *(trusted project only, §12)* | — *(project-only)* | `acp_client/config.py` | [CLI 8 · `/acp`](../../developer-guide/en/cli/8-mcp-acp-plugins.md) / [developer guide 3.4](../../developer-guide/en/part-3/4-reverse-acp-call.md) |
 | 6 | Skills disable list | `.agentao/skills_config.json` | — | `skills/manager.py` | [developer guide 5.2](../../developer-guide/en/part-5/2-skills.md) |
 | 7 | Project instructions | `AGENTAO.md` (cwd), else `AGENTS.md` | — | `prompts/helpers.py::load_project_instructions` | [developer guide 5.6](../../developer-guide/en/part-5/6-system-prompt.md) |
 | 8 | Memory store | `.agentao/memory.db` | `~/.agentao/memory.db` | `memory/manager.py::MemoryManager` | [developer guide 5.5](../../developer-guide/en/part-5/5-memory.md) |
 | 9 | Run spec (`agentao run`) | any path passed to `--spec` (or stdin) | — | `cli/run_models.py::RunSpec`, `cli/run_template.py::render_spec` | [run-spec-parameters.md](../design/run-spec-parameters.md) |
 | 10 | Plugin hooks | `<plugin>/hooks/hooks.json`, or inline/declared via the plugin manifest's `hooks` | — *(travels with the plugin)* | `embedding/plugins/manager.py` (discovery) → `plugins/hooks/_parser.py` (parse) | §11 below; Developer Guide §5.7 |
 | 11 | LLM login (ACP sessions) | — | `~/.agentao/llm.json` *(written by `agentao --login`)* | `embedding/llm_config.py::resolve_session_llm_config` | §2a below; [developer guide 3.2 · Provider configuration and login](../../developer-guide/en/part-3/2-agentao-as-server.md) |
+| 12 | Project trust | — *(never under the project)* | `~/.agentao/trusted_projects.json` | `trust/record.py::TrustRecord`, `trust/decision.py::decide` | §12 below; [CLI 10 · Project trust](../../developer-guide/en/cli/10-config-reference.md#project-trust) |
 
 Internal state files (auto-managed; documented for awareness, not for editing):
 
@@ -45,7 +46,7 @@ Internal state files (auto-managed; documented for awareness, not for editing):
 **Precedence rules** (applies only to surfaces with both project and user variants):
 
 - **Permissions** — user-scope file is the *only* rule source. A project-scope `.agentao/permissions.json` is **ignored** with a warning (a checked-in `{"tool": "*", "action": "allow"}` would defeat the user policy on the first match). After custom user rules, the active mode's **preset rules** run last (except in `full-access` / `plan` modes, where presets run **first** and cannot be overridden).
-- **MCP** — both files are read. **Add-only for project scope**: a project entry may declare a *new* server name, but cannot override a user entry with the same name (warning + skip on collision). This prevents a checked-in `mcp.json` from silently redirecting a known server name (e.g. `github`) to a different transport.
+- **MCP** — both files are read; the project file only for a trusted project (§12), and its `trust` fields never count. **Add-only for project scope**: a project entry may declare a *new* server name, but cannot override a user entry with the same name (warning + skip on collision). This prevents a checked-in `mcp.json` from silently redirecting a known server name (e.g. `github`) to a different transport.
 - **Memory** — project DB and user DB are read **independently**; both are visible in the prompt. Project does not override user.
 - All other user-facing surfaces are project-only — no merge.
 
@@ -444,7 +445,7 @@ Full ACP semantics → [CLI 8 · `/acp`](../../developer-guide/en/cli/8-mcp-acp-
 
 ## 7. `.agentao/skills_config.json` — disabled-skills list
 
-- **Path.** `<cwd>/.agentao/skills_config.json` (project-only).
+- **Path.** `<project root>/.agentao/skills_config.json` (project-only). Read only for a trusted project (§12); an untrusted project's file is ignored, and `/skills disable|enable` there changes the session only.
 - **Loader.** `skills/manager.py`.
 - **Failure mode.** Missing file → silent. Unreadable, not a regular file (a directory or a named pipe), not valid UTF-8, malformed JSON, a top-level value that is not an object, or a `disabled_skills` value that is not an array → a warning naming the path, then the default (no skills disabled); non-string entries inside the array are dropped with a warning and the rest are kept. Read as `utf-8-sig`, so a BOM'd file loads. The warning goes to the `agentao` logger: it reaches the terminal only while no handler is attached yet (Python's `lastResort`), which in practice covers the `settings.json` reads but **not** `mcp.json` / `skills_config.json`, both of which are read after the LLM client attaches its file handler — those land in `agentao.log`. `agentao doctor` surfaces all of them.
 - **Write mode.** `/skills disable` and `/skills enable` do a read-modify-write of **one name**, under a `filelock` on `skills_config.json.lock` (10s, the same protocol `skills/registry.py` uses) that spans the read *and* the write, then swap the file in via a temp file and `os.replace`. Every other disabled name, and every other key in the file, survives — including ones a second agentao process wrote after this one started; "already disabled" / "is not disabled" is answered from the file, not from the set this process read at construction. The write path parses **strictly**, unlike the load above: malformed JSON, a non-object top level, a non-array `disabled_skills`, a non-string entry inside it, or a decode error each **refuse the write** and return an error naming the path — the lenient view the loader falls back to would, written back, delete exactly the names the file holds. A lock timeout or a failed write does the same. On any of those the file, the in-memory set and the active skills are all left untouched, and nothing reports success. The lock binds agentao processes following this protocol; a text editor saving the file at the same moment is outside it.
@@ -739,6 +740,72 @@ ends only the v1 group: the profile's "every matching handler runs" rule exists
 for handlers with side effects. A `Stop` hook's reentry cap follows the
 contract of the rule that produced the continuation — 8 under the profile,
 3 under `agentao-v1`.
+
+## 12. Project trust — `trusted_projects.json`
+
+**Path:** `~/.agentao/trusted_projects.json` (user scope only; never read from a project). Written `0600`, under a file lock, by atomic replace.
+**Loader:** `agentao/trust/` — `record.py::TrustRecord`, `decision.py::decide` / `resolve_project_root`. Design: [`docs/design/project-trust-gate.md`](../design/project-trust-gate.md).
+
+### Schema
+
+```json
+{"version": 1, "projects": {"/abs/real/path": {"trusted": true, "path": "/path/as/given"}}}
+```
+
+| Saved | Gated project resources | |
+|---|---|---|
+| no entry (undecided) | not loaded | |
+| `"trusted": true` | loaded, including what later updates add | |
+| `"trusted": false` | not loaded | the user refused; not asked again |
+| file damaged (not JSON, unknown `version`, an entry without a boolean `trusted`) | not loaded | the file is never overwritten; fix or remove it |
+
+The key is the project root's real path (symlinks resolved; case-folded on a case-insensitive filesystem). A decision is never inherited from a parent directory.
+
+### What it gates
+
+One decision per session, taken before these loaders run, and shared by every loader and every command that edits or checks these files. (The CLI still loads the project `.env` and `settings.json` earlier; they move in T4.) To name what it withholds, the MCP and ACP loaders parse an untrusted project's file; nothing in it is expanded, started or registered.
+
+| Project resource | Loader | Untrusted |
+|---|---|---|
+| `.agentao/mcp.json` | `mcp/config.py::load_mcp_config` | servers dropped before the merge and `$VAR` expansion; names logged |
+| `.agentao/plugins/`, `.agentao/plugins_config.json` | `embedding/plugins/manager.py::PluginManager` | not discovered; cannot shadow or re-enable a user plugin |
+| `.agentao/acp.json` | `acp_client/config.py::load_acp_client_config` | empty config; asked again on each reload and at every ACP start, restart, login and task |
+| `.agentao/skills/`, `<root>/skills/` | `skills/manager.py::SkillManager` | not scanned; asked again by `reload_skills()` |
+| `.agentao/skills_config.json` | `skills/manager.py::SkillManager` | ignored; `/skills disable|enable` holds for the session and writes nothing |
+
+A trusted project's `mcp.json` entries, and the MCP servers of its project plugins, load **without** their `trust` field: a project can never skip tool confirmation.
+
+### The project root
+
+`resolve_project_root()`: the nearest directory with a `.git` or a `.agentao` holding project configuration (one with only runtime state such as `memory.db`, `sessions/` or a `settings.json` written by `/mode` or `/replay` does not count), walking up from the working directory; the walk stops below the user's home and, on POSIX, below an ancestor another user owns; with nothing found, the working directory. A bare `Agentao(working_directory=...)` uses that directory as the root as is; `build_from_environment()` (the CLI, `agentao run`, ACP sessions) walks up. Commands that edit or check a gated file (`/mcp add|remove`, `/mcp verbose`, `/acp registry add`, `/crystallize`, `agentao skill install`, `doctor`) use this root; the shell and file tools use `working_directory`.
+
+### Hosts
+
+`Agentao(project_trust=...)` and `build_from_environment(project_trust=...)` take a mode or an `agentao.trust.TrustDecision`:
+
+| Value | Decision |
+|---|---|
+| `"record"` | the user's record (**the default of `build_from_environment()`**) |
+| `"trusted"` | trusted for this session; the record is not written |
+| `"untrusted"` | not trusted (**the default of a bare `Agentao(...)`**, which logs a warning naming what it skipped) |
+| a `TrustDecision` | used as is, e.g. one from `decide(root, mode=...)` |
+
+Another string raises `ValueError`, another type `TypeError`. An injected `mcp_registry=` or `skill_manager=` is the host's own and is not gated. A host that moves a running agent to a new decision calls `agent.skill_manager.adopt_project_trust(decision)`, which rescans and applies the project's `skills_config.json` with the change (a decision for another project root raises `ValueError`, changing nothing). A `SkillManager` binds its decision to the real path of the root it scans: construction refuses another project's decision the same way, and one reached through a link is rebound to that real root, so a later reload never follows the link elsewhere. An explicit `skills_dir=` is the host's and is not checked. MCP servers and plugins load only at construction; `McpClientManager.project_servers` names the servers whose config came from the project's `mcp.json` (from `load_mcp_config(project_names=)` or `FileBackedMCPRegistry.project_servers`), empty for any other registry.
+
+### Interfaces
+
+| Surface | Decision |
+|---|---|
+| `agentao` in a terminal | the record; undecided with something gated asks first: trust (saved), this session only (not saved), not now, never (saved) |
+| `agentao` without a terminal | the record; never asks |
+| `/new`, `/clear`, `/sessions resume` | the next session takes the record (skills rescanned; MCP servers and plugins only at a restart). While the session holds project resources the record no longer allows (a session-only grant, trust revoked since), ask first: trust (saved), the new session only, or stay (the switch is cancelled) |
+| `/trust allow`, `/trust revoke`, `agentao trust allow|revoke [PATH]` | save the decision; it applies from the next session |
+| `agentao run` | the record; `--trust-project` (a flag, never a spec field) trusts this run only. Withheld names go to stderr and the JSON `withheld` field |
+| `agentao --acp --stdio --trust-project PATH` (repeatable) | per session: trusted when the root resolved from the session `cwd` is exactly one of these roots, else the record. A client cannot grant trust; its `mcpServers` are not gated |
+| `agentao doctor` | reads the record, never writes it |
+| `agentao trust revoke PATH` for a deleted or moved project | removes the entry saved under that path |
+
+`.env` is not in `GATED` yet: the CLI still loads it before the decision, and T4 adds it with the gate.
 
 ---
 

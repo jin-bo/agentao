@@ -49,6 +49,14 @@ from agentao.acp_client.models import ServerState
 
 from .support.acp_client import make_interaction_mock_manager as _make_mgr
 
+
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
+
 # Fakes that never crash on launch: see ``acp_short_startup_window`` in conftest.py.
 pytestmark = pytest.mark.usefixtures("acp_short_startup_window")
 
@@ -796,7 +804,7 @@ class TestLegacyConfigRejection:
             },
         }))
         with pytest.raises(AcpConfigError) as exc_info:
-            load_acp_client_config(project_root=tmp_path)
+            load_acp_client_config(project_root=tmp_path, project_trust=_trusted(tmp_path))
         assert "nonInteractivePolicy" in str(exc_info.value)
 
     def test_new_structured_shape_is_accepted(

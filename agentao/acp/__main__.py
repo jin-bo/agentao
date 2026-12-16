@@ -9,7 +9,7 @@ As subsequent issues land, each adds its own ``register(server)`` call below.
 """
 
 import sys
-from typing import Optional
+from typing import Optional, Tuple
 
 from . import (
     agentao_set_model,
@@ -74,7 +74,7 @@ def _ensure_acp_utf8_stdio() -> None:
         raise SystemExit(1)
 
 
-def main(resume: Optional[str] = None) -> None:
+def main(resume: Optional[str] = None, trusted_roots: Tuple[str, ...] = ()) -> None:
     """Start the ACP stdio server.
 
     ``resume`` mirrors the interactive ``--resume`` flag for ACP mode
@@ -95,7 +95,7 @@ def main(resume: Optional[str] = None) -> None:
         ResumeDirective(session_id=resume or None) if resume is not None else None
     )
     # attaches to real sys.stdin / sys.stdout with guards
-    server = AcpServer(resume_directive=resume_directive)
+    server = AcpServer(resume_directive=resume_directive, trusted_roots=trusted_roots)
     initialize.register(server)
     session_new.register(server)
     session_prompt.register(server)

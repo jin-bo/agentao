@@ -3,7 +3,8 @@
 - :class:`FileBackedMCPRegistry` is the CLI/ACP default and matches the
   pre-Protocol behavior (reads ``<wd>/.agentao/mcp.json`` plus
   ``~/.agentao/mcp.json``; user wins on name collision, project entries
-  may only declare new server names; env vars expanded).
+  may only declare new server names, and load only for a trusted project;
+  env vars expanded).
 - :class:`InMemoryMCPRegistry` is the programmatic counterpart for
   embedded hosts and tests; it holds a dict and returns a copy.
 
@@ -16,9 +17,12 @@ abstract Protocol they satisfy lives in
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, Optional
+from typing import TYPE_CHECKING, Dict, FrozenSet, Optional, Set
 
 from .config import McpServerConfig, load_mcp_config
+
+if TYPE_CHECKING:
+    from ..trust import TrustDecision
 
 
 class FileBackedMCPRegistry:
@@ -38,15 +42,27 @@ class FileBackedMCPRegistry:
         *,
         project_root: Path,
         user_root: Optional[Path] = None,
+        project_trust: Optional["TrustDecision"] = None,
     ) -> None:
         self._project_root = Path(project_root)
         self._user_root = Path(user_root) if user_root is not None else None
+        # The session's decision; ``None`` decides on each read (see
+        # ``load_mcp_config``). Project servers load only when trusted.
+        self._project_trust = project_trust
+        #: The names the last :meth:`list_servers` took from the project's
+        #: ``mcp.json`` (after the trust gate and the user-wins merge).
+        self.project_servers: FrozenSet[str] = frozenset()
 
     def list_servers(self) -> Dict[str, McpServerConfig]:
-        return load_mcp_config(
+        names: Set[str] = set()
+        servers = load_mcp_config(
             project_root=self._project_root,
             user_root=self._user_root,
+            project_trust=self._project_trust,
+            project_names=names,
         )
+        self.project_servers = frozenset(names)
+        return servers
 
 
 class InMemoryMCPRegistry:

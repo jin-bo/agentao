@@ -149,6 +149,11 @@ def _attach_run_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_const", const=False,
     )
     parser.add_argument(
+        "--trust-project", dest="trust_project", action="store_true", default=False,
+        help="Trust the project's MCP servers, plugins, ACP servers and skills for "
+             "this run only, without saving the decision (CI on your own checkout).",
+    )
+    parser.add_argument(
         "--param", dest="params", action="append", default=None,
         metavar="KEY=VALUE",
         help="Set a spec parameter. Repeatable. Example: --param depth=deep",
@@ -575,12 +580,46 @@ def _fail_built(
             error=RunErrorEnvelope(type=error_type, message=message),
             tool_calls=0,
             warnings=warnings,
+            withheld=_withheld(agent),
         ), output_format)
         if signals is not None:
             signals.result_code = exit_code
     finally:
         agent.close()
     return exit_code
+
+
+def _withheld(agent: Any) -> Dict[str, List[str]]:
+    """The project resources this run did not load, by kind (names only)."""
+    from ..trust import TrustDecision
+    from .trust_ui import project_resources
+
+    decision = getattr(agent, "project_trust", None)
+    if not isinstance(decision, TrustDecision) or decision.trusted or not decision.resources:
+        return {}
+    try:
+        return project_resources(decision.project_root).names()
+    except Exception:
+        return {}
+
+
+def _report_withheld(agent: Any, warnings: List[str]) -> None:
+    """Say on stderr, and in ``warnings``, what an untrusted project withheld."""
+    withheld = _withheld(agent)
+    if not withheld:
+        return
+    from ..security.terminal_text import sanitize_terminal_text
+
+    # The names come from the project's files: no control or bidi characters
+    # reach the terminal.
+    what = "; ".join(
+        f"{kind.replace('_', ' ')}: {', '.join(sanitize_terminal_text(str(n)) for n in names)}"
+        for kind, names in withheld.items()
+    )
+    message = (f"project not trusted, withheld: {what} "
+               "(--trust-project trusts it for this run; `agentao trust allow` saves it)")
+    warnings.append(message)
+    sys.stderr.write(f"agentao run: {message}\n")
 
 
 def _execute_with_args(args: argparse.Namespace) -> int:
@@ -695,7 +734,11 @@ def _execute_with_args(args: argparse.Namespace) -> int:
                 output_format,
             )
 
-    return _run_pipeline(spec, output_format=output_format, warnings=warnings)
+    # Never from the spec: a spec file can live in the repository it would grant.
+    return _run_pipeline(
+        spec, output_format=output_format, warnings=warnings,
+        trust_project=bool(getattr(args, "trust_project", False)),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -708,6 +751,7 @@ def _run_pipeline(
     *,
     output_format: str,
     warnings: List[str],
+    trust_project: bool = False,
 ) -> int:
     """Run *spec* with SIGINT / SIGTERM routed to the run's token throughout.
 
@@ -725,7 +769,7 @@ def _run_pipeline(
     try:
         return _run_pipeline_with_token(
             spec, signals=signals, output_format=output_format,
-            warnings=warnings,
+            warnings=warnings, trust_project=trust_project,
         )
     finally:
         _restore_signal_handlers(prev_sigint, prev_sigterm)
@@ -737,6 +781,7 @@ def _run_pipeline_with_token(
     signals: _RunSignals,
     output_format: str,
     warnings: List[str],
+    trust_project: bool = False,
 ) -> int:
     token = signals.token
     # Local imports keep ``agentao --help`` snappy and avoid pulling
@@ -780,6 +825,8 @@ def _run_pipeline_with_token(
         transport=transport,
         replay_config=replay_config,
         bg_store=None,
+        # The record decides (design §5.2); ``--trust-project`` grants this run only.
+        project_trust="trusted" if trust_project else "record",
     )
     if spec.model is not None:
         factory_kwargs["model"] = spec.model
@@ -917,6 +964,7 @@ def _run_pipeline_with_token(
                     signals=signals,
                 )
 
+        _report_withheld(agent, warnings)
         try:
             _load_and_register_plugins(agent)
         except Exception as exc:
@@ -1131,6 +1179,7 @@ def _run_pipeline_with_token(
         thinking=sent_thinking(agent.llm),
         denials=[RunDenial(**d) for d in transport.denials],
         warnings=warnings,
+        withheld=_withheld(agent),
     )
 
     # SessionEnd runs BEFORE the emit, not after it. The old order made a

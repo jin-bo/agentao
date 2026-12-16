@@ -51,6 +51,8 @@ agentao run --prompt "总结当前目录" --format json
 
 `--spec` 与管道 stdin 互斥，同时给会以退出码 `2` 失败。
 
+**项目信任。** 运行按你已保存的[项目信任](/zh/cli/10-config-reference#project-trust)决定执行，从不询问。在你尚未信任的项目里，它的 MCP 服务器、插件、ACP 服务器和 skill 被暂缓：运行会在 stderr、`warnings` 和 `withheld` 中列出它们，然后在没有它们的情况下继续（只由项目提供的 `skills:` 条目因此会作为缺失的 skill 以 `2` 退出）。`--trust-project` 只对本次运行信任项目，不保存任何内容。它只能在命令行上给出：spec 文件可能就放在它要信任的仓库里，所以不能设置它。
+
 ### M0 spec 结构
 
 ```yaml
@@ -218,9 +220,12 @@ agentao run --spec .agentao/runs/review-changes.yaml
   "tool_calls": 7,
   "thinking": "high",
   "denials": [],
-  "warnings": []
+  "warnings": [],
+  "withheld": {}
 }
 ```
+
+`withheld`（0.5.27）按类别（`mcp_servers`、`plugins`、`acp_servers`、`skills`、`skill_settings`）列出因项目未受信任而未加载的项目资源名称。项目受信任或没有受约束的内容时为 `{}`。它从不改变 `status` 或退出码。
 
 `usage` 是本次运行各个 LLM 请求上报用量的总和：agent 自己的调用、它的压缩摘要请求，以及——自 0.5.1 起——它委派出去的每个**前台子代理**（此前子代理的请求不计入任何地方，所以有委派的运行会少报）。**`usage` 是一份快照，在写出 envelope 的那一刻读取**，写出之后不会再修订。自 0.5.6 起，`agentao run` 完全不提供后台子代理（它的工厂传入 `bg_store=None`，schema 里没有 `run_in_background`）：这一轮结束进程就退出，而后台 worker 是 daemon 线程，会随之被截断。因此一次运行委派出去的子代理都是前台的，在写出 envelope 之前就已结束并计入。需要按子代理拆分的数字时，宿主应改读 `SubagentLifecycleEvent.usage`。`prompt_tokens` 含缓存命中的输入，而 provider 对这部分按另一个价格计费；`cache_read_tokens` 与 `cache_creation_tokens`（0.5.1）说明其中有多少 —— 它们是 `prompt_tokens` **之中**的一部分，不是额外相加的量，也不会在 `total_tokens` 里再算一次。`reasoning_tokens`（0.5.15）同样是 `completion_tokens` **之中**的一部分：模型用于思考的输出，推理模式的 provider 按输出计费但不显示。Chat Completions（`completion_tokens_details.reasoning_tokens`）和 `openai-responses`（`output_tokens_details.reasoning_tokens`）会给出它。`anthropic-messages` 上为 0，因为 `output_tokens` 已含思考部分，没有单独的计数。Agentao 只报这些量，不套任何价格。流中失败的请求按服务端当时**已上报**的量计入（0.5.2）：在 `anthropic-messages` 线路上那是完整的输入量，流的第一个事件里就给了；Chat Completions 的 usage 只在最后一个 chunk 里，流在那之前断掉就什么也加不上。一次失败的尝试和随后的重试是两个请求，都会计入。上报不等于计费 —— 请把 `usage` 当用量，不要当账单。
 
@@ -281,9 +286,12 @@ agentao --resume a1b2c3
 agentao --acp --stdio
 agentao --acp --resume               # 第一个 session/new 恢复最近会话
 agentao --acp --resume <SESSION_ID>  # 第一个 session/new 恢复指定会话
+agentao --acp --stdio --trust-project ~/src/repo   # 信任这个项目根下的会话（可重复）
 ```
 
 这会把 Agentao 作为 ACP stdio JSON-RPC server 启动，供 IDE、宿主进程或其他 agent 调用。`--stdio` 当前只在 `--acp` 下有效。加上 `--resume` 会装载一个一次性指令，由第一个 `session/new` 消费来注入并重放持久化会话（任何未命中都降级为全新会话）。见 [3.2 Agentao 作为 ACP Server → 启动时恢复会话](/zh/part-3/2-agentao-as-server#启动时恢复会话)。
+
+每个会话按其 `cwd` 所在项目根取得[项目信任](/zh/cli/10-config-reference#project-trust)决定。`--trust-project PATH` 在本服务器进程内只信任恰好这个根目录，不保存任何内容；其他项目里的会话（包括嵌套在其中、带自己 `.git` 的项目）按已保存的决定执行。客户端不能授予信任，它自己的 `mcpServers` 不受约束。`PATH` 必须是目录，且该参数需要 `--acp`。
 
 ## `--plugin-dir` — 临时加载插件
 

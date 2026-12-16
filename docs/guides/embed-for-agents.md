@@ -136,6 +136,14 @@ The other defaults (`memory_manager`, `mcp_registry`) are in the table in
 > breaking change from the old SSE default. Schema + migration note:
 > [Configuration → `mcp.json`](../reference/configuration.md#5-mcpjson--mcp-server-registry).
 
+> **Project trust.** A project's `.agentao/mcp.json`, plugins, `acp.json` and
+> skills load only when the project is trusted. A bare `Agentao(...)` defaults
+> to `project_trust="untrusted"` (it logs what it skipped);
+> `build_from_environment()` defaults to `"record"`, the user's saved decision.
+> Pass `project_trust="trusted"` for a workdir you control. Your injected
+> `mcp_registry=` / `skill_manager=` are not gated.
+> [Configuration §12](../reference/configuration.md#12-project-trust--trusted_projectsjson).
+
 Need a request param the closed build does not expose — `reasoning_effort`,
 `top_p`, `seed`, `response_format`, a provider-specific field? Pass the
 **keyword-only** `extra_body=` (forwarded verbatim to the SDK's
