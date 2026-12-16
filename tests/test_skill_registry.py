@@ -384,21 +384,25 @@ class TestResolveDefaultScope:
         assert resolve_default_scope(tmp_path) == "project"
 
     def test_project_with_agentao_dir(self, tmp_path):
-        (tmp_path / ".agentao").mkdir()
+        (tmp_path / ".agentao" / "skills").mkdir(parents=True)
         assert resolve_default_scope(tmp_path) == "project"
 
-    def test_global_when_empty(self, tmp_path):
-        # The walk-up reaches the filesystem root, so "no marker anywhere" depends on
-        # the machine: a stray /tmp/.agentao, or a --basetemp inside a checkout, makes
-        # the answer "project" whatever tmp_path holds (#463). Look for one without
-        # going through the function under test, and say which one when skipping.
-        home = registry_mod.user_home().resolve()
-        for parent in tmp_path.resolve().parents:
-            for marker in registry_mod._PROJECT_MARKERS:
-                if parent == home and marker in registry_mod._HOME_SKIP:
-                    continue
-                if (parent / marker).exists():
-                    pytest.skip(f"an ancestor of tmp_path is a project root: {parent / marker}")
+    def test_global_when_empty(self, tmp_path, monkeypatch):
+        # The walk stops below the user's home: with home just above tmp_path,
+        # nothing outside tmp_path can make the answer "project" (#463).
+        from agentao.trust import decision
+
+        monkeypatch.setattr(decision, "_home", lambda: tmp_path.parent.resolve())
+        assert resolve_default_scope(tmp_path) == "global"
+
+    def test_runtime_state_alone_is_not_a_project(self, tmp_path, monkeypatch):
+        """A ``.agentao`` Agentao wrote for its own state (``memory.db``) does
+        not make a project, as the trust walk decides (design §5.0)."""
+        from agentao.trust import decision
+
+        monkeypatch.setattr(decision, "_home", lambda: tmp_path.parent.resolve())
+        (tmp_path / ".agentao").mkdir()
+        (tmp_path / ".agentao" / "memory.db").touch()
         assert resolve_default_scope(tmp_path) == "global"
 
 

@@ -15,6 +15,7 @@ This is a CLI-centric **index** to every config file the CLI reads. The schema r
 | **Skill enable/disable** | `.agentao/skills_config.json` | — | `/skills enable`, `/skills disable`, `/skills manage` | [§7](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#7-skills_configjson--per-project-skill-enabledisable) |
 | **Project instructions** | `AGENTAO.md` (cwd), else `AGENTS.md` | — | system prompt every turn | [§8](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#8-agentaomd--project-instructions) |
 | **Memory store** | `.agentao/memory.db` | `~/.agentao/memory.db` | `/memory`, `save_memory` tool | [§9](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#9-memorydb--persistent-memory-store) |
+| **Project trust** | — *(never under the project)* | `~/.agentao/trusted_projects.json` | project MCP, plugins, ACP, skills | [Project trust](#project-trust) |
 
 ## "Where do I change X?" cheat-sheet
 
@@ -65,6 +66,25 @@ Three things to know:
 3. **Memory is independent per scope.** Project DB and user DB are both injected into the prompt; project doesn't override user. Use `/memory user` and `/memory project` to inspect each.
 
 For the full precedence rules see [`docs/reference/configuration.md` §1](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#1-configuration-surfaces-at-a-glance).
+
+## Project trust
+
+A repository can ship configuration that starts programs on your machine: MCP servers, plugins (hooks, plugin MCP servers), ACP servers and skills. Agentao loads these from a project only after **you** trust the project. Instructions (`AGENTAO.md`, `AGENTS.md`) and project agents still load.
+
+| Gated in a project | Untrusted project |
+|---|---|
+| `.agentao/mcp.json` | servers withheld, named in `agentao.log` |
+| `.agentao/plugins/`, `.agentao/plugins_config.json` | plugins withheld; cannot replace or re-enable your plugins |
+| `.agentao/acp.json` | servers not listed, routed to or started |
+| `.agentao/skills/`, `skills/` | skills withheld; cannot replace your skills |
+| `.agentao/skills_config.json` | ignored; cannot disable your skills |
+
+- **The decision is per project directory and is yours.** It is saved in `~/.agentao/trusted_projects.json`, never under the project. Trusting a project also covers its later updates (a `git pull` that adds a server loads it). Trust is never inherited from a parent directory.
+- **The project root** is the nearest directory with a `.agentao` or a `.git`, walking up from where you start Agentao. A `.agentao` that holds only what Agentao writes there itself (`memory.db`, `sessions/`, …) does not count. The walk stops below your home directory and, on Linux and macOS, below a directory another user owns.
+- **A project's `"trust": true` is always ignored**, in its `mcp.json` and on its project plugins' MCP servers. To run a project server's tools without confirmation, add an allow rule in `~/.agentao/permissions.json`.
+- **Your own configuration is unchanged**: `~/.agentao/mcp.json`, `~/.agentao/plugins/`, `~/.agentao/skills/`.
+
+Schema and behaviour: [`docs/reference/configuration.md` §12](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#12-project-trust--trusted_projectsjson). Design: [`docs/design/project-trust-gate.md`](https://github.com/jin-bo/agentao/blob/main/docs/design/project-trust-gate.md).
 
 ## `AGENTAO.md` persona gallery
 

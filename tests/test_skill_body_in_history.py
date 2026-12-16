@@ -14,6 +14,14 @@ import pytest
 from agentao import Agentao
 from agentao.acp._transport_replay import _strip_system_reminder_blocks
 
+
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
+
 # Agentao here writes to the process cwd: see ``isolated_cwd`` in conftest.py.
 pytestmark = pytest.mark.usefixtures("isolated_cwd", "isolated_skill_dirs")
 
@@ -34,7 +42,7 @@ def _agent(tmp_path, body="BODY-A"):
     _write_body(tmp_path, body)
     return Agentao(
         api_key="k", base_url="https://test.local/v1", model="m",
-        working_directory=tmp_path,
+        working_directory=tmp_path, project_trust=_trusted(tmp_path),
     )
 
 

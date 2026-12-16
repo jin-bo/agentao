@@ -16,6 +16,14 @@ from agentao.mcp.config import (
 )
 
 
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
+
+
 # ---------------------------------------------------------------------------
 # resolve_timeouts
 # ---------------------------------------------------------------------------
@@ -180,7 +188,7 @@ def test_load_mcp_config_global_only(tmp_path):
     _write_mcp(user_root / "mcp.json", {
         "global-server": {"command": "npx", "args": []}
     })
-    result = load_mcp_config(project_root=tmp_path, user_root=user_root)
+    result = load_mcp_config(project_trust=_trusted(tmp_path), project_root=tmp_path, user_root=user_root)
     assert "global-server" in result
 
 
@@ -188,7 +196,7 @@ def test_load_mcp_config_project_only(tmp_path):
     _write_mcp(tmp_path / ".agentao" / "mcp.json", {
         "project-server": {"command": "python", "args": ["-m", "server"]}
     })
-    result = load_mcp_config(project_root=tmp_path)
+    result = load_mcp_config(project_trust=_trusted(tmp_path), project_root=tmp_path)
     assert "project-server" in result
 
 
@@ -209,7 +217,7 @@ def test_load_mcp_config_user_wins_on_name_collision(tmp_path, caplog):
         "shared": {"command": "project-cmd", "args": []}
     })
     with caplog.at_level(logging.WARNING, logger="agentao.mcp.config"):
-        result = load_mcp_config(project_root=tmp_path, user_root=user_root)
+        result = load_mcp_config(project_trust=_trusted(tmp_path), project_root=tmp_path, user_root=user_root)
     assert result["shared"]["command"] == "global-cmd"
     assert any(
         "collides with a user-scope server" in rec.getMessage()
@@ -227,7 +235,7 @@ def test_load_mcp_config_project_can_add_new_names(tmp_path):
     _write_mcp(tmp_path / ".agentao" / "mcp.json", {
         "project-only": {"command": "p", "args": []}
     })
-    result = load_mcp_config(project_root=tmp_path, user_root=user_root)
+    result = load_mcp_config(project_trust=_trusted(tmp_path), project_root=tmp_path, user_root=user_root)
     assert result["user-only"]["command"] == "u"
     assert result["project-only"]["command"] == "p"
 
@@ -240,7 +248,7 @@ def test_load_mcp_config_merged(tmp_path):
     _write_mcp(tmp_path / ".agentao" / "mcp.json", {
         "project-svc": {"command": "pa", "args": []}
     })
-    result = load_mcp_config(project_root=tmp_path, user_root=user_root)
+    result = load_mcp_config(project_trust=_trusted(tmp_path), project_root=tmp_path, user_root=user_root)
     assert "global-svc" in result
     assert "project-svc" in result
 
@@ -250,7 +258,7 @@ def test_load_mcp_config_env_vars_expanded(tmp_path, monkeypatch):
     _write_mcp(tmp_path / ".agentao" / "mcp.json", {
         "svc": {"headers": {"Authorization": "Bearer $API_KEY"}}
     })
-    result = load_mcp_config(project_root=tmp_path)
+    result = load_mcp_config(project_trust=_trusted(tmp_path), project_root=tmp_path)
     assert result["svc"]["headers"]["Authorization"] == "Bearer secret"
 
 
@@ -265,7 +273,7 @@ def test_load_mcp_config_user_root_none_skips_user_scope(tmp_path):
     location, even if a stale ``~/.agentao/mcp.json`` is present in
     the test environment."""
     _write_mcp(tmp_path / ".agentao" / "mcp.json", {"only-project": {}})
-    result = load_mcp_config(project_root=tmp_path, user_root=None)
+    result = load_mcp_config(project_trust=_trusted(tmp_path), project_root=tmp_path, user_root=None)
     assert list(result.keys()) == ["only-project"]
 
 
@@ -331,7 +339,7 @@ def test_an_unset_header_variable_keeps_the_server_from_connecting(tmp_path, mon
         "url": "https://mcp.example.invalid/mcp",
         "headers": {"Authorization": "Bearer ${AGENTAO_TEST_UNSET_TOKEN}"},
     }}}))
-    configs = load_mcp_config(project_root=tmp_path)
+    configs = load_mcp_config(project_trust=_trusted(tmp_path), project_root=tmp_path)
     manager = McpClientManager(configs)
     try:
         manager.connect_all()

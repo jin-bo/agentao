@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 from ..config_file import read_config_bytes
-from ..paths import user_home, user_root
+from ..paths import user_root
 
 # `filelock` is deferred (P0.5): the registry is only touched when an
 # embedded host (or the CLI) installs / updates skills. Plain ``Agentao()``
@@ -341,37 +341,32 @@ class SkillRegistry:
 # Scope helpers
 # ------------------------------------------------------------------
 
-_PROJECT_MARKERS = (".git", "pyproject.toml", "package.json", ".agentao")
-# Markers that are ambiguous at $HOME (config dirs / bare repos).
-_HOME_SKIP = frozenset({".agentao", ".git"})
+#: Markers a skill install also accepts as a project root when no ``.git``
+#: or configured ``.agentao`` is found: a package without a repository.
+_PACKAGE_MARKERS = ("pyproject.toml", "package.json")
 
 
 def _find_project_root(start: Optional[Path] = None) -> Optional[Path]:
-    """Walk up from *start* to find the nearest directory containing a project marker.
+    """The project root a project-scope skill command uses, or ``None``.
 
-    At the user's home directory, only ``pyproject.toml`` and ``package.json``
-    are considered valid markers.  ``.agentao`` and ``.git`` are ignored at
-    ``$HOME`` because the global ``~/.agentao`` config dir and a bare
-    ``~/.git`` are not reliable indicators of a project root.  Repositories
-    genuinely rooted at ``~`` can be detected via the manifest files.
-
-    Returns ``None`` if no marker is found before reaching the filesystem root.
+    The trust module's walk (``trust.find_project_root``), so the root is
+    the one the skill loader reads and the same boundaries hold: the walk
+    stops below the user's home and below an ancestor another user owns.
+    A ``.git`` or a configured ``.agentao`` comes first, so a
+    ``pyproject.toml`` inside a repository does not move an install; only
+    without one does a package marker place it (the ``.agentao`` the
+    install creates there then makes the loader agree).
     """
-    home = user_home().resolve()
-    current = (start or Path.cwd()).resolve()
-    while True:
-        markers = (
-            (m for m in _PROJECT_MARKERS if m not in _HOME_SKIP)
-            if current == home
-            else _PROJECT_MARKERS
-        )
-        for marker in markers:
-            if (current / marker).exists():
-                return current
-        parent = current.parent
-        if parent == current:
-            return None
-        current = parent
+    from ..trust import find_project_root
+
+    start = start or Path.cwd()
+    return find_project_root(start) or find_project_root(start, markers=_PACKAGE_MARKERS)
+
+
+def _project_config_root(cwd: Optional[Path] = None) -> Path:
+    """Where a project-scope install writes: :func:`_find_project_root`, else
+    the working directory itself."""
+    return _find_project_root(cwd) or (cwd or Path.cwd()).resolve()
 
 
 def resolve_default_scope(cwd: Optional[Path] = None) -> str:
@@ -388,10 +383,7 @@ def registry_path_for_scope(scope: str, cwd: Optional[Path] = None) -> Path:
     """
     if scope == "global":
         return user_root() / "skills_registry.json"
-    root = _find_project_root(cwd)
-    if root is None:
-        root = cwd or Path.cwd()
-    return root / ".agentao" / "skills_registry.json"
+    return _project_config_root(cwd) / ".agentao" / "skills_registry.json"
 
 
 def install_dir_for_scope(
@@ -403,7 +395,4 @@ def install_dir_for_scope(
     """
     if scope == "global":
         return user_root() / "skills" / skill_name
-    root = _find_project_root(cwd)
-    if root is None:
-        root = cwd or Path.cwd()
-    return root / ".agentao" / "skills" / skill_name
+    return _project_config_root(cwd) / ".agentao" / "skills" / skill_name

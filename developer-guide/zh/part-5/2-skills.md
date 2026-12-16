@@ -81,6 +81,8 @@ description: 处理客户工单时使用——遵循公司退款规范、用固�
 3. <cwd>/skills/                 ← 项目仓库目录
 ```
 
+第 2、3 层属于项目：只有用户信任了项目才会加载（[项目信任](/zh/cli/10-config-reference#project-trust)）。未受信任项目的技能在各层合并之前就被暂缓，所以不能替换用户的同名技能。宿主自己传 `skill_manager=` 时，扫描哪些目录由宿主决定。
+
 **同名冲突时，后加载的覆盖先加载的**（也就是 `.agentao/skills/` 覆盖全局，`skills/` 覆盖前两层）。首次运行时，Agentao 会把内置技能（目前只有 `skill-creator`）复制到 `~/.agentao/skills/`，已有的副本不会被覆盖。所以：
 
 - **嵌入你的产品时**：把技能放在**项目 repo 根的 `skills/` 下**，用户拉代码即有
@@ -173,7 +175,7 @@ agent = Agentao(
 
 选择器把每个技能显示为 `[x] name`（启用）或 `[ ] name`（禁用），并带 `(active)`、`(mcp)` 或 `(missing)` 标记。打字搜索，↑/↓ 移动，空格或回车切换，Esc 或 Ctrl+C 关闭。**每次切换立即保存**，走的是与子命令相同的 `disable_skill` / `enable_skill`。保存失败时该行保持原状态并显示错误。关闭时用一行说明改了几个技能。stdin 或 stdout 不是终端时，不带参数的 `/skills` 改为打印列表。
 
-状态存在 `.agentao/skills_config.json` 的 `disabled_skills` 里（仅项目级作用域，见 [附录 B](/zh/appendix/b-config-keys)）。嵌入时要注意三点：
+状态存在 `.agentao/skills_config.json` 的 `disabled_skills` 里（仅项目级作用域，见 [附录 B](/zh/appendix/b-config-keys)）。这个文件只在项目受信任时生效；未受信任时被忽略，所以不能禁用用户技能，`disable_skill()` / `enable_skill()` 也只改变本次会话。嵌入时要注意三点：
 
 - **禁用不是取消激活。** `/skills deactivate` 只是把技能移出**本次会话**的 `active_skills`，技能仍可被发现，模型可以再次激活它。禁用则意味着技能不加载、不出现在目录里，并且**在激活时被拒绝** —— `activate_skill` 回答 `Unknown skill`，因为对一个试图激活它的调用方而言，被禁用的技能就是不存在。只有 `/skills activate` 会说明状态并给出补救办法。
 - **子代理在启动那一刻复制这个禁用集合。** 在子代理运行期间做的禁用，只对**下一个**子代理生效，对正在跑的那个无效。

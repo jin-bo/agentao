@@ -33,6 +33,14 @@ from agentao.transport import SdkTransport
 
 from .support.acp_server import make_initialized_server
 
+
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
+
 _BLOCKED = "[Readonly mode]"
 
 
@@ -55,7 +63,7 @@ def agent(tmp_path, monkeypatch):
 def _build(tmp_path, *, rules=None, **kwargs):
     return Agentao(
         api_key="k", base_url="https://test.local/v1", model="m",
-        working_directory=tmp_path,
+        working_directory=tmp_path, project_trust=_trusted(tmp_path),
         logger=logging.getLogger("test.read_only_mode_gate"),
         permission_engine=PermissionEngine(project_root=tmp_path, rules=rules),
         **kwargs,

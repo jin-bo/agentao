@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     # annotations on that method name types that nothing ever binds, so
     # no static checker can resolve them (ruff F821).
     from agentao.plugins.models import PluginLoadError, PluginSkillEntry
+    from agentao.trust import TrustDecision
 
 # Global skills directory (shared across all projects). Cwd-independent.
 _GLOBAL_SKILLS_DIR = user_root() / "skills"
@@ -62,6 +63,11 @@ _BUNDLED_SKILLS_DIR = Path(__file__).parent.parent.parent / "skills"
 # supplied (CLI behavior). They remain module-level so existing tests can
 # patch them via ``unittest.mock.patch.multiple(...)``. ACP sessions pass an
 # explicit ``working_directory`` and bypass these constants entirely.
+_SESSION_ONLY = (
+    " for this session only (the project is not trusted, so its "
+    "skills_config.json is not used)"
+)
+
 _PROJECT_SKILLS_DIR = Path.cwd() / ".agentao" / "skills"
 _CONFIG_DIR = Path.cwd() / ".agentao"
 _CONFIG_FILE = _CONFIG_DIR / "skills_config.json"
@@ -114,6 +120,7 @@ class SkillManager:
         skills_dir: Optional[str] = None,
         *,
         working_directory: Optional[Path] = None,
+        project_trust: Optional["TrustDecision"] = None,
     ):
         """Initialize skill manager.
 
@@ -129,6 +136,13 @@ class SkillManager:
                        per-session ``cwd`` so two sessions in different repos
                        cannot leak skills or disabled-skill state into each
                        other.
+            project_trust: The session's project trust decision. The
+                       project's skills (``.agentao/skills/`` and the root
+                       ``skills/``) load only for a trusted project
+                       (docs/design/project-trust-gate.md). ``None`` decides
+                       here from the user's trust record, for
+                       ``working_directory`` (or ``Path.cwd()``). Not used
+                       with ``skills_dir``, which scans no project directory.
         """
         self.active_skills: Dict[str, dict] = {}
         self.available_skills: Dict[str, dict] = {}
@@ -172,6 +186,12 @@ class SkillManager:
             self._repo_skills_dir = Path.cwd() / "skills"
             self._config_dir = _CONFIG_DIR
             self._config_file = _CONFIG_FILE
+
+        if project_trust is None and self._explicit_dir is None:
+            from ..trust import decide
+
+            project_trust = decide(Path(working_directory) if working_directory is not None else Path.cwd())
+        self._project_trust = project_trust
 
         if self._explicit_dir is None:
             self._bootstrap_bundled_skills()
@@ -278,8 +298,27 @@ class SkillManager:
     # Config
     # ------------------------------------------------------------------
 
+    def _config_in_effect(self) -> bool:
+        """Whether the project's ``skills_config.json`` is read and written.
+
+        Not for an untrusted project: its file could disable the user's own
+        skills (design §6.7), and the skills it would refer to are withheld
+        anyway. A manager without a decision (an explicit ``skills_dir=``,
+        chosen by the host) keeps the file.
+        """
+        trust = getattr(self, "_project_trust", None)
+        return trust is None or bool(trust.trusted)
+
     def _load_config(self):
         """Load disabled skills list from config file."""
+        if not self._config_in_effect():
+            self.disabled_skills = set()
+            if self._config_file.exists():
+                logger.warning(
+                    "Ignoring %s: the project is not trusted, so it cannot "
+                    "disable skills.", self._config_file,
+                )
+            return
         try:
             # Not ``open``: a FIFO here blocked ``SkillManager.__init__``,
             # so startup hung. It is an ``OSError`` below, and warns.
@@ -545,17 +584,20 @@ class SkillManager:
             available = ", ".join(sorted(self.available_skills.keys()))
             return f"Error: Unknown skill '{skill_name}'. Known skills: {available}"
 
-        if getattr(self, "_derived", False):
+        untrusted = not self._config_in_effect()
+        if getattr(self, "_derived", False) or untrusted:
             # A :meth:`child_view` owns a forked set and shares the parent's
             # ``_config_file``, so it stays off the disk entirely — writing
             # would persist an ephemeral sub-agent's set over the user's.
-            logger.debug("Not persisting skills config from a derived child view.")
+            # An untrusted project's file is neither read nor written: the
+            # change holds for this session only.
+            logger.debug("Not persisting skills config (derived view or untrusted project).")
             if skill_name in self.disabled_skills:
                 return f"Skill '{skill_name}' is already disabled."
             self.disabled_skills.add(skill_name)
             if skill_name in self.active_skills:
                 self.deactivate_skill(skill_name)
-            return f"Skill '{skill_name}' has been disabled."
+            return f"Skill '{skill_name}' has been disabled{_SESSION_ONLY if untrusted else ''}."
 
         try:
             changed, disabled = self._update_disabled_on_disk(skill_name, disable=True)
@@ -592,15 +634,16 @@ class SkillManager:
         since #275, off the set **the file** holds, so a disable written by
         another process is not reported as "not disabled".
         """
-        if getattr(self, "_derived", False):
-            logger.debug("Not persisting skills config from a derived child view.")
+        untrusted = not self._config_in_effect()
+        if getattr(self, "_derived", False) or untrusted:
+            logger.debug("Not persisting skills config (derived view or untrusted project).")
             if skill_name not in self.disabled_skills:
                 if skill_name in self.available_skills:
                     return f"Skill '{skill_name}' is not disabled."
                 available = ", ".join(sorted(self.available_skills.keys()))
                 return f"Error: Unknown skill '{skill_name}'. Known skills: {available}"
             self.disabled_skills.discard(skill_name)
-            return f"Skill '{skill_name}' has been re-enabled."
+            return f"Skill '{skill_name}' has been re-enabled{_SESSION_ONLY if untrusted else ''}."
 
         try:
             changed, disabled = self._update_disabled_on_disk(skill_name, disable=False)
@@ -632,11 +675,22 @@ class SkillManager:
         if self._explicit_dir is not None:
             # Legacy / sub-agent mode: single directory only
             self._load_skills_from_dir(self._explicit_dir)
-        else:
-            self._load_skills_from_dir(_GLOBAL_SKILLS_DIR)
+            return
+        self._load_skills_from_dir(_GLOBAL_SKILLS_DIR)
+        # The project's skills only for a trusted project, and filtered here,
+        # before precedence: a withheld skill neither loads nor replaces a
+        # user skill of the same name.
+        if self._project_trust is not None and self._project_trust.trusted:
             self._load_skills_from_dir(self._project_skills_dir)
             if self._repo_skills_dir.exists():
                 self._load_skills_from_dir(self._repo_skills_dir)
+            return
+        withheld = [d for d in (self._project_skills_dir, self._repo_skills_dir) if d.is_dir()]
+        if withheld:
+            logger.warning(
+                "Project skills withheld, the project is not trusted: %s",
+                ", ".join(map(str, withheld)),
+            )
 
     def _load_skills_from_dir(self, skills_dir: Path) -> None:
         """Scan one directory for skills and merge into available_skills."""
@@ -1238,6 +1292,22 @@ class SkillManager:
         nothing made its success line unreachable and reported a skill that
         had just been written as one it could not confirm.
         """
+        # A reload asks the trust decision again (design §4): a revocation
+        # stops the project's skills, a session-only grant stands.
+        if self._project_trust is not None:
+            from ..trust import redecide
+
+            was_trusted = self._project_trust.trusted
+            self._project_trust = redecide(self._project_trust)
+            if self._project_trust.trusted != was_trusted:
+                # The project's skills_config.json starts or stops counting.
+                # Adopted like any other change of the file: in place, and a
+                # skill the new set disables is deactivated, so "disabled"
+                # still means "not active" (its body leaves the prompt).
+                standing = self.disabled_skills
+                self._load_config()
+                loaded, self.disabled_skills = self.disabled_skills, standing
+                self._adopt_disabled(loaded)
         # Snapshot plugin entries so they survive the clear+reload cycle.
         plugin_entries = {
             name: info

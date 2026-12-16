@@ -18,6 +18,8 @@
 
 实时配置：`.agentao/mcp.json`（项目）和 `~/.agentao/mcp.json`（用户全局）。
 
+只有你信任了项目，项目文件才会加载（见[项目信任](/zh/cli/10-config-reference#project-trust)）。否则其中的 server 会被暂缓，名称记在 `agentao.log` 里。即使项目受信任，项目条目里的 `"trust": true` 也会被忽略：想让某个项目 server 的工具免确认，请在 `~/.agentao/permissions.json` 里写一条 allow 规则。
+
 ```json
 {
   "mcpServers": {
@@ -220,6 +222,7 @@ server 的工具在连接时就固定了，除非它设置了 `"refresh_tools": 
 要点：
 
 - **只有项目级。** 没有用户全局的 `~/.agentao/acp.json`。
+- **只加载受信任项目的服务器**（见[项目信任](/zh/cli/10-config-reference#project-trust)）。未受信任项目的服务器不会被列出、路由或启动。每次重新加载 `acp.json` 都会重新判断。
 - **不会自己启动。** CLI 在第一次 `/acp` 命令或第一条被路由的消息时才读 `acp.json`，启动时不读。`autoStart` 为 `true` 也不会让 CLI 拉起服务器。第一次 `/acp start` 或 `/acp send` 才启动它，`/acp send` 还会顺带建立连接。
 - **改动会被读到。** `acp.json` 变了之后，下一条被路由的消息会重新加载它。
 - **回复单独存放。** 服务器的输出进 ACP inbox 并显示在屏幕上，永远不进主 agent 的对话。
@@ -369,7 +372,6 @@ Pending interactions: 1
 
 ```text
 > @reviewer check the latest diff
-> reviewer: check the latest diff
 > 让 reviewer 检查最新的 diff
 > 请 reviewer 检查最新的 diff
 ```
@@ -377,9 +379,11 @@ Pending interactions: 1
 CLI 打印 `ACP Delegation → reviewer`，然后与 `/acp send` 完全一样地执行这一轮，权限和输入请求同样内联处理。
 
 - **只匹配已配置的名字。** 未知名字会作为普通消息交给主 agent。名字有重叠时取最长的（`qa.bot` 优先于 `qa`）。
-- **`让` / `请` 后面要有空格**再接名字，这样 `请问…` 这类普通中文不会被路由。冒号形式也接受全角 `：`。
+- **`让` / `请` 后面要有空格**再接名字，这样 `请问…` 这类普通中文不会被路由。
+- **`name: task` 不会被路由。** 这种写法在普通文字里很常见（`Note: …`），而所有 ACP 服务器的名字都来自项目的 `acp.json`，名字像普通单词的服务器会截走普通消息。请用 `@name task`。
+- **被暂缓的服务器。** 发给未受信任项目服务器的消息不会交给主 agent：CLI 会说明该服务器已被暂缓。每次发送任务、`/acp start`、`/acp restart` 和 `/acp login` 都会重新判断信任，所以撤销信任后，之前启动的服务器不会再收到新任务；`/acp stop` 仍可结束它。
 - **没有任务就不发。** 名字后面没有任务文本时，只打印用法提示。
-- **`acp.json` 坏了怎么办。** `@`、`让`、`请` 三种形式会打印加载错误并吞掉这条消息，免得你的委派意图误交给主 agent。`name:` 形式在普通文字里很常见（`Note: …`），所以只警告一次，然后交给主 agent。
+- **`acp.json` 坏了怎么办。** `@`、`让`、`请` 三种形式会打印加载错误并吞掉这条消息，免得你的委派意图误交给主 agent。
 - **主 agent 看不到结果。** 路由的含义是“把这一轮交给那个服务器”，而不是“告诉主 agent”。回复留在 ACP inbox 里。
 
 路由不靠猜，只认上面这几种前缀。（曾有一个把服务器结果推进主对话的设计，在发布前就放弃了。）源码：[`agentao/acp_client/router.py`](https://github.com/jin-bo/agentao/blob/main/agentao/acp_client/router.py)。
@@ -445,6 +449,8 @@ ACP interactions: 1 pending
 ## `/plugins` — 生命周期 hooks
 
 `/plugins`（别名 `/plugin`）显示当前工作目录下加载了哪些 hook 插件。
+
+只有你信任了项目，项目的插件（`.agentao/plugins/`）和它的 `plugins_config.json` 才会加载（见[项目信任](/zh/cli/10-config-reference#project-trust)）。未受信任项目的插件不能替换或重新启用你自己的插件。
 
 插件是外部 Python 包，hook 进 agent 的生命周期事件：
 

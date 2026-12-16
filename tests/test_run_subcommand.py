@@ -24,6 +24,14 @@ from typing import Any, Dict, List
 
 import pytest
 
+
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
+
 # Agentao here writes to the process cwd: see ``isolated_cwd`` in conftest.py.
 pytestmark = pytest.mark.usefixtures("isolated_cwd")
 
@@ -1204,6 +1212,7 @@ def test_a_spec_skill_does_not_copy_the_prompt_into_the_tail(
     real_build = embedding.build_from_environment
 
     def _build(**kwargs):
+        kwargs.setdefault("project_trust", _trusted(kwargs["working_directory"]))
         agent = real_build(
             resolved_llm={
                 "api_key": "test-key",

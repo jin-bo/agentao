@@ -91,7 +91,8 @@ def handle_mcp_command(cli: AgentaoCLI, args: str) -> None:
             if extra_args:
                 server_cfg["args"] = extra_args
 
-        project_dir = cli.agent.working_directory / ".agentao"
+        from .._utils import project_config_root
+        project_dir = project_config_root(cli.agent) / ".agentao"
         try:
             servers = read_mcp_servers_for_update(project_dir)
             servers[name] = server_cfg
@@ -109,7 +110,8 @@ def handle_mcp_command(cli: AgentaoCLI, args: str) -> None:
             console.print("\n[error]Usage: /mcp remove <name>[/error]\n")
             return
 
-        project_dir = cli.agent.working_directory / ".agentao"
+        from .._utils import project_config_root
+        project_dir = project_config_root(cli.agent) / ".agentao"
         try:
             servers = read_mcp_servers_for_update(project_dir)
             if name not in servers:

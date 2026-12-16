@@ -52,6 +52,14 @@ from agentao.tools.search import FindFilesTool
 from agentao.tools.shell import ShellTool
 
 
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
+
+
 def _relocate_home(monkeypatch, home) -> None:
     """Point every variable this platform's ``expanduser`` reads at ``home``.
 
@@ -302,7 +310,7 @@ def test_load_mcp_config_reads_project_root(tmp_path):
     cfg = {"mcpServers": {"local": {"command": "/bin/true", "args": []}}}
     (tmp_path / ".agentao" / "mcp.json").write_text(json.dumps(cfg), encoding="utf-8")
 
-    loaded = load_mcp_config(project_root=tmp_path)
+    loaded = load_mcp_config(project_root=tmp_path, project_trust=_trusted(tmp_path))
 
     assert "local" in loaded
     assert loaded["local"]["command"] == "/bin/true"
@@ -320,8 +328,8 @@ def test_load_mcp_config_independent_per_project(tmp_path):
         json.dumps({"mcpServers": {"server_b": {"command": "/b", "args": []}}}), encoding="utf-8"
     )
 
-    cfg_a = load_mcp_config(project_root=dir_a)
-    cfg_b = load_mcp_config(project_root=dir_b)
+    cfg_a = load_mcp_config(project_root=dir_a, project_trust=_trusted(dir_a))
+    cfg_b = load_mcp_config(project_root=dir_b, project_trust=_trusted(dir_b))
 
     assert "server_a" in cfg_a and "server_b" not in cfg_a
     assert "server_b" in cfg_b and "server_a" not in cfg_b

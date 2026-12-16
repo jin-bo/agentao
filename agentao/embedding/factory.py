@@ -214,6 +214,22 @@ def build_from_environment(
 
     wd = (working_directory or Path.cwd()).expanduser().resolve()
 
+    # One project trust decision for the session, before anything of the
+    # project is read; the root is found as the CLI finds it, by walking up
+    # from ``wd`` (design project-trust-gate.md §5.0). The agent and every
+    # loader below share it.
+    from ..trust import TrustDecision, decide, resolve_project_root
+
+    project_trust = overrides.get("project_trust")
+    if project_trust is None:
+        project_trust = decide(resolve_project_root(wd))
+        overrides["project_trust"] = project_trust
+    elif not isinstance(project_trust, TrustDecision):
+        raise TypeError(
+            "build_from_environment(): project_trust= must be an "
+            f"agentao.trust.TrustDecision, got {type(project_trust).__name__}"
+        )
+
     permission_engine = overrides.pop("permission_engine", None)
     # ``Agentao(permission_mode=)`` builds a rule-less engine and refuses an
     # explicit one — but this factory always passes one, so forwarding the
@@ -306,8 +322,9 @@ def build_from_environment(
     # ``mcp.json`` files (``tooling/mcp_tools.py``).
     if "mcp_registry" not in overrides and "mcp_manager" not in overrides:
         overrides["mcp_registry"] = FileBackedMCPRegistry(
-            project_root=wd,
+            project_root=project_trust.project_root,
             user_root=user_root(),
+            project_trust=project_trust,
         )
 
     memory_manager = overrides.pop("memory_manager", None)

@@ -32,6 +32,13 @@ from .models import DiagnosticReport
 from .render import _render_human
 
 
+def _project_root(wd: Path) -> Path:
+    """The root the loaders read the project's gated files (``mcp.json``) at."""
+    from ...trust import resolve_project_root
+
+    return resolve_project_root(wd)
+
+
 def handle_doctor_subcommand(args) -> None:
     """Run ``agentao doctor``: aggregate every health signal Agentao already owns."""
     wd = Path.cwd().resolve()
@@ -42,7 +49,7 @@ def handle_doctor_subcommand(args) -> None:
     _collect_provider(report)
     _collect_permissions(wd, report)
     _collect_sandbox(wd, report)
-    _collect_mcp(wd, report)
+    _collect_mcp(_project_root(wd), report)
     _collect_replay(wd, report, settings_data)
     _collect_acp_schema(report)
     _collect_memory_stores(wd, report)
@@ -69,7 +76,7 @@ def handle_config_validate_subcommand(args) -> None:
     _collect_provider(report)
     _collect_permissions(wd, report)
     _collect_sandbox(wd, report)
-    _collect_mcp(wd, report)
+    _collect_mcp(_project_root(wd), report)
     _collect_replay(wd, report, settings_data)
     _collect_memory_stores(wd, report)
 

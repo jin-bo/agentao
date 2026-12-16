@@ -14,6 +14,8 @@ from .decision import (
     decide,
     gate_project_mcp,
     gated_resources,
+    redecide,
+    find_project_root,
     resolve_project_root,
 )
 from .record import TrustRecord, TrustRecordError, project_key
@@ -28,5 +30,7 @@ __all__ = [
     "gate_project_mcp",
     "gated_resources",
     "project_key",
+    "redecide",
+    "find_project_root",
     "resolve_project_root",
 ]

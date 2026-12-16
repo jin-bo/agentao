@@ -30,6 +30,8 @@ Win: **no `Tool` subclass needed** — the community has already written and mai
 <working_dir>/.agentao/mcp.json   ← project-level (may declare new names only — cannot override user-scope names)
 ```
 
+The project file loads only when the user trusts the project ([project trust](/en/cli/10-config-reference#project-trust)), and its `trust` fields are ignored even then. An injected `mcp_registry=` is the host's own and is not gated.
+
 ::: tip Why add-only?
 A project `mcp.json` checked into git could otherwise silently redirect a known server name (e.g. `github`) to a different transport or endpoint. Collisions log a warning and skip the project entry. Rename the project entry or remove the user-scope one to resolve.
 :::

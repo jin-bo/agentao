@@ -9,7 +9,6 @@ filesystem to write a real SKILL.md.
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from rich.panel import Panel
@@ -298,7 +297,10 @@ def handle_crystallize_command(cli: AgentaoCLI, args: str = "") -> None:
 
     crystallizer = SkillCrystallizer()
     try:
-        project_root = Path(wd) if wd else None
+        # The root the skill loader reads, not the working directory: a save
+        # from a subdirectory must not create a second ``.agentao`` there.
+        from ..._utils import project_config_root
+        project_root = project_config_root(cli.agent) if wd else None
         target = crystallizer.create(
             name, scope, content, project_root=project_root,
         )

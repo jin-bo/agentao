@@ -12,6 +12,14 @@ import pytest
 
 from agentao.plan import PlanPhase
 
+
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
+
 # Agentao here writes to the process cwd: see ``isolated_cwd`` in conftest.py.
 pytestmark = pytest.mark.usefixtures("isolated_cwd")
 
@@ -21,7 +29,7 @@ def _make_agent():
         mock_llm_client.return_value.logger = Mock()
         mock_llm_client.return_value.model = "gpt-4"
         from agentao.agent import Agentao
-        return Agentao(working_directory=Path.cwd())
+        return Agentao(working_directory=Path.cwd(), project_trust=_trusted(Path.cwd()))
 
 
 def _seed_project_skill(name="probe-skill"):

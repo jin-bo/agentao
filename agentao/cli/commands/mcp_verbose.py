@@ -163,7 +163,9 @@ def _raw_entries(cli: AgentaoCLI) -> Dict[str, Dict[str, Any]]:
         paths.append(user_root() / "mcp.json")
     except Exception:
         pass
-    paths.append(Path(cli.agent.working_directory) / ".agentao" / "mcp.json")
+    from .._utils import project_config_root
+
+    paths.append(project_config_root(cli.agent) / ".agentao" / "mcp.json")
     for path in paths:
         try:
             servers = _read_json_object(path)[0].get("mcpServers")

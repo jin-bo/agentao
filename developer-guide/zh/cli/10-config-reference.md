@@ -15,6 +15,7 @@
 | **Skill 启停** | `.agentao/skills_config.json` | — | `/skills enable` `/skills disable` `/skills manage` | [§7](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#7-skills_configjson--每个项目的-skill-启停) |
 | **项目说明** | `AGENTAO.md`（cwd），否则 `AGENTS.md` | — | 每轮的系统提示 | [§8](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#8-agentaomd--项目说明) |
 | **记忆库** | `.agentao/memory.db` | `~/.agentao/memory.db` | `/memory`、`save_memory` 工具 | [§9](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#9-memorydb--持久化记忆库) |
+| **项目信任** | — *（永远不在项目下）* | `~/.agentao/trusted_projects.json` | 项目 MCP、插件、ACP、skill | [项目信任](#project-trust) |
 
 ## "改 X 改哪" 速查表
 
@@ -65,6 +66,25 @@
 3. **Memory 按作用域独立**。Project DB 和 user DB 都注入 prompt，project 不覆盖 user。用 `/memory user` 和 `/memory project` 分别看。
 
 完整优先级规则见 [`docs/reference/configuration.zh.md` §1](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#1-配置面总览)。
+
+## 项目信任 {#project-trust}
+
+仓库可以带上会在你机器上启动程序的配置：MCP 服务器、插件（hook、插件 MCP 服务器）、ACP 服务器和 skill。只有**你**信任了这个项目，Agentao 才会加载项目里的这些配置。指令文件（`AGENTAO.md`、`AGENTS.md`）和项目 agent 照常加载。
+
+| 项目里受约束的内容 | 未受信任的项目 |
+|---|---|
+| `.agentao/mcp.json` | 服务器被暂缓，名称记在 `agentao.log` 里 |
+| `.agentao/plugins/`、`.agentao/plugins_config.json` | 插件被暂缓；不能替换或重新启用你自己的插件 |
+| `.agentao/acp.json` | 服务器不会被列出、路由或启动 |
+| `.agentao/skills/`、`skills/` | skill 被暂缓；不能替换你自己的 skill |
+| `.agentao/skills_config.json` | 忽略；不能禁用你自己的 skill |
+
+- **按项目目录决定，决定权在你。** 决定保存在 `~/.agentao/trusted_projects.json`，永远不放在项目目录下。信任一个项目也覆盖它以后的更新（`git pull` 新增的服务器会直接加载）。信任永远不从上级目录继承。
+- **项目根**是从启动 Agentao 的目录向上找到的最近一个含 `.agentao` 或 `.git` 的目录。只含 Agentao 自己写入内容（`memory.db`、`sessions/` 等）的 `.agentao` 不算。查找在你的主目录之下停止；在 Linux 和 macOS 上，也在其他用户拥有的目录之下停止。
+- **项目的 `"trust": true` 一律忽略**，无论在它的 `mcp.json` 里，还是在项目插件的 MCP server 上。 想让某个项目服务器的工具免确认，请在 `~/.agentao/permissions.json` 里写一条 allow 规则。
+- **你自己的配置不受影响**：`~/.agentao/mcp.json`、`~/.agentao/plugins/`、`~/.agentao/skills/`。
+
+Schema 与行为：[`docs/reference/configuration.zh.md` §12](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#12-项目信任--trusted_projectsjson)。设计：[`docs/design/project-trust-gate.zh.md`](https://github.com/jin-bo/agentao/blob/main/docs/design/project-trust-gate.zh.md)。
 
 ## `AGENTAO.md` Persona Gallery
 

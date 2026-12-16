@@ -10,6 +10,15 @@ import pytest
 
 import agentao.skills.manager as _mod
 from agentao.skills.manager import SkillManager
+from agentao.trust import decide
+
+
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
 
 
 # ---------------------------------------------------------------------------
@@ -26,7 +35,7 @@ def _write_skill(skills_dir: Path, name: str, description: str = "A skill", body
 
 
 def _make_manager(tmp_path, global_dir=None, project_dir=None, bundled_dir=None, repo_skills=None):
-    """Patch module-level constants and return a fresh SkillManager()."""
+    """Patch module-level constants and return a fresh SkillManager(project_trust=_trusted(Path.cwd()))."""
     g = global_dir or (tmp_path / "global_skills")
     p = project_dir or (tmp_path / "project_skills")
     b = bundled_dir or (tmp_path / "bundled_skills")
@@ -44,7 +53,7 @@ def _make_manager(tmp_path, global_dir=None, project_dir=None, bundled_dir=None,
             with patch("agentao.skills.manager.Path") as MockPath:
                 # This is complex — easier to just monkeypatch the load method
                 pass
-        return SkillManager()
+        return SkillManager(project_trust=_trusted(Path.cwd()))
 
 
 # ---------------------------------------------------------------------------
@@ -86,7 +95,7 @@ def test_global_skills_loaded(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "bundled",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
     assert "global-skill" in m.list_available_skills()
 
 
@@ -99,7 +108,7 @@ def test_project_skills_loaded(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "bundled",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
     assert "project-skill" in m.list_available_skills()
 
 
@@ -114,7 +123,7 @@ def test_project_skill_overrides_global_on_name_clash(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "bundled",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
     assert m.get_skill_description("shared") == "project version"
 
 
@@ -133,7 +142,7 @@ def test_repo_root_skills_override_project(tmp_path, monkeypatch):
                         _BUNDLED_SKILLS_DIR=tmp_path / "bundled",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
     assert m.get_skill_description("shared") == "repo version"
 
 
@@ -148,7 +157,7 @@ def test_both_layers_merged(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "bundled",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
     available = m.list_available_skills()
     assert "g1" in available
     assert "p1" in available
@@ -168,7 +177,7 @@ def test_bootstrap_copies_bundled_skill(tmp_path):
                         _BUNDLED_SKILLS_DIR=bundled,
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        SkillManager()
+        SkillManager(project_trust=_trusted(Path.cwd()))
     assert (global_dir / "skill-creator" / "SKILL.md").exists()
 
 
@@ -184,7 +193,7 @@ def test_bootstrap_skips_existing_skill(tmp_path):
                         _BUNDLED_SKILLS_DIR=bundled,
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        SkillManager()
+        SkillManager(project_trust=_trusted(Path.cwd()))
     # User version must not be overwritten
     content = (global_dir / "skill-creator" / "SKILL.md").read_text(encoding="utf-8")
     assert "user version" in content
@@ -198,7 +207,7 @@ def test_bootstrap_no_crash_on_missing_bundled_dir(tmp_path, monkeypatch):
                         _BUNDLED_SKILLS_DIR=tmp_path / "nonexistent_bundled",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()  # should not raise
+        m = SkillManager(project_trust=_trusted(Path.cwd()))  # should not raise
     assert m.list_available_skills() == []
 
 
@@ -220,7 +229,7 @@ def test_parse_frontmatter_full_metadata(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
     info = m.get_skill_info("myskill")
     assert info["description"] == "Does things"
     assert info["frontmatter"]["when-to-use"] == "Use when needed"
@@ -237,7 +246,7 @@ def test_parse_frontmatter_missing_delimiters(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
     # Falls back to directory name
     assert "plain" in m.list_all_skills()
 
@@ -255,7 +264,7 @@ def test_parse_frontmatter_invalid_yaml(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
     assert "badyaml" in m.list_all_skills()
 
 
@@ -272,7 +281,7 @@ def test_malformed_skill_md_skipped_gracefully(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
     # good-skill still loaded, bad-skill skipped
     assert "good-skill" in m.list_available_skills()
 
@@ -291,7 +300,7 @@ def test_disabled_skill_hidden_from_available(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=cfg_file,
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         m.disable_skill("alpha")
         assert "alpha" not in m.list_available_skills()
         assert "alpha" in m.list_all_skills()
@@ -307,7 +316,7 @@ def test_enable_skill_restores_to_available(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=cfg_file,
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         m.disable_skill("alpha")
         m.enable_skill("alpha")
         assert "alpha" in m.list_available_skills()
@@ -323,7 +332,7 @@ def test_disabled_skill_persisted_to_disk(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=cfg_file,
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         m.disable_skill("alpha")
     saved = json.loads(cfg_file.read_text(encoding="utf-8"))
     assert "alpha" in saved["disabled_skills"]
@@ -339,7 +348,7 @@ def test_reload_skills_refreshes_from_disk(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=cfg_file,
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         assert "alpha" in m.list_available_skills()
         # Add a new skill to disk and reload
         _write_skill(g, "beta")
@@ -360,7 +369,7 @@ def test_activate_skill_returns_message(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         result = m.activate_skill("alpha", "test task")
     assert "alpha" in result
     assert "alpha" in m.get_active_skills()
@@ -375,7 +384,7 @@ def test_deactivate_skill_removes_from_active(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         m.activate_skill("alpha", "task")
         assert m.deactivate_skill("alpha") is True
         assert "alpha" not in m.get_active_skills()
@@ -388,7 +397,7 @@ def test_activate_unknown_skill_returns_error(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         result = m.activate_skill("nonexistent", "task")
     assert "Error" in result
 
@@ -406,7 +415,7 @@ def test_get_skill_content_reads_full_file(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         content = m.get_skill_content("alpha")
     assert "Detailed section" in content
 
@@ -423,7 +432,7 @@ def test_resource_enumeration_references(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         resources = m._list_skill_resources("alpha")
     assert any("guide.md" in r for r in resources["references"])
 
@@ -441,7 +450,7 @@ def test_resource_enumeration_scripts_any_extension(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         resources = m._list_skill_resources("alpha")
     assert any("run.py" in s for s in resources["scripts"])
     assert any("helper.sh" in s for s in resources["scripts"])
@@ -464,7 +473,7 @@ def test_resource_enumeration_skips_junk_and_caps(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         resources = m._list_skill_resources("alpha")
     assert [Path(s).name for s in resources["scripts"]] == ["run.py"]
 
@@ -478,7 +487,7 @@ def test_resource_enumeration_skips_junk_and_caps(tmp_path):
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path,
                         _RESOURCE_FILE_CAP=2):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         resources = m._list_skill_resources("alpha")
     assert len(resources["scripts"]) == 3  # 2 paths + truncation marker
     assert "3 more files" in resources["scripts"][-1]
@@ -499,7 +508,7 @@ def test_plugin_command_entry_gets_no_skill_directory(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         m.available_skills["plug:foo"] = {
             "name": "plug:foo",
             "path": str(commands_dir / "foo.md"),
@@ -519,7 +528,7 @@ def test_list_skill_resources_tolerates_pathless_entry(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         m.available_skills["inline"] = {"name": "inline", "path": None}
         resources = m._list_skill_resources("inline")
     assert resources == {"references": [], "assets": [], "scripts": []}
@@ -537,7 +546,7 @@ def test_activate_skill_reports_skill_directory_and_scripts(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         result = m.activate_skill("alpha", "test task")
     assert f"Skill directory: {skill_dir}" in result
     assert "NOT your current working directory" in result
@@ -553,7 +562,7 @@ def test_skills_context_includes_active_skill(tmp_path):
                         _BUNDLED_SKILLS_DIR=tmp_path / "b",
                         _CONFIG_FILE=tmp_path / "cfg.json",
                         _CONFIG_DIR=tmp_path):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         m.activate_skill("alpha", "my task")
         ctx = m.get_skills_context()
     assert "alpha" in ctx
@@ -607,7 +616,7 @@ def test_reload_skills_answers_with_the_available_count(tmp_path):
     it had just written as one it could not confirm."""
     patches, _ = _manager_with_alpha(tmp_path)
     with patch.multiple(_mod, **patches):
-        m = SkillManager()
+        m = SkillManager(project_trust=_trusted(Path.cwd()))
         # Relative to what the manager already holds: the repo-root
         # ``skills/`` directory is resolved from the process cwd, which these
         # module-constant patches do not move.
@@ -625,7 +634,7 @@ def test_a_child_views_disabled_set_is_never_persisted(tmp_path):
     user's ``skills_config.json``."""
     patches, cfg_file = _manager_with_alpha(tmp_path)
     with patch.multiple(_mod, **patches):
-        parent = SkillManager()
+        parent = SkillManager(project_trust=_trusted(Path.cwd()))
         child = parent.child_view()
         assert child.disable_skill("alpha").endswith("has been disabled.")
 
@@ -657,7 +666,7 @@ def _manager_with_skills(tmp_path, *names):
         _BUNDLED_SKILLS_DIR=tmp_path / "b",
     )
     with patch.multiple(_mod, **patches):
-        return SkillManager(working_directory=tmp_path)
+        return SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted"))
 
 
 def test_activating_a_disabled_skill_is_refused(tmp_path):
@@ -803,7 +812,7 @@ def test_a_non_list_disabled_skills_value_is_ignored_not_raised(tmp_path, bad):
     cfg.write_text(json.dumps({"disabled_skills": bad}), encoding="utf-8")
 
     with patch.multiple(_mod, _GLOBAL_SKILLS_DIR=g, _BUNDLED_SKILLS_DIR=tmp_path / "b"):
-        m = SkillManager(working_directory=tmp_path)
+        m = SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted"))
 
     assert m.disabled_skills == set()
     assert "alpha" in m.list_available_skills()
@@ -820,7 +829,7 @@ def test_a_string_disabled_skills_value_is_not_expanded_to_characters(tmp_path):
     cfg.write_text(json.dumps({"disabled_skills": "ab"}), encoding="utf-8")
 
     with patch.multiple(_mod, _GLOBAL_SKILLS_DIR=g, _BUNDLED_SKILLS_DIR=tmp_path / "b"):
-        m = SkillManager(working_directory=tmp_path)
+        m = SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted"))
 
     assert m.disabled_skills == set()
     assert "Skill Activated: a" in m.activate_skill("a", "task")
@@ -837,7 +846,7 @@ def test_non_string_entries_are_dropped_and_the_rest_kept(tmp_path):
     )
 
     with patch.multiple(_mod, _GLOBAL_SKILLS_DIR=g, _BUNDLED_SKILLS_DIR=tmp_path / "b"):
-        m = SkillManager(working_directory=tmp_path)
+        m = SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted"))
 
     assert m.disabled_skills == {"alpha"}
     assert m.list_available_skills() == ["beta"]
@@ -864,7 +873,7 @@ def test_a_disable_survives_a_reload_that_cannot_find_the_skill(tmp_path):
     _write_skill(g, "beta")
 
     with patch.multiple(_mod, _GLOBAL_SKILLS_DIR=g, _BUNDLED_SKILLS_DIR=tmp_path / "b"):
-        m = SkillManager(working_directory=tmp_path)
+        m = SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted"))
         m.disable_skill("alpha")
         assert _disabled_on_disk(tmp_path) == ["alpha"]
 
@@ -910,7 +919,7 @@ def test_a_disable_read_at_startup_survives_a_skill_that_is_not_there_yet(tmp_pa
     cfg.write_text(json.dumps({"disabled_skills": ["alpha"]}), encoding="utf-8")
 
     with patch.multiple(_mod, _GLOBAL_SKILLS_DIR=g, _BUNDLED_SKILLS_DIR=tmp_path / "b"):
-        m = SkillManager(working_directory=tmp_path)
+        m = SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted"))
         assert m.disabled_skills == {"alpha"}
 
         m.reload_skills()
@@ -945,7 +954,7 @@ def test_enabling_a_skill_that_is_not_discoverable_still_clears_the_record(tmp_p
     cfg.write_text(json.dumps({"disabled_skills": ["alpha"]}), encoding="utf-8")
 
     with patch.multiple(_mod, _GLOBAL_SKILLS_DIR=g, _BUNDLED_SKILLS_DIR=tmp_path / "b"):
-        m = SkillManager(working_directory=tmp_path)
+        m = SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted"))
         assert "alpha" not in m.available_skills
 
         assert m.enable_skill("alpha").endswith("has been re-enabled.")
@@ -976,7 +985,7 @@ def test_slash_skills_lists_a_disable_whose_skill_the_scan_did_not_find(tmp_path
     )
 
     with patch.multiple(_mod, _GLOBAL_SKILLS_DIR=g, _BUNDLED_SKILLS_DIR=tmp_path / "b"):
-        m = SkillManager(working_directory=tmp_path)
+        m = SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted"))
 
     ui_mod.list_skills(SimpleNamespace(agent=SimpleNamespace(skill_manager=m)))
     out = "\n".join(printed)
@@ -1029,8 +1038,8 @@ def _two_managers(tmp_path, *names):
     patches = dict(_GLOBAL_SKILLS_DIR=g, _BUNDLED_SKILLS_DIR=tmp_path / "b")
     with patch.multiple(_mod, **patches):
         return (
-            SkillManager(working_directory=tmp_path),
-            SkillManager(working_directory=tmp_path),
+            SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted")),
+            SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted")),
             patches,
         )
 
@@ -1085,7 +1094,7 @@ def test_other_config_keys_survive_an_update(tmp_path):
     )
 
     with patch.multiple(_mod, _GLOBAL_SKILLS_DIR=g, _BUNDLED_SKILLS_DIR=tmp_path / "b"):
-        m = SkillManager(working_directory=tmp_path)
+        m = SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted"))
         assert m.disable_skill("alpha").endswith("has been disabled.")
 
     saved = json.loads(cfg.read_text(encoding="utf-8"))
@@ -1136,7 +1145,7 @@ def test_a_config_that_will_not_parse_is_refused_not_overwritten(tmp_path, raw, 
     cfg.write_text(raw, encoding="utf-8")
 
     with patch.multiple(_mod, _GLOBAL_SKILLS_DIR=g, _BUNDLED_SKILLS_DIR=tmp_path / "b"):
-        m = SkillManager(working_directory=tmp_path)
+        m = SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted"))
         m.activate_skill("alpha", "task")
         # Whatever the lenient startup read made of it — the non-string case
         # keeps ``ghost`` and drops the ``7``, the rest degrade to empty.
@@ -1167,7 +1176,7 @@ def test_a_lock_held_elsewhere_times_out_without_touching_the_file(tmp_path):
         _BUNDLED_SKILLS_DIR=tmp_path / "b",
         _CONFIG_LOCK_TIMEOUT_S=0.1,
     ):
-        m = SkillManager(working_directory=tmp_path)
+        m = SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted"))
         m.disable_skill("alpha")
         before = cfg.read_text(encoding="utf-8")
 
@@ -1194,7 +1203,7 @@ def test_a_failed_replace_leaves_the_original_file_and_no_temp_behind(tmp_path):
     cfg = tmp_path / ".agentao" / "skills_config.json"
 
     with patch.multiple(_mod, _GLOBAL_SKILLS_DIR=g, _BUNDLED_SKILLS_DIR=tmp_path / "b"):
-        m = SkillManager(working_directory=tmp_path)
+        m = SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted"))
         m.disable_skill("alpha")
         before = cfg.read_text(encoding="utf-8")
 
@@ -1231,7 +1240,7 @@ def test_concurrent_disables_all_survive(tmp_path):
         _write_skill(g, name)
 
     with patch.multiple(_mod, _GLOBAL_SKILLS_DIR=g, _BUNDLED_SKILLS_DIR=tmp_path / "b"):
-        managers = [SkillManager(working_directory=tmp_path) for _ in names]
+        managers = [SkillManager(working_directory=tmp_path, project_trust=decide(tmp_path, mode="trusted")) for _ in names]
         assert all(m.disabled_skills == set() for m in managers)
 
         barrier = threading.Barrier(len(names))

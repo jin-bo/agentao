@@ -84,9 +84,11 @@ def init_mcp(agent: "Agentao") -> Optional["McpClientManager"]:
             # and ACP paths set ``_mcp_registry`` via the factory, so
             # this branch is only hit by ``Agentao(working_directory=...)``
             # without going through ``build_from_environment``.
+            trust = agent.project_trust
             configs = load_mcp_config(
-                project_root=agent.working_directory,
+                project_root=trust.project_root,
                 user_root=user_root(),
+                project_trust=trust,
             )
     except Exception as e:
         agent.llm.logger.warning(f"Failed to load MCP config: {e}")

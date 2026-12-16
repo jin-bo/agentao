@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from .agents.bg_store import BackgroundTaskStore  # noqa: F401
     from .capabilities import FileSystem, MCPRegistry, ShellExecutor
     from .mcp import McpClientManager  # type-only; MCP SDK is heavy
+    from .trust import TrustDecision
     from .memory import MemoryManager
     from .replay import ReplayConfig, ReplayManager  # type-only — replay no longer in core surface
     from .host.models import ActivePermissions, HostEvent
@@ -240,6 +241,9 @@ class Agentao:
         # Republish each sub-agent's host events on this agent's ``events()``
         # stream, in the sub-agent's own session. Off by default.
         relay_subagent_events: bool = False,
+        # The session's project trust decision (``agentao.trust.decide``).
+        # ``None``: decided here, with ``working_directory`` as the root.
+        project_trust: Optional["TrustDecision"] = None,
     ) -> None:
         """Initialize Agentao agent.
 
@@ -340,6 +344,13 @@ class Agentao:
                 to this agent's session does not. Replay does not record
                 them. Fixed at construction. See
                 ``docs/design/subagent-event-channels.md``.
+            project_trust: The session's project trust decision
+                (:func:`agentao.trust.decide`), shared by every loader of
+                project MCP servers, plugins, ACP servers and skills. ``None``
+                decides here from the user's trust record, with
+                ``working_directory`` as the project root; an untrusted
+                project's executable configuration is not loaded. See
+                ``docs/design/project-trust-gate.md``.
 
         The eight legacy callback kwargs (``confirmation_callback``,
         ``step_callback``, ``thinking_callback``, ``ask_user_callback``,
@@ -381,6 +392,18 @@ class Agentao:
         self._working_directory: Path = (
             Path(working_directory).expanduser().resolve()
         )
+        # One project trust decision per session, taken before any project
+        # loader runs (design §5). A wrong type fails here, never open.
+        from .trust import TrustDecision, decide
+
+        if project_trust is None:
+            project_trust = decide(self._working_directory)
+        elif not isinstance(project_trust, TrustDecision):
+            raise TypeError(
+                "project_trust= must be an agentao.trust.TrustDecision, got "
+                f"{type(project_trust).__name__}"
+            )
+        self.project_trust: TrustDecision = project_trust
 
         # Host tool injection (registered during ``_wire_tooling``).
         # ``extra_tools`` are pre-built instances; ``disable_tools`` skips
@@ -1211,7 +1234,8 @@ class Agentao:
             self.skill_manager = skill_manager
         else:
             self.skill_manager = SkillManager(
-                working_directory=self._working_directory,
+                working_directory=self.project_trust.project_root,
+                project_trust=self.project_trust,
             )
         from .memory import MemoryManager, MemoryRetriever, SQLiteMemoryStore
         from .memory.render import MemoryPromptRenderer

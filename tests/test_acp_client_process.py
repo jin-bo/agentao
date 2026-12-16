@@ -24,6 +24,14 @@ from agentao.acp_client.models import (
 )
 from agentao.acp_client.process import ACPProcessHandle
 
+
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -408,11 +416,11 @@ class TestACPManager:
 
     def test_from_project(self, tmp_path: Path) -> None:
         _write_acp_config(tmp_path, {"srv": VALID_SERVER_DICT})
-        mgr = ACPManager.from_project(project_root=tmp_path)
+        mgr = ACPManager.from_project(project_root=tmp_path, project_trust=_trusted(tmp_path))
         assert "srv" in mgr.server_names
 
     def test_from_project_empty(self, tmp_path: Path) -> None:
-        mgr = ACPManager.from_project(project_root=tmp_path)
+        mgr = ACPManager.from_project(project_root=tmp_path, project_trust=_trusted(tmp_path))
         assert mgr.server_names == []
 
     def test_start_stop_all(self) -> None:

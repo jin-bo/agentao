@@ -19,14 +19,15 @@
 | 1 | LLM 环境变量 | `.env`（cwd） | shell env | `dotenv.load_dotenv` → `discover_llm_kwargs` | —（参见 `.env.example`） |
 | 2 | 运行模式 + 内置子代理 | `.agentao/settings.json` | — | `embedding/factory.py::_load_settings`、`plan/controller.py::_load_settings` | [开发者指南 5.4](../../developer-guide/zh/part-5/4-permissions.md) |
 | 3 | 工具权限规则 | — *（仅用户级；项目级文件被忽略）* | `~/.agentao/permissions.json` | `permissions.py::PermissionEngine` | [开发者指南 5.4](../../developer-guide/zh/part-5/4-permissions.md) |
-| 4 | MCP 服务器 | `.agentao/mcp.json` *（仅可新增名字，不能覆盖用户级同名服务器）* | `~/.agentao/mcp.json` | `mcp/FileBackedMCPRegistry`（见 `mcp/config.py`） | `CLAUDE.md` § MCP |
-| 5 | ACP 子代理 | `.agentao/acp.json` | — *（仅项目级）* | `acp_client/config.py` | [CLI 8 · `/acp`](../../developer-guide/zh/cli/8-mcp-acp-plugins.md) / [开发者指南 3.4](../../developer-guide/zh/part-3/4-reverse-acp-call.md) |
+| 4 | MCP 服务器 | `.agentao/mcp.json` *（仅受信任项目，§12；仅可新增名字，不能覆盖用户级同名服务器）* | `~/.agentao/mcp.json` | `mcp/FileBackedMCPRegistry`（见 `mcp/config.py`） | `CLAUDE.md` § MCP |
+| 5 | ACP 子代理 | `.agentao/acp.json` *（仅受信任项目，§12）* | — *（仅项目级）* | `acp_client/config.py` | [CLI 8 · `/acp`](../../developer-guide/zh/cli/8-mcp-acp-plugins.md) / [开发者指南 3.4](../../developer-guide/zh/part-3/4-reverse-acp-call.md) |
 | 6 | 禁用 skill 列表 | `.agentao/skills_config.json` | — | `skills/manager.py` | [开发者指南 5.2](../../developer-guide/zh/part-5/2-skills.md) |
 | 7 | 项目说明 | `AGENTAO.md`（cwd），不存在时读 `AGENTS.md` | — | `prompts/helpers.py::load_project_instructions` | [开发者指南 5.6](../../developer-guide/zh/part-5/6-system-prompt.md) |
 | 8 | 记忆库 | `.agentao/memory.db` | `~/.agentao/memory.db` | `memory/manager.py::MemoryManager` | [开发者指南 5.5](../../developer-guide/zh/part-5/5-memory.md) |
 | 9 | Run spec（`agentao run`） | `--spec` 传入的任意路径（或 stdin） | — | `cli/run_models.py::RunSpec`、`cli/run_template.py::render_spec` | [run-spec-parameters.zh.md](../design/run-spec-parameters.zh.md) |
 | 10 | 插件 hooks | `<plugin>/hooks/hooks.json`，或经插件 manifest 的 `hooks` 声明/内联 | — *（随插件走）* | `embedding/plugins/manager.py`（发现）→ `plugins/hooks/_parser.py`（解析） | 见下文 §11；Developer Guide §5.7 |
 | 11 | LLM 登录配置（ACP session） | — | `~/.agentao/llm.json` *（由 `agentao --login` 写入）* | `embedding/llm_config.py::resolve_session_llm_config` | 见下文 §2a；[开发者指南 3.2 · 提供方配置与登录](../../developer-guide/zh/part-3/2-agentao-as-server.md) |
+| 12 | 项目信任 | — *（永远不在项目下）* | `~/.agentao/trusted_projects.json` | `trust/record.py::TrustRecord`、`trust/decision.py::decide` | 见下文 §12；[CLI 10 · 项目信任](../../developer-guide/zh/cli/10-config-reference.md#project-trust) |
 
 **内部状态文件**（自动管理；列出仅为告知，请勿手动编辑）：
 
@@ -45,7 +46,7 @@
 **优先级规则**（仅适用于同时存在项目与用户两份的配置面）：
 
 - **Permissions** —— user 文件是**唯一**的规则来源。项目级 `.agentao/permissions.json` 会被**忽略**并打 warning（一条 checked-in `{"tool": "*", "action": "allow"}` 会因首个命中规则胜出而当场作废用户策略）。custom 规则之后，当前 mode 的 **preset** 规则放在最后求值（例外：`full-access` / `plan` 模式下，preset 规则放在**最前**且无法被覆盖）。
-- **MCP** —— 两份文件都会读。**项目级仅可新增**：项目级条目可以声明*新的* server name，但不能覆盖用户级同名条目（冲突时打 warning + 跳过项目项）。这防止了 checked-in `mcp.json` 静默把已知 server name（如 `github`）重定向到不同 transport。
+- **MCP** —— 两份文件都会读；项目文件只在项目受信任时读（§12），其中的 `trust` 字段永远不生效。**项目级仅可新增**：项目级条目可以声明*新的* server name，但不能覆盖用户级同名条目（冲突时打 warning + 跳过项目项）。这防止了 checked-in `mcp.json` 静默把已知 server name（如 `github`）重定向到不同 transport。
 - **Memory** —— project DB 与 user DB **独立读取**；prompt 里两者都可见，project 不会覆盖 user。
 - 其他用户级配置面均为项目级独占——不存在合并。
 
@@ -384,7 +385,7 @@ URL 类 server（`http` 或 `sse`）默认使用 **OAuth**，不需要任何键�
 
 ## 7. `.agentao/skills_config.json` — 禁用 skill 列表
 
-- **路径。** `<cwd>/.agentao/skills_config.json`（仅项目级）。
+- **路径。** `<项目根>/.agentao/skills_config.json`（仅项目级）。只在项目受信任时读取（§12）；未受信任项目的文件被忽略，在那里执行 `/skills disable|enable` 只改变本次会话。
 - **Loader。** `skills/manager.py`。
 - **失败行为。** 文件缺失 → 静默。文件不可读、不是普通文件（目录或命名管道）、不是合法 UTF-8、JSON 损坏、顶层不是对象、或 `disabled_skills` 的值不是数组 → 打一条带路径的 warning，然后退回默认值（不禁用任何 skill）；数组里的非字符串条目会被丢弃并打 warning，其余保留。按 `utf-8-sig` 读取，带 BOM 的文件能正常加载。该 warning 走 `agentao` logger：只有在尚未挂上任何 handler 时才会到终端（Python 的 `lastResort`）。实际上 `settings.json` 的读取在此之前，`mcp.json` / `skills_config.json` 在 LLM client 挂上 file handler 之后，因此后两者只进 `agentao.log`。`agentao doctor` 三者都会呈现。
 - **写入行为。** `/skills disable` 与 `/skills enable` 做的是**单个名字**的读—改—写：先拿 `skills_config.json.lock` 上的 `filelock`（10 秒，与 `skills/registry.py` 同一套协议），**读和写都在锁内**，再经同目录临时文件 + `os.replace` 换入。文件里其余的禁用名字、以及其余的配置字段都会保留 —— 包括本进程启动之后由第二个 agentao 进程写入的；「已经禁用／未禁用」也以文件为准，而不是以本进程构造时读到的那份快照为准。写入路径的解析**比上面的加载严格**：JSON 损坏、顶层不是对象、`disabled_skills` 不是数组、数组里有非字符串条目、或解码失败，都会**拒绝写入**并返回带路径的错误 —— 加载时那套宽容视图一旦被写回去，删掉的正是文件里原有的那些名字。锁超时或写入失败同理。以上任一情况下，文件、内存集合、已激活技能三者都不动，也不会报告成功。该锁只约束遵循同一协议的 agentao 进程；文本编辑器同时保存不在保证范围内。
@@ -647,6 +648,48 @@ hook 必须由调用方显式给 `env=`，或在 `AGENTAO_SCRUB_CHILD_ENV=0` 下
 —— `PreToolUse` 上是 `deny > ask > allow` —— 而被展示的理由**只在胜出类别之内**按声明顺序裁定。v1 的短路
 只结束 v1 那一组：profile 的「所有匹配 handler 都要跑」这条规则，正是为带副作用的 handler 存在的。`Stop`
 hook 的重入上限跟随产出该 continuation 的那条规则的契约 —— profile 下是 8，`agentao-v1` 下是 3。
+
+## 12. 项目信任 —— `trusted_projects.json`
+
+**路径：** `~/.agentao/trusted_projects.json`（只有用户级；永远不从项目读取）。以 `0600` 权限、在文件锁下、原子替换写入。
+**加载：** `agentao/trust/` —— `record.py::TrustRecord`、`decision.py::decide` / `resolve_project_root`。设计：[`docs/design/project-trust-gate.zh.md`](../design/project-trust-gate.zh.md)。
+
+### Schema
+
+```json
+{"version": 1, "projects": {"/abs/real/path": {"trusted": true, "path": "/path/as/given"}}}
+```
+
+| 记录 | 项目里受约束的资源 | |
+|---|---|---|
+| 无条目（未决定） | 不加载 | |
+| `"trusted": true` | 加载，包括以后的更新新增的内容 | |
+| `"trusted": false` | 不加载 | 用户已拒绝，不再询问 |
+| 文件损坏（不是 JSON、`version` 未知、某个条目没有布尔值 `trusted`） | 不加载 | 文件绝不会被覆盖；修复或删除它 |
+
+键是项目根的真实路径（解析符号链接；在不区分大小写的文件系统上统一大小写）。决定永远不从上级目录继承。
+
+### 约束的内容
+
+每个会话一个决定，在下列 loader 运行之前作出，所有 loader 以及编辑或检查这些文件的命令共用。（CLI 仍更早加载项目 `.env` 和 `settings.json`，T4 再迁移。）为了说出被暂缓的内容，MCP 和 ACP loader 会解析未受信任项目的文件，但其中的内容不会被展开、启动或注册。
+
+| 项目资源 | Loader | 未受信任时 |
+|---|---|---|
+| `.agentao/mcp.json` | `mcp/config.py::load_mcp_config` | 在合并和展开 `$VAR` 之前丢弃，名称记入日志 |
+| `.agentao/plugins/`、`.agentao/plugins_config.json` | `embedding/plugins/manager.py::PluginManager` | 不发现；不能遮盖或重新启用用户插件 |
+| `.agentao/acp.json` | `acp_client/config.py::load_acp_client_config` | 空配置；每次重新加载，以及每次 ACP 启动、重启、登录和发送任务时都重新判断 |
+| `.agentao/skills/`、`<root>/skills/` | `skills/manager.py::SkillManager` | 不扫描；`reload_skills()` 时重新判断 |
+| `.agentao/skills_config.json` | `skills/manager.py::SkillManager` | 忽略；`/skills disable|enable` 只对本次会话生效，不写文件 |
+
+受信任项目的 `mcp.json` 条目，以及项目插件带来的 MCP server，加载时都**不带** `trust` 字段：项目永远不能跳过工具确认。
+
+### 项目根
+
+`resolve_project_root()`：从工作目录向上找到的最近一个含 `.git`、或含项目配置的 `.agentao` 的目录（只含 `memory.db`、`sessions/` 等运行状态的不算）；查找在用户主目录之下停止，在 POSIX 上也在其他用户拥有的上级目录之下停止；什么都找不到时取工作目录。裸 `Agentao(working_directory=...)` 直接把该目录当作项目根；`build_from_environment()`（CLI、`agentao run`、ACP 会话）向上查找。编辑或检查受约束文件的命令（`/mcp add|remove`、`/mcp verbose`、`/acp registry add`、`/crystallize`、`agentao skill install`、`doctor`）使用这个根；shell 和文件工具使用 `working_directory`。
+
+### 宿主
+
+`Agentao(project_trust=...)` 和 `build_from_environment(project_trust=...)` 接受一个 `agentao.trust.TrustDecision`；不传时从信任记录读取。`decide(root, mode="trusted")` 只为本次会话授予信任，不写记录。注入的 `mcp_registry=` 或 `skill_manager=` 属于宿主自己，不受约束。
 
 ---
 

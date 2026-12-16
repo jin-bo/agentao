@@ -324,6 +324,7 @@ class TestPluginListCli:
         import unittest.mock
         with unittest.mock.patch.object(PluginManager, "__init__", lambda self, **kw: (
             setattr(self, '_cwd', tmp_path.resolve()),
+            setattr(self, '_trust', __import__('agentao.trust', fromlist=['decide']).decide(tmp_path, mode="trusted")),
             setattr(self, '_inline_dirs', []),
             setattr(self, '_parser', __import__('agentao.embedding.plugins.manifest', fromlist=['PluginManifestParser']).PluginManifestParser()),
             setattr(self, '_loaded', []),
@@ -349,6 +350,7 @@ class TestPluginListCli:
         args = argparse.Namespace(plugin_dirs=[], json_output=True)
         with unittest.mock.patch.object(PluginManager, "__init__", lambda self, **kw: (
             setattr(self, '_cwd', tmp_path.resolve()),
+            setattr(self, '_trust', __import__('agentao.trust', fromlist=['decide']).decide(tmp_path, mode="trusted")),
             setattr(self, '_inline_dirs', []),
             setattr(self, '_parser', __import__('agentao.embedding.plugins.manifest', fromlist=['PluginManifestParser']).PluginManifestParser()),
             setattr(self, '_loaded', []),

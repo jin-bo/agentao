@@ -81,6 +81,8 @@ The local loader is lenient, so a broken skill fails quietly:
 3. <cwd>/skills/                  ← project repo dir
 ```
 
+Layers 2 and 3 are the project's: they load only when the user trusts the project ([project trust](/en/cli/10-config-reference#project-trust)). An untrusted project's skills are withheld before the layers merge, so they cannot replace a user skill of the same name. A host that passes its own `skill_manager=` chooses its directories itself.
+
 **Later layers override earlier ones** (`.agentao/skills/` overrides global, `skills/` overrides both). On first run, Agentao copies its bundled skills (today only `skill-creator`) into `~/.agentao/skills/`. It never overwrites a copy that is already there. So:
 
 - **When shipping with your product**: place skills in your repo's `skills/` — users get them on clone
@@ -177,7 +179,7 @@ See [`prompts/builder.py`](https://github.com/jin-bo/agentao/blob/main/agentao/p
 
 The picker shows every skill as `[x] name` (enabled) or `[ ] name` (disabled), with an `(active)`, `(mcp)` or `(missing)` tag. Type to search, use ↑/↓ to move, Space or Enter to toggle, and Esc or Ctrl+C to close. **Each toggle is saved at once**, through the same `disable_skill` / `enable_skill` calls as the subcommands. If a save fails, the row keeps its state and shows the error. On close, one line says how many skills changed. When stdin or stdout is not a terminal, bare `/skills` prints the list instead.
 
-The state lives in `.agentao/skills_config.json` under `disabled_skills` (project scope only — see [Appendix B](/en/appendix/b-config-keys)). Three things matter when you embed:
+The state lives in `.agentao/skills_config.json` under `disabled_skills` (project scope only — see [Appendix B](/en/appendix/b-config-keys)). The file counts only for a trusted project; in an untrusted one it is ignored, so it cannot disable a user skill, and `disable_skill()` / `enable_skill()` change the session only. Three things matter when you embed:
 
 - **Disable is not deactivate.** `/skills deactivate` drops a skill out of *this session's* `active_skills`; the skill is still discoverable and the model can activate it again. A disable means the skill does not load, does not appear in the catalogue, and is **refused at activation** — `activate_skill` answers `Unknown skill`, because to a caller trying to activate it a disabled skill is not there. `/skills activate` is the one surface that names the state and the remedy instead.
 - **A sub-agent copies the disabled set when it starts.** A disable made while a sub-agent is running reaches the *next* sub-agent, not that one.

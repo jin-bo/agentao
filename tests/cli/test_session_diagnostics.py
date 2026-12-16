@@ -71,7 +71,13 @@ def _layout(tmp_path: Path, *, mode="read-only") -> SimpleNamespace:
 def _start_cli(tmp_path: Path):
     with patch("agentao.cli.app.safe_load_dotenv"):
         from agentao.cli import AgentaoCLI
-        return AgentaoCLI(agent_factory=partial(build_from_environment, working_directory=tmp_path))
+        # The layout's project plugins and settings describe a trusted project.
+        from agentao.trust import decide
+
+        return AgentaoCLI(agent_factory=partial(
+            build_from_environment, working_directory=tmp_path,
+            project_trust=decide(tmp_path, mode="trusted"),
+        ))
 
 
 @pytest.fixture

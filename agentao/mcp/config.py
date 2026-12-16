@@ -6,7 +6,10 @@ import math
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
+
+if TYPE_CHECKING:
+    from ..trust import TrustDecision
 
 from .. import json_parse
 from ..config_file import read_config_text
@@ -537,8 +540,16 @@ def load_mcp_config(
     *,
     project_root: Path,
     user_root: Optional[Path] = None,
+    project_trust: Optional["TrustDecision"] = None,
 ) -> Dict[str, McpServerConfig]:
     """Load MCP server configs from user-scope and project-scope files.
+
+    **Project servers load only for a trusted project** (design
+    ``project-trust-gate.md``): ``project_trust`` is the session's decision;
+    ``None`` decides here from the user's trust record, for ``project_root``.
+    A project entry's ``trust: true`` is never honoured, trusted or not; a
+    user-scope entry keeps its ``trust``. Both happen before the merge and
+    before ``$VAR`` expansion.
 
     Merge policy is **add-only for project scope**: a project-level
     entry may declare a *new* server name, but it cannot override a
@@ -579,6 +590,17 @@ def load_mcp_config(
     project_servers = project_cfg.get("mcpServers", {})
     if not isinstance(project_servers, dict):
         project_servers = {}
+    if project_servers:
+        from ..trust import decide, gate_project_mcp
+
+        decision = project_trust if project_trust is not None else decide(project_root)
+        allowed = gate_project_mcp(project_servers, decision)
+        if not allowed:
+            _logger.warning(
+                "Project MCP servers withheld, the project is not trusted: %s (%s)",
+                ", ".join(sorted(map(str, project_servers))), project_path,
+            )
+        project_servers = allowed
 
     # User scope wins on name collision; project may only add new names.
     servers: Dict[str, McpServerConfig] = dict(user_servers)

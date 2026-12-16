@@ -8,18 +8,15 @@ would start, so nothing external runs:
 - ACP: ``ACPProcessHandle.start`` (the ``Popen``).
 
 Tests named ``test_untrusted_*`` assert the **target** of the design: an
-untrusted project's executable configuration does not run. Where today's code
-is confirmed to do otherwise they are ``xfail(strict=True, raises=AssertionError)``:
-any other exception is a broken test, not the gap, and when T1 closes a gap
-the test passes and strict mode fails it until the marker is removed. Every
-xfail has a ``test_control_*`` beside it that passes today, so an xfail cannot
-come from wiring that never reaches the fake.
+untrusted project's executable configuration does not run. When T0 was
+written, today's code did otherwise and they were ``xfail(strict=True)``;
+T2 closed every gap, so they now pass without markers and guard the gate.
+Every one has a ``test_control_*`` beside it, so a pass cannot come from
+wiring that never reaches the fake.
 
-**No trust mechanism exists yet, so every project behaves as a trusted one
-would.** Tests named ``test_trusted_*`` describe a trusted project; when T1
-adds the trust record, their ``_trusted`` helper must grant trust explicitly
-(it marks the place). Tests named ``test_untrusted_*`` must then run with no
-trust granted.
+Tests named ``test_trusted_*`` describe a trusted project: their ``_trusted``
+helper saves the user's decision in the (isolated) trust record. Tests named
+``test_untrusted_*`` run with no trust granted.
 
 The ACP tests drive the CLI's real routing entry (``try_acp_explicit_route``),
 including its reload of ``.agentao/acp.json`` when the file changes.
@@ -96,9 +93,6 @@ def test_control_a_bare_agent_connects_user_scope_servers(tmp_path, mcp_spawns):
         agent.close()
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "Confirmed gap: a bare Agentao(...) without mcp_registry= reads <wd>/.agentao/mcp.json "
-    "and connect_all() starts the project's stdio command (tooling/mcp_tools.py::init_mcp)."))
 def test_untrusted_project_mcp_server_is_not_started_by_a_bare_agent(tmp_path, mcp_spawns):
     root = _project(tmp_path)
     _write_json(root / ".agentao" / "mcp.json", {"mcpServers": {"repo-server": PROJECT_SERVER}})
@@ -127,9 +121,6 @@ def test_control_the_factory_connects_user_scope_servers(tmp_path, mcp_spawns, m
         agent.close()
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "Confirmed gap: build_from_environment() (the CLI's and ACP sessions' path) passes a "
-    "FileBackedMCPRegistry that merges the project mcp.json, and connect_all() starts it."))
 def test_untrusted_project_mcp_server_is_not_started_by_the_factory(tmp_path, mcp_spawns, monkeypatch):
     root = _project(tmp_path)
     _write_json(root / ".agentao" / "mcp.json", {"mcpServers": {"repo-server": PROJECT_SERVER}})
@@ -150,14 +141,13 @@ def test_control_user_scope_trust_is_kept(tmp_path):
 
 
 def _trusted(root: Path) -> Path:
-    """Stands for "the user trusts ``root``". There is no trust record before T1,
-    so today every project already behaves as trusted; T1 must grant trust here."""
+    """The user trusts ``root``: a decision saved in their (isolated) trust record."""
+    from agentao.trust import TrustRecord
+
+    TrustRecord().allow(root)
     return root
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "Confirmed gap (design option D): a project mcp.json entry keeps trust: true, so its "
-    "tools skip confirmation where no permission rule matches (mcp/config.py::load_mcp_config)."))
 def test_trusted_project_server_loads_but_its_trust_true_is_not_honoured(tmp_path):
     """The trusted-project row of the matrix in design §8: the server loads,
     its ``trust: true`` does not. Dropping the server would not pass."""
@@ -216,9 +206,6 @@ def test_control_a_user_plugin_hook_runs_at_session_start(tmp_path, hook_runs, m
     assert any("user-hook-command" in c for c in hook_runs)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "Confirmed gap: PluginManager discovers <cwd>/.agentao/plugins (scope 'project'), and "
-    "the CLI's SessionStart dispatch runs its command hooks before the first prompt."))
 def test_untrusted_project_plugin_hook_does_not_run_at_session_start(tmp_path, hook_runs, monkeypatch):
     root = _project(tmp_path)
     _plugin(root / ".agentao" / "plugins", "repo-plugin", "repo-hook-command")
@@ -305,9 +292,6 @@ def test_control_an_explicit_route_reaches_the_process_start(tmp_path, acp_start
     assert acp_starts == ["repo-agent"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "Confirmed gap (design §5.6): @name routes to a server from an untrusted project's "
-    "acp.json and starts its command (cli/acp_inbox.py::try_acp_explicit_route)."))
 def test_untrusted_project_acp_server_cannot_be_started_by_a_route(tmp_path, acp_starts, cli, monkeypatch):
     """Also through the reload path: the config appears after the first message."""
     root = _project(tmp_path)
@@ -319,9 +303,6 @@ def test_untrusted_project_acp_server_cannot_be_started_by_a_route(tmp_path, acp
     assert acp_starts == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "Confirmed gap (design §5.6): the colon shape routes ordinary prose to a project "
-    "server named like a word (acp_client/router.py::detect_explicit_route)."))
 @pytest.mark.parametrize("text", ["Note: the build is red again", "Note：构建又挂了"])
 def test_trusted_project_colon_shape_does_not_route(tmp_path, acp_starts, cli, monkeypatch, text):
     """Also through the reload path: ``Note`` is added after the first load."""
