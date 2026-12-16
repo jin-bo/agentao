@@ -80,7 +80,7 @@ def confirm_session_switch(cli: "AgentaoCLI") -> bool:
     the switch says which need a restart.
     """
     from ...trust import TrustDecision, TrustRecordError, decide
-    from ..trust_ui import project_resources, prompt_for_next_session
+    from ..trust_ui import project_resources, prompt_for_next_session, waiting_for_restart
 
     if getattr(cli, "_trust_managed", False) is not True:
         return True
@@ -111,10 +111,7 @@ def confirm_session_switch(cli: "AgentaoCLI") -> bool:
         if nxt is None:
             return False
     adopt_session_trust(cli, nxt)
-    res = project_resources(session.project_root)
-    waiting = [kind for kind, disk, held in (
-        ("MCP servers", [n for n, _c in res.mcp], load.mcp), ("Plugins", res.plugins, load.plugins),
-    ) if any(n not in held and n not in load.mcp_ignored for n in disk)]
+    waiting = waiting_for_restart(project_resources(session.project_root), load)
     if nxt.trusted and waiting:
         console.print(f"[info]The project is trusted: restart agentao to load its {escape(' and '.join(waiting))}.[/info]")
     return True

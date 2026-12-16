@@ -1226,3 +1226,30 @@ def test_a_switch_does_not_ask_for_a_restart_for_a_shadowed_server(tmp_path, rea
     capsys.readouterr()
     assert _new(cli)
     assert "restart agentao" not in capsys.readouterr().out
+
+
+def test_a_plugin_named_like_a_shadowed_mcp_server_still_waits_for_a_restart(tmp_path, real_cli, capsys):
+    """#733: ``mcp_ignored`` names MCP servers only. A project plugin added
+    after start under the same name still needs a restart, and /new and
+    /context both say so."""
+    from agentao.cli.commands.context import _trust_line
+    from agentao.paths import user_root
+
+    root = _project(tmp_path)
+    user_root().mkdir(parents=True, exist_ok=True)
+    (user_root() / "mcp.json").write_text(json.dumps({"mcpServers": {"gh": {"command": "user-gh"}}}),
+                                          encoding="utf-8")
+    TrustRecord().allow(root)
+    cli = real_cli(root)
+    plugin = root / ".agentao" / "plugins" / "local" / "gh"
+    (plugin / "skills" / "pskill").mkdir(parents=True)
+    (plugin / "plugin.json").write_text(json.dumps({"name": "gh", "version": "1.0.0", "skills": "./skills"}),
+                                        encoding="utf-8")
+    (plugin / "skills" / "pskill" / "SKILL.md").write_text("---\nname: pskill\ndescription: d\n---\n",
+                                                          encoding="utf-8")
+    line = _trust_line(cli)
+    assert "restart agentao to load Plugins" in line and "MCP servers" not in line.split("restart")[1]
+    capsys.readouterr()
+    assert _new(cli)
+    out = " ".join(capsys.readouterr().out.split())
+    assert "restart agentao to load its Plugins." in out
