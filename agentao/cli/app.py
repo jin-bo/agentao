@@ -16,6 +16,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import sys
 import uuid as _uuid_mod
 from pathlib import Path
 from typing import Callable, Optional
@@ -150,6 +151,32 @@ def _read_auto_wake(settings: dict) -> bool:
         "true or false; background wake stays on.[/warning]"
     )
     return True
+
+
+def _startup_trust_decision():
+    """The session's trust decision for the project at the current directory.
+
+    Asks once when the project is undecided and has gated resources, and only
+    at a terminal: without one the record decides (nothing loads for an
+    undecided project) and the start banner says what is withheld.
+    """
+    from rich.markup import escape
+
+    from ..trust import decide, resolve_project_root
+    from .trust_ui import prompt_for_trust, worth_asking
+
+    decision = decide(resolve_project_root(Path.cwd()))
+    if not (sys.stdin.isatty() and sys.stdout.isatty() and worth_asking(decision)):
+        return decision
+    try:
+        return prompt_for_trust(
+            decision,
+            ask=lambda text: console.input(escape(text)),
+            write=lambda text: console.print(escape(text)),
+        )
+    except Exception as exc:  # a record that cannot be written: say so, load nothing
+        console.print(f"[warning]Project trust not saved: {escape(str(exc))}[/warning]")
+        return decision
 
 
 def _check_agent_postconditions(agent, cli: "AgentaoCLI") -> None:
@@ -361,10 +388,25 @@ class AgentaoCLI:
         # is not a supported seam — pass ``agent_factory=`` instead.
         factory = build_from_environment if agent_factory is None else agent_factory
         _reject_prebound_kwargs(factory)
+        factory_kwargs: dict = {}
+        if agent_factory is None:
+            # The project trust decision, before the factory loads anything
+            # gated (design §5.1). A host factory decides for itself: it may
+            # build at another root, and may not take ``project_trust=``.
+            factory_kwargs["project_trust"] = _startup_trust_decision()
+        # A session switch syncs and, when needed, asks again about project
+        # trust (``commands/trust.py::confirm_session_switch``), only for a
+        # session the CLI's own factory built. What the start loaded (MCP
+        # servers, plugins) is fixed until agentao exits.
+        granted = factory_kwargs.get("project_trust")
+        self._trust_managed = granted is not None
+        # The decision the start took: what MCP servers and plugins loaded by.
+        self._project_trust_at_start = granted
         self.agent = factory(
             transport=self,
             max_context_tokens=context_limit,
             plan_session=self._plan_session,
+            **factory_kwargs,
         )
         # Runs on the default path too: the checks are cheap probes, and keeping
         # them unconditional makes the default path a live regression test for

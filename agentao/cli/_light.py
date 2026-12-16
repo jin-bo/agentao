@@ -10,18 +10,22 @@ those packages; ``tests/test_cli_bare_install.py`` holds that line.
 from __future__ import annotations
 
 import sys
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Sequence
 
 
-def run_acp_mode(resume: Optional[str] = None) -> None:
+def run_acp_mode(resume: Optional[str] = None, trusted_roots: Sequence[str] = ()) -> None:
     """Launch Agentao as an ACP stdio JSON-RPC server.
 
     ``resume`` forwards the ``--resume`` selector into ACP mode: ``None``
     starts fresh, ``""`` resumes the latest saved session on the first
     ``session/new``, and a string resumes that specific session.
+    ``trusted_roots`` are the ``--trust-project PATH`` grants (design §5.4).
     """
     from agentao.acp.__main__ import main as acp_main
-    acp_main(resume=resume)
+    if trusted_roots:
+        acp_main(resume=resume, trusted_roots=tuple(trusted_roots))
+    else:  # the call every launch without a grant has always made
+        acp_main(resume=resume)
 
 
 def _build_parser():
@@ -86,6 +90,18 @@ def _build_parser():
         ),
     )
     parser.add_argument(
+        "--trust-project",
+        dest="trust_project_roots",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help=(
+            "With --acp: trust the project rooted at PATH (repeatable) for sessions "
+            "whose cwd resolves to it, without saving the decision. A client "
+            "cannot grant trust."
+        ),
+    )
+    parser.add_argument(
         "--plugin-dir",
         dest="plugin_dirs",
         action="append",
@@ -103,6 +119,9 @@ def _build_parser():
 
     from .mcp_auth import add_mcp_subparser
     add_mcp_subparser(subparsers)
+
+    from .trust_ui import add_trust_subparser
+    add_trust_subparser(subparsers)
 
     _sub_plugin_dir_kwargs = dict(
         dest="sub_plugin_dirs", action="append", default=None,
@@ -209,7 +228,16 @@ def dispatch_acp_or_login(parser: Any, args: Any, extras: List[str]) -> bool:
         parser.error("unrecognized arguments: " + " ".join(extras))
     if args.login:
         sys.exit(_cli.run_login())
-    _cli.run_acp_mode(resume=args.resume)
+    roots = list(getattr(args, "trust_project_roots", None) or [])
+    from pathlib import Path
+
+    bad = [r for r in roots if not Path(r).is_dir()]
+    if bad:
+        parser.error("--trust-project: not a directory: " + ", ".join(bad))
+    if roots:
+        _cli.run_acp_mode(resume=args.resume, trusted_roots=roots)
+    else:
+        _cli.run_acp_mode(resume=args.resume)
     return True
 
 

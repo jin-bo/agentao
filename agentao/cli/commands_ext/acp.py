@@ -18,7 +18,10 @@ def _ensure_acp_manager(cli: AgentaoCLI):
 
     Returns the manager (may be ``None`` if no config found).
     """
-    if cli._acp_manager is not None:
+    # A cached manager with no servers is loaded again, as the ``@server``
+    # route does: one built while the project was untrusted is empty, and
+    # must not hide the servers after ``/trust allow``. It runs nothing.
+    if cli._acp_manager is not None and cli._acp_manager.server_names:
         return cli._acp_manager
 
     try:

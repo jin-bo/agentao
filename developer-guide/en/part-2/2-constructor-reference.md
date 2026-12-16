@@ -201,15 +201,14 @@ With a value set:
 :::
 
 ::: details Project trust — `project_trust`
-An `agentao.trust.TrustDecision`: whether the project's MCP servers (`.agentao/mcp.json`), skills (`.agentao/skills/`, `skills/`), plugins and ACP servers may load ([project trust](/en/cli/10-config-reference#project-trust)). Omitted, the decision is read from the user's `~/.agentao/trusted_projects.json`, with `working_directory` as the project root, so an untrusted project loads none of them. A wrong type raises `TypeError`.
+Whether the project's MCP servers (`.agentao/mcp.json`), skills (`.agentao/skills/`, `skills/`), plugins and ACP servers may load ([project trust](/en/cli/10-config-reference#project-trust)): `"record"` (the user's `~/.agentao/trusted_projects.json`), `"trusted"`, `"untrusted"`, or an `agentao.trust.TrustDecision`. **Omitted, a bare `Agentao(...)` is `"untrusted"`** and logs a warning naming what it skipped; `build_from_environment()` defaults to `"record"`. Another string raises `ValueError`, another type `TypeError`. `working_directory` is the project root.
 
 ```python
-from agentao.trust import decide
-
-agent = Agentao(working_directory=repo, project_trust=decide(repo, mode="trusted"))
+agent = Agentao(working_directory=repo, project_trust="trusted")   # your own checkout
+agent = Agentao(working_directory=repo, project_trust="record")    # follow the user's decision
 ```
 
-`decide(root, mode="trusted")` trusts the project for this agent only and writes nothing. An injected `mcp_registry=` or `skill_manager=` is your own and is not gated. Read the decision back from `agent.project_trust`.
+`"trusted"` trusts the project for this agent only and writes nothing. An injected `mcp_registry=` or `skill_manager=` is your own and is not gated. Read the decision back from `agent.project_trust`.
 :::
 
 ::: details Logger injection — `logger`

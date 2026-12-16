@@ -26,6 +26,7 @@ from .collectors import (
     _collect_replay,
     _collect_sandbox,
     _collect_settings,
+    _collect_trust,
 )
 from .loaders import _load_dotenv
 from .models import DiagnosticReport
@@ -49,6 +50,7 @@ def handle_doctor_subcommand(args) -> None:
     _collect_provider(report)
     _collect_permissions(wd, report)
     _collect_sandbox(wd, report)
+    _collect_trust(_project_root(wd), report)
     _collect_mcp(_project_root(wd), report)
     _collect_replay(wd, report, settings_data)
     _collect_acp_schema(report)

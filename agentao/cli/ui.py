@@ -42,7 +42,26 @@ def print_welcome(cli: "AgentaoCLI") -> None:
     console.print()
     console.print(f"  [dim]Model:[/dim] [green]{current_model}[/green]  [dim]|[/dim]  [dim]Type[/dim] [cyan]/help[/cyan] [dim]for commands[/dim]")
     console.print()
+    _print_trust_banner(cli)
     _print_mcp_needs_login(cli)
+
+
+def _print_trust_banner(cli: "AgentaoCLI") -> None:
+    """One line while the project's resources are withheld (design §5.1)."""
+    from rich.markup import escape
+
+    from ..trust import TrustDecision
+    from .trust_ui import withheld_banner
+
+    decision = getattr(cli.agent, "project_trust", None)
+    if not isinstance(decision, TrustDecision):
+        return
+    line = withheld_banner(decision)
+    if decision.problem and decision.resources:
+        line = f"Project trust cannot be checked ({decision.problem}). Run /trust to review."
+    if line:
+        console.print(f"  [warning]{escape(line)}[/warning]")
+        console.print()
 
 
 def _print_mcp_needs_login(cli: "AgentaoCLI") -> None:

@@ -102,7 +102,12 @@ def handle_mcp_command(cli: AgentaoCLI, args: str) -> None:
             return
 
         console.print(f"\n[success]Added MCP server '{escape(name)}' to {escape(str(saved_path))}[/success]")
-        console.print("[info]Restart agentao to connect to the new server.[/info]\n")
+        trust = getattr(cli.agent, "project_trust", None)
+        if trust is not None and not getattr(trust, "trusted", True):
+            console.print("[warning]The project is not trusted, so its mcp.json servers do not load: "
+                          "run /trust allow, then restart agentao.[/warning]\n")
+        else:
+            console.print("[info]Restart agentao to connect to the new server.[/info]\n")
 
     elif sub == "remove":
         name = sub_args.strip()

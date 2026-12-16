@@ -201,15 +201,14 @@ agent = Agentao(
 :::
 
 ::: details 项目信任 — `project_trust`
-一个 `agentao.trust.TrustDecision`：项目的 MCP 服务器（`.agentao/mcp.json`）、技能（`.agentao/skills/`、`skills/`）、插件和 ACP 服务器能否加载（[项目信任](/zh/cli/10-config-reference#project-trust)）。不传时，从用户的 `~/.agentao/trusted_projects.json` 读取决定，以 `working_directory` 作为项目根，所以未受信任的项目一样都不加载。类型不对会抛 `TypeError`。
+项目的 MCP 服务器（`.agentao/mcp.json`）、技能（`.agentao/skills/`、`skills/`）、插件和 ACP 服务器能否加载（[项目信任](/zh/cli/10-config-reference#project-trust)）：`"record"`（用户的 `~/.agentao/trusted_projects.json`）、`"trusted"`、`"untrusted"`，或一个 `agentao.trust.TrustDecision`。**不传时，直接构造的 `Agentao(...)` 为 `"untrusted"`**，并记录一条警告列出跳过的内容；`build_from_environment()` 默认为 `"record"`。其他字符串抛 `ValueError`，其他类型抛 `TypeError`。项目根就是 `working_directory`。
 
 ```python
-from agentao.trust import decide
-
-agent = Agentao(working_directory=repo, project_trust=decide(repo, mode="trusted"))
+agent = Agentao(working_directory=repo, project_trust="trusted")   # 你自己的代码库
+agent = Agentao(working_directory=repo, project_trust="record")    # 按用户的决定
 ```
 
-`decide(root, mode="trusted")` 只对这个 agent 信任该项目，不写任何记录。注入的 `mcp_registry=` 或 `skill_manager=` 属于你自己，不受约束。决定可以从 `agent.project_trust` 读回。
+`"trusted"` 只对这个 agent 信任该项目，不写任何记录。注入的 `mcp_registry=` 或 `skill_manager=` 属于你自己，不受约束。决定可以从 `agent.project_trust` 读回。
 :::
 
 ::: details Logger 注入 — `logger`

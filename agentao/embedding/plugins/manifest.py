@@ -75,9 +75,17 @@ class PluginManifestParser:
                 [],
             )
 
+        from ...config_file import read_config_text
+
         try:
-            raw = json_parse.loads(manifest_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError) as exc:
+            # ``read_config_text``: a FIFO or device at the path is refused,
+            # not opened, so it cannot block the start (or the trust prompt's
+            # preview). ``ValueError`` covers bad JSON and a non-UTF-8 file.
+            text = read_config_text(manifest_path)
+            if text is None:
+                raise FileNotFoundError(str(manifest_path))
+            raw = json_parse.loads(text)
+        except (ValueError, OSError) as exc:
             return (
                 PluginManifest(name=plugin_name),
                 [],

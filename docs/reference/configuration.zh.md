@@ -685,11 +685,35 @@ hook 的重入上限跟随产出该 continuation 的那条规则的契约 ——
 
 ### 项目根
 
-`resolve_project_root()`：从工作目录向上找到的最近一个含 `.git`、或含项目配置的 `.agentao` 的目录（只含 `memory.db`、`sessions/` 等运行状态的不算）；查找在用户主目录之下停止，在 POSIX 上也在其他用户拥有的上级目录之下停止；什么都找不到时取工作目录。裸 `Agentao(working_directory=...)` 直接把该目录当作项目根；`build_from_environment()`（CLI、`agentao run`、ACP 会话）向上查找。编辑或检查受约束文件的命令（`/mcp add|remove`、`/mcp verbose`、`/acp registry add`、`/crystallize`、`agentao skill install`、`doctor`）使用这个根；shell 和文件工具使用 `working_directory`。
+`resolve_project_root()`：从工作目录向上找到的最近一个含 `.git`、或含项目配置的 `.agentao` 的目录（只含 `memory.db`、`sessions/`、`/mode` 或 `/replay` 写入的 `settings.json` 等运行状态的不算）；查找在用户主目录之下停止，在 POSIX 上也在其他用户拥有的上级目录之下停止；什么都找不到时取工作目录。裸 `Agentao(working_directory=...)` 直接把该目录当作项目根；`build_from_environment()`（CLI、`agentao run`、ACP 会话）向上查找。编辑或检查受约束文件的命令（`/mcp add|remove`、`/mcp verbose`、`/acp registry add`、`/crystallize`、`agentao skill install`、`doctor`）使用这个根；shell 和文件工具使用 `working_directory`。
 
 ### 宿主
 
-`Agentao(project_trust=...)` 和 `build_from_environment(project_trust=...)` 接受一个 `agentao.trust.TrustDecision`；不传时从信任记录读取。`decide(root, mode="trusted")` 只为本次会话授予信任，不写记录。注入的 `mcp_registry=` 或 `skill_manager=` 属于宿主自己，不受约束。
+`Agentao(project_trust=...)` 和 `build_from_environment(project_trust=...)` 接受一个模式字符串或一个 `agentao.trust.TrustDecision`：
+
+| 值 | 决定 |
+|---|---|
+| `"record"` | 用户的信任记录（**`build_from_environment()` 的默认值**） |
+| `"trusted"` | 本次会话受信任；不写记录 |
+| `"untrusted"` | 不受信任（**直接构造 `Agentao(...)` 的默认值**，会记录一条警告，列出跳过的内容） |
+| 一个 `TrustDecision` | 原样使用，例如 `decide(root, mode=...)` 的返回值 |
+
+其他字符串抛 `ValueError`，其他类型抛 `TypeError`。注入的 `mcp_registry=` 或 `skill_manager=` 属于宿主自己，不受约束。宿主若要把运行中的 agent 切换到新的决定，调用 `agent.skill_manager.adopt_project_trust(decision)`：它会重新扫描，并随之应用项目的 `skills_config.json`（其他项目根的决定会抛出 `ValueError`，不做任何改动）。`SkillManager` 把决定绑定到它所扫描的根目录的真实路径：构造时同样拒绝其他项目的决定；经软链接得到的同一项目的决定会重新绑定到真实根目录，之后的重新加载不会随软链接指向别处。显式 `skills_dir=` 属于宿主，不做检查。MCP 服务器和插件只在构造时加载；`McpClientManager.project_servers` 列出配置来自项目 `mcp.json` 的服务器（来自 `load_mcp_config(project_names=)` 或 `FileBackedMCPRegistry.project_servers`），其他注册表为空。
+
+### 各入口
+
+| 入口 | 决定 |
+|---|---|
+| 终端中的 `agentao` | 信任记录；未决定且有受约束内容时先询问：信任（保存）、仅本次会话（不保存）、暂不、永不（保存） |
+| 无终端的 `agentao` | 信任记录；从不询问 |
+| `/new`、`/clear`、`/sessions resume` | 下一个会话采用信任记录（skill 重新扫描；MCP 服务器和插件只在重启时变化）。本次会话持有记录已不再允许的项目资源（"仅本次会话"授权，或之后撤销了信任）时先询问：信任（保存）、仅新会话、或留下（取消切换） |
+| `/trust allow`、`/trust revoke`、`agentao trust allow|revoke [PATH]` | 保存决定，从下一次会话起生效 |
+| `agentao run` | 信任记录；`--trust-project`（仅命令行参数，不是 spec 字段）只信任本次运行。被暂缓的名称写到 stderr 和 JSON 的 `withheld` 字段 |
+| `agentao --acp --stdio --trust-project PATH`（可重复） | 按会话判断：会话 `cwd` 解析出的项目根恰好是其中之一时受信任，否则按信任记录。客户端不能授予信任；它的 `mcpServers` 不受约束 |
+| `agentao doctor` | 只读信任记录，从不写入 |
+| 对已删除或移动的项目执行 `agentao trust revoke PATH` | 删除以该路径保存的条目 |
+
+`.env` 目前不在 `GATED` 中：CLI 仍在作出决定之前加载它，T4 会连同这道门一起加入。
 
 ---
 

@@ -312,6 +312,13 @@ def resume_session(
         console.print(f"\n[error]Could not resume session: {e}[/error]\n")
         return
 
+    # A session-only project trust grant does not pass to another session
+    # (design §4): ask before anything of the current session is replaced.
+    if not at_launch:
+        from .trust import confirm_session_switch
+        if not confirm_session_switch(cli):
+            return
+
     # The load succeeded, so the outgoing session is really ending. Fired here,
     # before any state is replaced, so the event still describes the session
     # being left. ``at_launch`` has no outgoing session, so it fires nothing.

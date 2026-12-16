@@ -61,7 +61,17 @@ def _render_human(report: DiagnosticReport, *, header: str) -> None:
             f"[bold]MCP[/bold]: user={_esc(str(s['user_status']))} "
             f"(servers={s['user_server_count']}), "
             f"project={_esc(str(s['project_status']))} "
-            f"(servers={s['project_server_count']})"
+            f"(servers={s['project_server_count']}"
+            + ("" if s.get("project_trusted", True) or not s['project_server_count']
+               else ", withheld: project not trusted")
+            + ")"
+        )
+
+    if "trust" in sections:
+        s = sections["trust"]
+        console.print(
+            f"[bold]Project trust[/bold]: {_esc(str(s['state']))}  "
+            f"[dim]{_esc(str(s['project_root']))}[/dim]"
         )
 
     if "replay" in sections:

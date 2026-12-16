@@ -177,6 +177,10 @@ class SkillManager:
         #     ``unittest.mock.patch.multiple(_mod, _PROJECT_SKILLS_DIR=...)``,
         #     so this fallback path preserves their existing setup pattern.
         if working_directory is not None:
+            # The real path, once: the trust decision is bound to this root
+            # (:meth:`_bind_project_trust`), so a link retargeted later must
+            # not move the scan to another project.
+            working_directory = Path(os.path.realpath(working_directory))
             self._project_skills_dir = working_directory / ".agentao" / "skills"
             self._repo_skills_dir = working_directory / "skills"
             self._config_dir = working_directory / ".agentao"
@@ -187,10 +191,15 @@ class SkillManager:
             self._config_dir = _CONFIG_DIR
             self._config_file = _CONFIG_FILE
 
+        #: The project root this manager scans; its trust decision is bound here.
+        self._trust_root = Path(working_directory) if working_directory is not None else Path(
+            os.path.realpath(Path.cwd()))
         if project_trust is None and self._explicit_dir is None:
             from ..trust import decide
 
-            project_trust = decide(Path(working_directory) if working_directory is not None else Path.cwd())
+            project_trust = decide(self._trust_root)
+        if project_trust is not None and self._explicit_dir is None:
+            project_trust = self._bind_project_trust(project_trust, caller="SkillManager()")
         self._project_trust = project_trust
 
         if self._explicit_dir is None:
@@ -1276,6 +1285,67 @@ class SkillManager:
 
         return []
 
+    @property
+    def project_trust(self) -> Optional["TrustDecision"]:
+        """The decision the last skill scan took (``None``: no decision, the
+        host chose the directory). Read-only: change it with
+        :meth:`adopt_project_trust` or a reload."""
+        return self._project_trust
+
+    def _apply_project_trust(self, decision: "TrustDecision") -> None:
+        """Take ``decision``; when it flips trust, the project's
+        ``skills_config.json`` starts or stops counting. Adopted like any
+        other change of the file: in place, and a skill the new set disables
+        is deactivated, so "disabled" still means "not active" (its body
+        leaves the prompt). The one place the old state is compared."""
+        was_trusted = self._project_trust.trusted
+        self._project_trust = decision
+        if decision.trusted != was_trusted:
+            standing = self.disabled_skills
+            self._load_config()
+            loaded, self.disabled_skills = self.disabled_skills, standing
+            self._adopt_disabled(loaded)
+
+    def adopt_project_trust(self, decision: "TrustDecision") -> int:
+        """Take a new session's trust decision (the CLI's session switch) and
+        rescan, as a reload does when the record changed. A manager built
+        without a decision (an explicit ``skills_dir=``, the host's choice)
+        keeps the file and only rescans. Returns the available count.
+
+        Raises ``ValueError``, changing nothing, when ``decision`` is for a
+        different project root than this manager's."""
+        if self._project_trust is not None:
+            self._apply_project_trust(self._bind_project_trust(decision, caller="adopt_project_trust"))
+        return self.reload_skills()
+
+    def _bind_project_trust(self, decision: "TrustDecision", *, caller: str) -> "TrustDecision":
+        """``decision`` bound to the root this manager scans, or ``ValueError``.
+
+        A decision for another project would load these skills on that
+        project's trust. Compared by the record's key rule (real path, case);
+        a decision reached through a link to this project is accepted and
+        rebound to the real root, so later reloads decide on this project.
+        """
+        import dataclasses
+
+        from ..trust import project_key
+
+        mine = project_key(self._trust_root)
+        if mine is None:
+            # Not a directory (yet): no key to compare, and nothing is trusted
+            # there (``decide`` refuses it); the same path is still this root.
+            same = os.path.realpath(decision.project_root) == str(self._trust_root)
+        else:
+            same = project_key(decision.project_root) == mine
+        if not same:
+            raise ValueError(
+                f"{caller}: the trust decision is for {decision.project_root}, "
+                f"not this manager's project {self._trust_root}"
+            )
+        if decision.project_root == self._trust_root:
+            return decision
+        return dataclasses.replace(decision, project_root=self._trust_root)
+
     def reload_skills(self) -> int:
         """Reload skill definitions from disk.
 
@@ -1297,17 +1367,7 @@ class SkillManager:
         if self._project_trust is not None:
             from ..trust import redecide
 
-            was_trusted = self._project_trust.trusted
-            self._project_trust = redecide(self._project_trust)
-            if self._project_trust.trusted != was_trusted:
-                # The project's skills_config.json starts or stops counting.
-                # Adopted like any other change of the file: in place, and a
-                # skill the new set disables is deactivated, so "disabled"
-                # still means "not active" (its body leaves the prompt).
-                standing = self.disabled_skills
-                self._load_config()
-                loaded, self.disabled_skills = self.disabled_skills, standing
-                self._adopt_disabled(loaded)
+            self._apply_project_trust(redecide(self._project_trust))
         # Snapshot plugin entries so they survive the clear+reload cycle.
         plugin_entries = {
             name: info

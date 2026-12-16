@@ -54,6 +54,7 @@ def _build_args(**overrides: Any) -> argparse.Namespace:
         max_iterations=overrides.get("max_iterations"),
         skills=overrides.get("skills"),
         replay=overrides.get("replay"),
+        trust_project=overrides.get("trust_project", False),
     )
 
 
@@ -1212,7 +1213,6 @@ def test_a_spec_skill_does_not_copy_the_prompt_into_the_tail(
     real_build = embedding.build_from_environment
 
     def _build(**kwargs):
-        kwargs.setdefault("project_trust", _trusted(kwargs["working_directory"]))
         agent = real_build(
             resolved_llm={
                 "api_key": "test-key",
@@ -1242,7 +1242,8 @@ def test_a_spec_skill_does_not_copy_the_prompt_into_the_tail(
     )
     _no_stdin(monkeypatch)
 
-    args = _build_args(spec_path=str(spec_path), output_format="json")
+    # The skill is the project's: this run trusts it (``--trust-project``).
+    args = _build_args(spec_path=str(spec_path), output_format="json", trust_project=True)
     assert run._execute_with_args(args) == run.EXIT_OK
 
     tail = sent[0][-1]

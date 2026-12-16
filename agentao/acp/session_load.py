@@ -126,6 +126,7 @@ from .session_new import (
     bind_llm_config,
     default_agent_factory,
     default_factory_llm_config,
+    session_project_trust,
 )
 from .session_set_config_option import config_options_for_session
 from .transport import ACPTransport
@@ -346,6 +347,9 @@ def _instantiate_loaded_session(
     factory_kwargs: Dict[str, Any] = {}
     if llm_config is not None:
         factory_kwargs["llm_config"] = llm_config
+    project_trust = session_project_trust(server, cwd, agent_factory)
+    if project_trust is not None:
+        factory_kwargs["project_trust"] = project_trust
 
     agent = None
     try:

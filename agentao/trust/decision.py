@@ -19,7 +19,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Literal, Mapping, Optional, Tuple
+from typing import Any, Dict, Literal, Mapping, Optional, Tuple, Union
 
 from .record import TrustRecord, project_key
 
@@ -35,7 +35,14 @@ GATED: Tuple[str, ...] = (
     ".agentao/plugins",
     ".agentao/skills",
     "skills",
-    ".env",
+    # Gated with the skills (design §6.7): it could disable the user's own.
+    # Listed so a project holding only this file is asked about, not ignored
+    # while ``/trust`` says nothing needs trust.
+    ".agentao/skills_config.json",
+    # Not ``.env`` yet: the CLI still loads it before the decision, so listing
+    # it would make every surface (prompt, ``/trust``, ``doctor``, the SDK
+    # warning) promise a protection the session does not have. T4 adds it
+    # together with the gate (design §8).
 )
 
 
@@ -52,6 +59,8 @@ RUNTIME_STATE: frozenset = frozenset({
     "sessions", "replays", "tool-outputs", "hook-outputs", "plugin-data",
     "background_tasks.json", "goal.json", "plan.md", "plan-history",
     "crystallize", "agentao.log",
+    # ``/mode`` and ``/replay on|off`` write it at the working directory.
+    "settings.json",
 })
 
 
@@ -239,6 +248,36 @@ def decide(
         logger.warning("Project trust cannot be checked for %s: %s", root, problem)
     source: Source = "record" if resources else "none"
     return TrustDecision(root, saved is True and problem is None, source, saved, resources, problem)
+
+
+#: What ``project_trust=`` takes besides a :class:`TrustDecision` (design §5.5).
+ProjectTrust = Union[TrustDecision, TrustMode]
+
+
+def session_decision(
+    value: Any, project_root: Path, *, default: TrustMode, caller: str,
+) -> "TrustDecision":
+    """The session's decision from a host's ``project_trust=`` value.
+
+    A :class:`TrustDecision` is used as is; a mode string (``"record"``,
+    ``"trusted"``, ``"untrusted"``) is decided for ``project_root``; ``None``
+    takes ``default``. Anything else raises ``TypeError``, an unknown string
+    ``ValueError``: a typo must never fail open or quietly closed.
+    """
+    if isinstance(value, TrustDecision):
+        return value
+    if value is None:
+        value = default
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{caller}: project_trust= must be an agentao.trust.TrustDecision or one of "
+            f"'record', 'trusted', 'untrusted'; got {type(value).__name__}"
+        )
+    if value not in ("record", "trusted", "untrusted"):
+        raise ValueError(
+            f"{caller}: project_trust={value!r} is not one of 'record', 'trusted', 'untrusted'"
+        )
+    return decide(project_root, mode=value)  # type: ignore[arg-type]
 
 
 def redecide(decision: TrustDecision, *, record: Optional[TrustRecord] = None) -> TrustDecision:

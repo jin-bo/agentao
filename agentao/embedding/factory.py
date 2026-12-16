@@ -218,17 +218,15 @@ def build_from_environment(
     # project is read; the root is found as the CLI finds it, by walking up
     # from ``wd`` (design project-trust-gate.md §5.0). The agent and every
     # loader below share it.
-    from ..trust import TrustDecision, decide, resolve_project_root
+    # ``"record"`` by default: the user's saved decision; ``"trusted"`` /
+    # ``"untrusted"`` decide for this session at the resolved root.
+    from ..trust import resolve_project_root, session_decision
 
-    project_trust = overrides.get("project_trust")
-    if project_trust is None:
-        project_trust = decide(resolve_project_root(wd))
-        overrides["project_trust"] = project_trust
-    elif not isinstance(project_trust, TrustDecision):
-        raise TypeError(
-            "build_from_environment(): project_trust= must be an "
-            f"agentao.trust.TrustDecision, got {type(project_trust).__name__}"
-        )
+    project_trust = session_decision(
+        overrides.get("project_trust"), resolve_project_root(wd),
+        default="record", caller="build_from_environment()",
+    )
+    overrides["project_trust"] = project_trust
 
     permission_engine = overrides.pop("permission_engine", None)
     # ``Agentao(permission_mode=)`` builds a rule-less engine and refuses an

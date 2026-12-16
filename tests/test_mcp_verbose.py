@@ -180,6 +180,8 @@ def _agent(tmp_path, manager):
     return Agentao(
         working_directory=wd, api_key="k", base_url="https://test.local/v1", model="m",
         logger=logging.getLogger("test.mcp_verbose"), mcp_manager=manager,
+        # The project's mcp.json is what the display reads its args from.
+        project_trust="trusted",
     )
 
 
@@ -197,6 +199,7 @@ def test_verbose_shows_config_tools_resources_and_hides_secrets(tmp_path, capsys
     script, marks, _delay = tools_cfg["args"]
     docs_cfg, _ = resource_server(tmp_path / "docs")
     manager = McpClientManager({"probe": tools_cfg, "docs": docs_cfg})
+    manager.project_servers = frozenset({"probe"})  # as init_mcp marks a project server
     manager.connect_all()
     agent = _agent(tmp_path, manager)
     try:

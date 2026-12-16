@@ -87,6 +87,8 @@ All commands start with `/`:
   - `/image clear` - Discard all staged images
 - `/plugins` - List plugins found on disk, with diagnostics
 - `/plugins hooks` - Show the hooks this session loaded at startup, and why any were skipped
+- `/trust` - Whether this project is trusted, and what it provides that is loaded or withheld
+- `/trust allow` / `/trust revoke` - Trust the project (MCP servers, plugins, ACP servers, skills), or forget the decision
 - `/permission` - Show active permission rules, where the mode came from, and policy sources
 - `/mcp [subcommand]` - Manage MCP servers
   - `/mcp` or `/mcp list` - List MCP servers with status and tools

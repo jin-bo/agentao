@@ -174,7 +174,7 @@ _SLASH_COMMANDS = [
     '/replay delete', '/replay delete all',
     '/skills', '/skills list', '/skills manage', '/skills activate', '/skills deactivate',
     '/skills disable', '/skills enable', '/skills reload', '/status', '/temperature',
-    '/thinking', '/todos', '/tools',
+    '/thinking', '/todos', '/tools', '/trust', '/trust allow', '/trust revoke',
 ]
 
 

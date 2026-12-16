@@ -777,11 +777,35 @@ A trusted project's `mcp.json` entries, and the MCP servers of its project plugi
 
 ### The project root
 
-`resolve_project_root()`: the nearest directory with a `.git` or a `.agentao` holding project configuration (one with only runtime state such as `memory.db` or `sessions/` does not count), walking up from the working directory; the walk stops below the user's home and, on POSIX, below an ancestor another user owns; with nothing found, the working directory. A bare `Agentao(working_directory=...)` uses that directory as the root as is; `build_from_environment()` (the CLI, `agentao run`, ACP sessions) walks up. Commands that edit or check a gated file (`/mcp add|remove`, `/mcp verbose`, `/acp registry add`, `/crystallize`, `agentao skill install`, `doctor`) use this root; the shell and file tools use `working_directory`.
+`resolve_project_root()`: the nearest directory with a `.git` or a `.agentao` holding project configuration (one with only runtime state such as `memory.db`, `sessions/` or a `settings.json` written by `/mode` or `/replay` does not count), walking up from the working directory; the walk stops below the user's home and, on POSIX, below an ancestor another user owns; with nothing found, the working directory. A bare `Agentao(working_directory=...)` uses that directory as the root as is; `build_from_environment()` (the CLI, `agentao run`, ACP sessions) walks up. Commands that edit or check a gated file (`/mcp add|remove`, `/mcp verbose`, `/acp registry add`, `/crystallize`, `agentao skill install`, `doctor`) use this root; the shell and file tools use `working_directory`.
 
 ### Hosts
 
-`Agentao(project_trust=...)` and `build_from_environment(project_trust=...)` take an `agentao.trust.TrustDecision`; without one the decision is read from the record. `decide(root, mode="trusted")` grants trust for one session without writing the record. An injected `mcp_registry=` or `skill_manager=` is the host's own and is not gated.
+`Agentao(project_trust=...)` and `build_from_environment(project_trust=...)` take a mode or an `agentao.trust.TrustDecision`:
+
+| Value | Decision |
+|---|---|
+| `"record"` | the user's record (**the default of `build_from_environment()`**) |
+| `"trusted"` | trusted for this session; the record is not written |
+| `"untrusted"` | not trusted (**the default of a bare `Agentao(...)`**, which logs a warning naming what it skipped) |
+| a `TrustDecision` | used as is, e.g. one from `decide(root, mode=...)` |
+
+Another string raises `ValueError`, another type `TypeError`. An injected `mcp_registry=` or `skill_manager=` is the host's own and is not gated. A host that moves a running agent to a new decision calls `agent.skill_manager.adopt_project_trust(decision)`, which rescans and applies the project's `skills_config.json` with the change (a decision for another project root raises `ValueError`, changing nothing). A `SkillManager` binds its decision to the real path of the root it scans: construction refuses another project's decision the same way, and one reached through a link is rebound to that real root, so a later reload never follows the link elsewhere. An explicit `skills_dir=` is the host's and is not checked. MCP servers and plugins load only at construction; `McpClientManager.project_servers` names the servers whose config came from the project's `mcp.json` (from `load_mcp_config(project_names=)` or `FileBackedMCPRegistry.project_servers`), empty for any other registry.
+
+### Interfaces
+
+| Surface | Decision |
+|---|---|
+| `agentao` in a terminal | the record; undecided with something gated asks first: trust (saved), this session only (not saved), not now, never (saved) |
+| `agentao` without a terminal | the record; never asks |
+| `/new`, `/clear`, `/sessions resume` | the next session takes the record (skills rescanned; MCP servers and plugins only at a restart). While the session holds project resources the record no longer allows (a session-only grant, trust revoked since), ask first: trust (saved), the new session only, or stay (the switch is cancelled) |
+| `/trust allow`, `/trust revoke`, `agentao trust allow|revoke [PATH]` | save the decision; it applies from the next session |
+| `agentao run` | the record; `--trust-project` (a flag, never a spec field) trusts this run only. Withheld names go to stderr and the JSON `withheld` field |
+| `agentao --acp --stdio --trust-project PATH` (repeatable) | per session: trusted when the root resolved from the session `cwd` is exactly one of these roots, else the record. A client cannot grant trust; its `mcpServers` are not gated |
+| `agentao doctor` | reads the record, never writes it |
+| `agentao trust revoke PATH` for a deleted or moved project | removes the entry saved under that path |
+
+`.env` is not in `GATED` yet: the CLI still loads it before the decision, and T4 adds it with the gate.
 
 ---
 

@@ -108,6 +108,9 @@ def handle_clear_command(cli: AgentaoCLI, args: str = "") -> None:
     if refuse_arguments(args, "/clear takes no arguments; nothing was cleared. To reset "
                               "the session and keep memories, use /new.", allowed=("all",)):
         return
+    from .trust import confirm_session_switch
+    if not confirm_session_switch(cli):
+        return
     outcome = _reset_session(cli, clear_memories=True)
     if outcome.not_cleared:
         console.print(
@@ -130,6 +133,9 @@ def handle_clear_command(cli: AgentaoCLI, args: str = "") -> None:
 def handle_new_command(cli: AgentaoCLI, args: str = "") -> None:
     """Handle /new — reset the session, keep long-term memories."""
     if refuse_arguments(args, "/new takes no arguments; the session was not reset."):
+        return
+    from .trust import confirm_session_switch
+    if not confirm_session_switch(cli):
         return
     outcome = _reset_session(cli, clear_memories=False)
     console.print(

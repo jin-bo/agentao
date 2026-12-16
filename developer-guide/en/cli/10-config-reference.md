@@ -80,9 +80,66 @@ A repository can ship configuration that starts programs on your machine: MCP se
 | `.agentao/skills_config.json` | ignored; cannot disable your skills |
 
 - **The decision is per project directory and is yours.** It is saved in `~/.agentao/trusted_projects.json`, never under the project. Trusting a project also covers its later updates (a `git pull` that adds a server loads it). Trust is never inherited from a parent directory.
-- **The project root** is the nearest directory with a `.agentao` or a `.git`, walking up from where you start Agentao. A `.agentao` that holds only what Agentao writes there itself (`memory.db`, `sessions/`, …) does not count. The walk stops below your home directory and, on Linux and macOS, below a directory another user owns.
+- **The project root** is the nearest directory with a `.agentao` or a `.git`, walking up from where you start Agentao. A `.agentao` that holds only what Agentao writes there itself (`memory.db`, `sessions/`, the `settings.json` that `/mode` and `/replay` write, …) does not count. The walk stops below your home directory and, on Linux and macOS, below a directory another user owns.
 - **A project's `"trust": true` is always ignored**, in its `mcp.json` and on its project plugins' MCP servers. To run a project server's tools without confirmation, add an allow rule in `~/.agentao/permissions.json`.
 - **Your own configuration is unchanged**: `~/.agentao/mcp.json`, `~/.agentao/plugins/`, `~/.agentao/skills/`.
+
+### Deciding
+
+**At start.** When you start `agentao` in a terminal in a project you have not decided on, and it provides something gated, Agentao asks before loading any of it:
+
+```
+Trust this project?
+
+  /home/me/src/repo
+
+It provides:
+
+  MCP servers    1
+  Skills         2
+
+These can run programs or change model requests.
+Trusting the project also covers its later updates.
+
+  1) Trust this project
+  2) Trust for this session only
+  3) Not now
+  4) Never ask for this project
+  d) Show what it provides
+```
+
+| Answer | This session | Saved |
+|---|---|---|
+| `1` Trust | loads them | trusted |
+| `2` This session only | loads them | nothing; asked again next time |
+| `3` Not now (also Enter, Ctrl-D, Ctrl-C) | withheld | nothing; asked again next time |
+| `4` Never | withheld | refused; not asked again |
+
+`d` lists the servers' commands and arguments, the plugin and skill names. Values that look like secrets are redacted, and only the names of `env` keys are shown. Without a terminal (a pipe, CI) nothing is asked and the saved decision holds. When the project is withheld, the welcome screen says what and points to `/trust`.
+
+**In the session.** `/trust allow` and `/trust revoke` save a decision; it applies **from the next session**. `/trust` shows the saved decision, the session's, and per kind what the session actually has, because they load at different times: MCP servers and plugins when agentao starts (a change needs a restart), skills at each `/skills reload`, ACP servers at each use. A project MCP server counts as loaded only when the server running under its name came from the project's `mcp.json`: a user-scope server of the same name wins the merge, and the project's entry shows as ignored, not as waiting for a restart. One loaded at start and since removed from the project shows as still running. `/context` sums this up in one line, `agentao doctor` shows the saved state, and `/mcp verbose` names the project servers this agentao did not load and why (not trusted, or trusted since it started and waiting for a restart).
+
+**Switching sessions.** `/new`, `/clear` and `/sessions resume` keep the running agentao, so the next session takes the saved decision:
+
+| This session has the project's resources | Saved decision allows them | At the switch |
+|---|---|---|
+| yes | yes | switches |
+| yes (a *this session only* grant, or trust revoked since) | no | asks: trust (saved), the new session only, or stay in this session (the switch is cancelled; restart for a session without them) |
+| no | no | switches |
+| no | yes (`/trust allow` since) | switches; skills and ACP servers follow at once, MCP servers and plugins after a restart (it says so) |
+
+**From the shell.**
+
+```bash
+agentao trust [status] [PATH]   # the decision for the project containing PATH (default: .)
+agentao trust allow [PATH]
+agentao trust revoke [PATH]     # back to undecided: asked again at the next start
+                                # (also for a project directory since deleted or moved)
+```
+
+A project's `.env` is not part of the decision yet: it still loads before it, so nothing lists it as withheld. In your home directory, `~/.agentao/` is your own configuration and never counts as a project's. `agentao trust status` exits `1` when `~/.agentao/trusted_projects.json` cannot be read.
+
+**Without a prompt.** `agentao run` follows the saved decision and never asks. It names what it withheld on stderr and in the JSON `withheld` field, and runs on without it. `agentao run --trust-project` trusts the project for that run only and saves nothing; a spec file cannot grant it. An ACP server trusts only the roots its launcher names: `agentao --acp --stdio --trust-project PATH` (repeatable). A session whose `cwd` resolves to exactly one of those roots is trusted for that session; any other session follows the saved decision. Nothing a client sends can grant trust.
 
 Schema and behaviour: [`docs/reference/configuration.md` §12](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#12-project-trust--trusted_projectsjson). Design: [`docs/design/project-trust-gate.md`](https://github.com/jin-bo/agentao/blob/main/docs/design/project-trust-gate.md).
 

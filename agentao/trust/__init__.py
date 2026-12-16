@@ -14,7 +14,9 @@ from .decision import (
     decide,
     gate_project_mcp,
     gated_resources,
+    ProjectTrust,
     redecide,
+    session_decision,
     find_project_root,
     resolve_project_root,
 )
@@ -30,7 +32,9 @@ __all__ = [
     "gate_project_mcp",
     "gated_resources",
     "project_key",
+    "ProjectTrust",
     "redecide",
+    "session_decision",
     "find_project_root",
     "resolve_project_root",
 ]

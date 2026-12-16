@@ -6,7 +6,7 @@ import math
 import os
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
 
 if TYPE_CHECKING:
     from ..trust import TrustDecision
@@ -541,6 +541,7 @@ def load_mcp_config(
     project_root: Path,
     user_root: Optional[Path] = None,
     project_trust: Optional["TrustDecision"] = None,
+    project_names: Optional[Set[str]] = None,
 ) -> Dict[str, McpServerConfig]:
     """Load MCP server configs from user-scope and project-scope files.
 
@@ -560,6 +561,10 @@ def load_mcp_config(
     or endpoint.
 
     Environment variables in config values are expanded.
+
+    ``project_names``, when given, is filled with the names whose entry in
+    the result came from the project file: what ``/trust`` reports as the
+    project's servers. Names only, no copy of their configs.
 
     Args:
         project_root: Project directory to resolve
@@ -614,6 +619,8 @@ def load_mcp_config(
             )
             continue
         servers[name] = cfg
+        if project_names is not None:
+            project_names.add(name)
 
     # Expand env vars in each server config
     return {name: _expand_config_env(conf, name) for name, conf in servers.items()}

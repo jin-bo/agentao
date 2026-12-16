@@ -59,11 +59,13 @@ def test_a_bare_agent_decides_once_with_its_working_directory_as_root(tmp_path):
         agent.close()
 
 
-def test_a_wrong_project_trust_type_fails_at_construction(tmp_path):
+def test_a_wrong_project_trust_value_fails_at_construction(tmp_path):
     from agentao import Agentao
 
     with pytest.raises(TypeError, match="TrustDecision"):
-        Agentao(working_directory=tmp_path, project_trust="trusted", **OFFLINE)  # type: ignore[arg-type]
+        Agentao(working_directory=tmp_path, project_trust=True, **OFFLINE)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="'record', 'trusted', 'untrusted'"):
+        Agentao(working_directory=tmp_path, project_trust="trust", **OFFLINE)  # type: ignore[arg-type]
 
 
 def test_the_factory_walks_up_to_the_project_root(tmp_path, monkeypatch):
@@ -729,3 +731,58 @@ def test_trusting_a_project_deactivates_a_skill_its_config_disables(tmp_path, us
     assert "mine" not in mgr.list_available_skills()
     assert "mine" not in mgr.get_active_skills()
     assert "Body." not in mgr.get_skills_context()
+
+
+# -- T3.1: SDK modes ------------------------------------------------------------
+
+
+def test_a_bare_agent_loads_nothing_of_the_project_even_when_the_record_trusts_it(tmp_path, caplog):
+    """Design §5.5: a host opts in; the skipped files are named."""
+    from agentao import Agentao
+
+    root = _project(tmp_path)
+    _write_json(root / ".agentao" / "mcp.json", {"mcpServers": {"p": PROJECT_SERVER}})
+    TrustRecord().allow(root)
+    with caplog.at_level(logging.WARNING, logger="agentao.agent"):
+        agent = Agentao(working_directory=root, **OFFLINE)
+    try:
+        assert not agent.project_trust.trusted and agent.project_trust.source == "override"
+        assert any(".agentao/mcp.json" in r.getMessage() and "project_trust" in r.getMessage()
+                   for r in caplog.records)
+    finally:
+        agent.close()
+
+
+@pytest.mark.parametrize("mode, recorded, trusted", [
+    ("trusted", False, True), ("untrusted", True, False), ("record", True, True), ("record", False, False),
+])
+def test_the_sdk_modes(tmp_path, mode, recorded, trusted):
+    from agentao import Agentao
+
+    root = _project(tmp_path)
+    if recorded:
+        TrustRecord().allow(root)
+    agent = Agentao(working_directory=root, project_trust=mode, **OFFLINE)
+    try:
+        assert agent.project_trust.trusted is trusted
+    finally:
+        agent.close()
+    from agentao.trust import project_key
+
+    assert TrustRecord().read(project_key(root))[0] is (True if recorded else None)  # nothing written
+
+
+def test_the_factory_defaults_to_the_record_and_takes_a_mode(tmp_path, monkeypatch):
+    from agentao.embedding import build_from_environment
+
+    for key, value in (("OPENAI_API_KEY", "offline"), ("OPENAI_BASE_URL", OFFLINE["base_url"]),
+                       ("OPENAI_MODEL", "offline")):
+        monkeypatch.setenv(key, value)
+    root = _project(tmp_path)
+    TrustRecord().allow(root)
+    for kw, trusted in (({}, True), ({"project_trust": "untrusted"}, False)):
+        agent = build_from_environment(working_directory=root, mcp_manager=None, **kw)
+        try:
+            assert agent.project_trust.trusted is trusted
+        finally:
+            agent.close()

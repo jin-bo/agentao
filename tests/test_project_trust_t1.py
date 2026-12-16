@@ -51,7 +51,8 @@ def project(tmp_path) -> Path:
 
 
 @pytest.mark.parametrize("rel", [
-    ".agentao/mcp.json", ".agentao/acp.json", ".agentao/plugins", ".agentao/skills", "skills", ".env",
+    ".agentao/mcp.json", ".agentao/acp.json", ".agentao/plugins", ".agentao/skills", "skills",
+    ".agentao/skills_config.json",
 ])
 def test_each_gated_resource_makes_a_project_ask(tmp_path, user, rel):
     root = tmp_path / "p"
@@ -64,6 +65,16 @@ def test_each_gated_resource_makes_a_project_ask(tmp_path, user, rel):
     decision = decide(root, record=user)
     assert decision.resources == (rel,)
     assert decision.needs_prompt and not decision.trusted
+
+
+def test_a_dotenv_alone_does_not_ask_before_t4(tmp_path, user):
+    """The CLI still loads ``.env`` before the decision (T4 gates it), so no
+    surface may list it as withheld: it is not in ``GATED`` until then."""
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / ".env").write_text("X=1\n", encoding="utf-8")
+    decision = decide(root, record=user)
+    assert decision.resources == () and not decision.needs_prompt
 
 
 def test_instructions_settings_and_a_bare_agentao_do_not_ask(tmp_path, user):
