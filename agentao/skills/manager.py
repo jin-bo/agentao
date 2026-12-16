@@ -58,19 +58,11 @@ _GLOBAL_SKILLS_DIR = user_root() / "skills"
 # Bundled skills shipped with the package (skill-creator lives here after install)
 _BUNDLED_SKILLS_DIR = Path(__file__).parent.parent.parent / "skills"
 
-# Default project-scoped paths, evaluated once at import time. These are the
-# fallbacks used by ``SkillManager()`` when no ``working_directory`` is
-# supplied (CLI behavior). They remain module-level so existing tests can
-# patch them via ``unittest.mock.patch.multiple(...)``. ACP sessions pass an
-# explicit ``working_directory`` and bypass these constants entirely.
 _SESSION_ONLY = (
     " for this session only (the project is not trusted, so its "
     "skills_config.json is not used)"
 )
 
-_PROJECT_SKILLS_DIR = Path.cwd() / ".agentao" / "skills"
-_CONFIG_DIR = Path.cwd() / ".agentao"
-_CONFIG_FILE = _CONFIG_DIR / "skills_config.json"
 
 # Single source of truth for the relative-path resolution rule injected next
 # to every "Skill directory:" line (activation message + per-turn context).
@@ -168,32 +160,18 @@ class SkillManager:
         self._derived = False
         self._explicit_dir = Path(skills_dir) if skills_dir is not None else None
 
-        # Resolve project-scoped paths once at construction time:
-        #   - When ``working_directory`` is provided (ACP session path),
-        #     scope every project path to it. Two ACP sessions in different
-        #     repos see independent skills + disabled-skill state.
-        #   - When ``working_directory`` is None (CLI default), fall back to
-        #     the module-level constants. Tests patch those constants via
-        #     ``unittest.mock.patch.multiple(_mod, _PROJECT_SKILLS_DIR=...)``,
-        #     so this fallback path preserves their existing setup pattern.
-        if working_directory is not None:
-            # The real path, once: the trust decision is bound to this root
-            # (:meth:`_bind_project_trust`), so a link retargeted later must
-            # not move the scan to another project.
-            working_directory = Path(os.path.realpath(working_directory))
-            self._project_skills_dir = working_directory / ".agentao" / "skills"
-            self._repo_skills_dir = working_directory / "skills"
-            self._config_dir = working_directory / ".agentao"
-            self._config_file = self._config_dir / "skills_config.json"
-        else:
-            self._project_skills_dir = _PROJECT_SKILLS_DIR
-            self._repo_skills_dir = Path.cwd() / "skills"
-            self._config_dir = _CONFIG_DIR
-            self._config_file = _CONFIG_FILE
-
+        # Every project path comes from one root, resolved once here: the
+        # ``working_directory`` given, else the process cwd now (never at
+        # import). The trust decision is bound to the same root
+        # (:meth:`_bind_project_trust`), so a scan and its trust can never be
+        # two projects, and a link retargeted later does not move either.
+        root = Path(os.path.realpath(working_directory if working_directory is not None else Path.cwd()))
+        self._project_skills_dir = root / ".agentao" / "skills"
+        self._repo_skills_dir = root / "skills"
+        self._config_dir = root / ".agentao"
+        self._config_file = self._config_dir / "skills_config.json"
         #: The project root this manager scans; its trust decision is bound here.
-        self._trust_root = Path(working_directory) if working_directory is not None else Path(
-            os.path.realpath(Path.cwd()))
+        self._trust_root = root
         if project_trust is None and self._explicit_dir is None:
             from ..trust import decide
 

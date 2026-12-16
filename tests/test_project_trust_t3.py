@@ -1183,3 +1183,46 @@ def test_the_file_backed_registry_reports_the_project_names_it_merged(tmp_path):
     assert reg.project_servers == frozenset({"gh"})
     untrusted = FileBackedMCPRegistry(project_root=root, project_trust=decide(root))
     assert untrusted.list_servers() == {} and untrusted.project_servers == frozenset()
+
+
+# -- review round 8 ------------------------------------------------------------------
+
+
+def test_a_no_arg_skill_manager_scans_and_trusts_the_same_cwd(tmp_path, monkeypatch):
+    """P1: imported in project A, built in project B with no arguments: the
+    skills, their settings and the trust decision are all B's."""
+    import json as _json
+
+    a = _skills_only_project(tmp_path, "a")
+    b = _skills_only_project(tmp_path, "b")
+    (a / "skills" / "only-a").mkdir()
+    (a / "skills" / "only-a" / "SKILL.md").write_text("---\nname: only-a\ndescription: d\n---\n",
+                                                      encoding="utf-8")
+    (b / ".agentao").mkdir()
+    (b / ".agentao" / "skills_config.json").write_text(_json.dumps({"disabled_skills": ["demo"]}),
+                                                      encoding="utf-8")
+    monkeypatch.chdir(a)
+    import agentao.skills.manager as mod  # imported long before, elsewhere
+    monkeypatch.chdir(b)
+    TrustRecord().allow(b)
+    sm = mod.SkillManager()
+    assert sm.project_trust.project_root == b.resolve() and sm.project_trust.trusted
+    assert "only-a" not in sm.list_available_skills()
+    assert sm._config_file == b.resolve() / ".agentao" / "skills_config.json"
+    assert "demo" in sm.disabled_skills
+
+
+def test_a_switch_does_not_ask_for_a_restart_for_a_shadowed_server(tmp_path, real_cli, capsys):
+    """P2: the user's ``gh`` wins the merge; /new must not say a restart
+    loads the project's ``gh``, which no restart ever would."""
+    from agentao.paths import user_root
+
+    root = _project(tmp_path)
+    user_root().mkdir(parents=True, exist_ok=True)
+    (user_root() / "mcp.json").write_text(json.dumps({"mcpServers": {"gh": {"command": "user-gh"}}}),
+                                          encoding="utf-8")
+    TrustRecord().allow(root)
+    cli = real_cli(root)
+    capsys.readouterr()
+    assert _new(cli)
+    assert "restart agentao" not in capsys.readouterr().out

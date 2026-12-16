@@ -114,7 +114,7 @@ def confirm_session_switch(cli: "AgentaoCLI") -> bool:
     res = project_resources(session.project_root)
     waiting = [kind for kind, disk, held in (
         ("MCP servers", [n for n, _c in res.mcp], load.mcp), ("Plugins", res.plugins, load.plugins),
-    ) if any(n not in held for n in disk)]
+    ) if any(n not in held and n not in load.mcp_ignored for n in disk)]
     if nxt.trusted and waiting:
         console.print(f"[info]The project is trusted: restart agentao to load its {escape(' and '.join(waiting))}.[/info]")
     return True
