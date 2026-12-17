@@ -74,7 +74,7 @@ budget: 0/25 turns, 0s/2h
 `max_iterations` 限制的是*一轮之内*的工具调用循环。`--turns` 限制的是目标循环在*外层*调用 `chat()` 的次数。两者互不相干。
 :::
 
-省略某个上限时，使用 `.agentao/settings.json` 里的默认值（见[设置](#设置)）。`--unbounded` 同时关掉两个默认值。
+省略某个上限时，使用你为这个项目保存的设置里的默认值（见[设置](#设置)）。`--unbounded` 同时关掉两个默认值。
 
 循环在每一轮**之前**检查预算。已经开始的轮一定会跑完，所以一个很长的轮可能超出时间上限。收尾轮在触顶之后运行，不计入轮次。
 
@@ -117,7 +117,7 @@ budget: 0/25 turns, 0s/2h
 
 ## 设置
 
-在 `.agentao/settings.json` 中设置默认值：
+在 `~/.agentao/project_settings.json` 中该项目的 `settings` 里设置默认值（项目自己的 `.agentao/settings.json` 不会被读取）：
 
 ```jsonc
 "goal": {

@@ -264,14 +264,14 @@ class TestFactoryDefaults:
 
 
 def _enable_replay_on_disk(wd: Path) -> None:
-    (wd / ".agentao").mkdir(exist_ok=True)
-    (wd / ".agentao" / "settings.json").write_text(
-        '{"replay": {"enabled": true}}', encoding="utf-8"
-    )
+    # The user's settings for this project (T4b), not the project's file.
+    from tests.support.project_settings import write_settings
+
+    write_settings(wd, {"replay": {"enabled": True}})
 
 
 class TestFactoryReplayConfig:
-    """An omitted ``replay_config`` reads ``settings.json``; an explicit
+    """An omitted ``replay_config`` reads the project settings; an explicit
     ``None`` disables replay like ``bg_store=None`` / ``sandbox_policy=None``.
     It used to read ``settings.json`` too, so a host that passed ``None``
     to turn replay off still recorded whenever that file enabled it."""

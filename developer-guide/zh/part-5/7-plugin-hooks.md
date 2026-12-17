@@ -308,7 +308,7 @@ agent = Agentao(..., transport=SdkTransport(on_event=on_event))
 
 Hook 调度也会被 replay 子系统记录。默认捕获 hook 元数据（事件名、规则数、outcome）；hook 的 `output_preview` 字段（command stdout 的预览）默认被截断。
 
-如果你需要在 replay 里看到完整 stdout，把 `.agentao/settings.json` 里的开关打开：
+如果你需要在 replay 里看到完整 stdout，把 `~/.agentao/project_settings.json` 中该项目 `settings` 里的开关打开：
 
 ```json
 {

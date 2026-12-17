@@ -25,7 +25,7 @@ class PlanController:
         as ``apply_mode_fn(mode)`` when plan mode ends; the CLI binds the
         ``cli-plan-exit`` cause with ``functools.partial``.
     load_settings_fn : callable
-        ``CLI._load_settings`` — reads persisted mode from settings.json.
+        ``CLI._load_settings`` — reads the saved mode from the project settings.
     mode_before_grant_fn : callable, optional
         Returns the mode in force before a temporary full-access grant
         (answer "2"). Leaving plan mode during the grant restores it. The

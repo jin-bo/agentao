@@ -417,7 +417,7 @@ def _parse_construction_permission_mode(value: Any) -> PermissionMode:
 def _saved_permission_mode(
     settings: Mapping[str, Any], *, path: Optional[Path] = None,
 ) -> Tuple[PermissionMode, Optional[str]]:
-    """The CLI's saved ``settings.json`` mode, and why it fell back, if it did.
+    """The CLI's saved project mode, and why it fell back, if it did.
 
     Returns ``(mode, fallback_reason)``. A missing key is the default with no
     reason. ``plan`` and anything that is not a construction mode fall back to
@@ -430,7 +430,7 @@ def _saved_permission_mode(
     if "mode" not in settings:
         return default, None
     value = settings["mode"]
-    where = path or "settings.json"
+    where = path or "the project settings"
     if value in (PermissionMode.PLAN.value, PermissionMode.PLAN):
         return default, f"Plan mode in {where} was ignored. Enter it with /plan."
     try:

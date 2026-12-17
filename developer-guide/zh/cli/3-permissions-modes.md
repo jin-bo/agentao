@@ -28,7 +28,7 @@ Permission mode: workspace-write
 ✓ Permission mode: full-access  (all tools allowed without prompting)
 ```
 
-切换会写入 `.agentao/settings.json` 的 `mode` 字段；下一次从同一项目启动会沿用这个模式。权限规则本身只从用户级 `~/.agentao/permissions.json` 读取 — 见 [10. 配置文件参考](./10-config-reference)。
+切换会作为 `mode` 保存到你为这个项目保存的设置里（`~/.agentao/project_settings.json`，在你这一侧，从不在仓库里）；下一次从同一项目启动会沿用这个模式。项目自己的 `.agentao/settings.json` 不会被读取，所以提交进仓库的 `"mode": "full-access"` 不起作用（见 [10. 配置文件参考](./10-config-reference#project-settings)）。权限规则本身只从用户级 `~/.agentao/permissions.json` 读取 — 见 [10. 配置文件参考](./10-config-reference)。
 
 ::: warning 与 plan 模式的互斥
 plan 模式激活时不能 `/mode` — 先 `/plan implement` 或 `/plan clear` 退出 plan，再切。`/mode` 会拒绝并提示。
@@ -155,7 +155,7 @@ Sandbox: enabled
 
 1. `~/.agentao/permissions.json`（用户全局，自定义规则）
 2. 当前模式的内建 preset（safe-shell 白名单、SSRF 黑名单等）
-3. CLI `/mode` 切换（写入 `.agentao/settings.json`，决定当前模式）
+3. CLI `/mode` 切换（为这个项目保存到 `~/.agentao/project_settings.json`，决定当前模式）
 
 要持久化规则改动，直接改 `~/.agentao/permissions.json`。CLI 启动时重新读取。
 
@@ -165,8 +165,8 @@ Sandbox: enabled
 
 规则下方的 **Where this comes from** 一节显示：
 
-- 当前模式的**来源**（Source）：`default`、`project settings (<路径>)`，或设置它的会话内切换——`/mode`、`/clear` 或 `/new` 造成的会话重置、回答 `2` 得到的临时 full-access 授权、`/plan`、退出计划模式、批准计划，或 `/sessions resume`。
-- **回退原因**（Fallback reason）：`settings.json` 里的模式值无效或文件读不了时，模式取默认的 `workspace-write`，这一行说明原因。保存的 `plan` 也同样回退，因为计划模式只能通过 `/plan` 进入。
+- 当前模式的**来源**（Source）：`default`、`your settings for this project (<路径>)`，或设置它的会话内切换——`/mode`、`/clear` 或 `/new` 造成的会话重置、回答 `2` 得到的临时 full-access 授权、`/plan`、退出计划模式、批准计划，或 `/sessions resume`。
+- **回退原因**（Fallback reason）：你保存的设置里的模式值无效或文件读不了时，模式取默认的 `workspace-write`，这一行说明原因。保存的 `plan` 也同样回退，因为计划模式只能通过 `/plan` 进入。
 - 权限引擎持有的**策略来源**（Policy sources：`preset:<当前模式>`、启动时读取的 `user:<路径>` 等）。
 - **启动时发现、内置加载器不使用的输入**（Found at startup, not used by the built-in loader）：项目级 `.agentao/permissions.json`。内置加载器只接受用户级 `~/.agentao/permissions.json`。
 

@@ -475,7 +475,7 @@ from agentao.host.replay_projection import (
 `start_replay()` 只在 replay 开启时记录。裸 `Agentao(...)` 起始时 replay 关闭，所以它的
 `start_replay()` 返回 `None`：可以在构造时传
 `replay_config=ReplayConfig(enabled=True)`（来自 `agentao.replay`），
-也可以先在 `.agentao/settings.json` 里打开 `replay.enabled`，再调用
+也可以先在本项目的设置（`~/.agentao/project_settings.json`）里打开 `replay.enabled`，再调用
 `agent.reload_replay_config()`。`build_from_environment()` 会替你读这个文件。
 
 落盘形状就是公共 Pydantic 模型的 `model_dump(mode="json")`——与 v1.2

@@ -277,7 +277,7 @@ Agentao 可以把每个 session 的运行时间线记录成 `.agentao/replays/` 
 /replay on
 ```
 
-这会写入 `.agentao/settings.json`：
+这会为这个项目保存到 `~/.agentao/project_settings.json`（下面是该项目的 `settings` 对象）：
 
 ```json
 {
@@ -288,7 +288,7 @@ Agentao 可以把每个 session 的运行时间线记录成 `.agentao/replays/` 
 }
 ```
 
-录制默认关闭。开关从下一个 session 起生效，不会动正在写的那个文件。执行 `/replay off` 后，已有 replay 文件仍可读取。`settings.json` 坏了会退回默认值，不会挡住启动。
+录制默认关闭。开关从下一个 session 起生效，不会动正在写的那个文件。执行 `/replay off` 后，已有 replay 文件仍可读取。`~/.agentao/project_settings.json` 坏了会退回默认值，不会挡住启动。项目自己的 `.agentao/settings.json` 不会被读取。
 
 `replay.max_instances` 限制 `.agentao/replays/` 下的文件数（默认 20），不影响 `.agentao/sessions/`。每个 instance 开始和结束时都会清掉最旧的文件。不是计数的值（`true`、`"abc"`、`0`）会被忽略、改用 20，`agentao doctor` 报 error；写成字符串的数字（`"50"`）或带小数的数字（`2.9` 取 2）照样生效，doctor 报 warning。规则见 [`check_max_instances`](https://github.com/jin-bo/agentao/blob/main/agentao/replay/config.py)。
 
@@ -302,7 +302,7 @@ Replay 能支持：
 
 ```bash
 /replay list            # 列出 replay instances（裸 /replay 默认也是这个）
-/replay on | /replay off  # 开关录制（写入 .agentao/settings.json）
+/replay on | /replay off  # 开关录制（保存到 ~/.agentao/project_settings.json）
 /replay show <id>       # 分组渲染
 /replay show <id> --raw
 /replay show <id> --turn <turn_id>
@@ -364,7 +364,7 @@ JSON Schema 在 [`schemas/`](https://github.com/jin-bo/agentao/tree/main/schemas
 
 默认 replay 会记录 turn 边界、用户消息、assistant chunk、工具生命周期、权限决策、sub-agent 生命周期、错误、状态变化，以及紧凑的 LLM delta。
 
-Deep capture 开关位于 `.agentao/settings.json` 的 `replay.capture_flags` 下：
+Deep capture 开关位于 `~/.agentao/project_settings.json` 中该项目设置的 `replay.capture_flags` 下：
 
 | 开关 | 默认 | 风险 |
 |------|------|------|

@@ -333,7 +333,7 @@ agentao doctor
 agentao doctor --json
 ```
 
-Aggregates every health signal the harness already produces — `.env` provider check (API-key *presence*, never the value), `settings.json`, permissions, MCP, replay config, ACP schema export, project + user memory stores, plugin diagnostics, and optional-dep probes — into one report. `--json` is the contract surface for CI / hosts; the human-readable default is for terminal use.
+Aggregates every health signal the harness already produces — `.env` provider check (API-key *presence*, never the value), your project settings (`~/.agentao/project_settings.json`; a project `.agentao/settings.json` is named as ignored), permissions, MCP, replay config, ACP schema export, project + user memory stores, plugin diagnostics, and optional-dep probes — into one report. `--json` is the contract surface for CI / hosts; the human-readable default is for terminal use.
 
 Output contract:
 
@@ -350,7 +350,7 @@ agentao config validate
 agentao config validate --json
 ```
 
-A narrower companion to `doctor` that *only* validates user-editable config — `settings.json`, `.env` provider variables, `permissions.json`, `mcp.json`, the `replay` block in `settings.json`, and the memory-store probe. Plugin discovery is intentionally excluded (use `doctor` or `plugin list`).
+A narrower companion to `doctor` that *only* validates user-editable config — your project settings (`~/.agentao/project_settings.json`), `.env` provider variables, `permissions.json`, `mcp.json`, the `replay` block of those settings, and the memory-store probe. Plugin discovery is intentionally excluded (use `doctor` or `plugin list`).
 
 Validation surfaces problems the runtime would otherwise swallow silently:
 

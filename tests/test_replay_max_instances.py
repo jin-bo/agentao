@@ -9,7 +9,6 @@ prune *more* (a ``"100"`` would lose 80 replays); doctor warns about those.
 
 from __future__ import annotations
 
-import json
 import os
 
 import pytest
@@ -66,18 +65,18 @@ def test_a_missing_value_is_the_default_and_no_finding(tmp_path):
 
 def test_true_no_longer_prunes_all_but_one_replay(tmp_path):
     """End to end: ``true`` read from the file, then retention on that count."""
-    (tmp_path / ".agentao").mkdir()
-    (tmp_path / ".agentao" / "settings.json").write_text(
-        json.dumps({"replay": {"enabled": True, "max_instances": True}}), encoding="utf-8"
-    )
+    from tests.support.project_settings import write_settings
+
+    write_settings(tmp_path, {"replay": {"enabled": True, "max_instances": True}})
     replays = tmp_path / ".agentao" / "replays"
-    replays.mkdir()
+    replays.mkdir(parents=True)
     for i in range(5):
         path = replays / f"s{i}.jsonl"
         path.write_text("{}\n", encoding="utf-8")
         os.utime(path, (1_000_000 + i, 1_000_000 + i))
 
     cfg = load_replay_config(tmp_path)
+    assert cfg.enabled is True  # the file was read
     assert cfg.max_instances == 20
     assert ReplayRetentionPolicy(max_instances=cfg.max_instances).prune(tmp_path) == []
     assert len(list(replays.glob("*.jsonl"))) == 5

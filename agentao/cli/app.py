@@ -14,7 +14,6 @@ methods, which now forward to the extracted helpers.
 from __future__ import annotations
 
 import functools
-import json
 import os
 import sys
 import uuid as _uuid_mod
@@ -135,7 +134,7 @@ def _reject_prebound_kwargs(factory) -> None:
 
 
 def _read_auto_wake(settings: dict) -> bool:
-    """``background_agents.auto_wake`` from ``settings.json``; ``True`` when unset.
+    """``background_agents.auto_wake`` from the project settings; ``True`` when unset.
 
     Only a JSON boolean is honoured. Anything else — ``"false"``, ``0`` — is
     reported and read as the default rather than guessed at.
@@ -147,7 +146,7 @@ def _read_auto_wake(settings: dict) -> bool:
     if isinstance(value, bool):
         return value
     console.print(
-        "[warning]Ignoring settings.json background_agents.auto_wake: expected "
+        "[warning]Ignoring the project setting background_agents.auto_wake: expected "
         "true or false; background wake stays on.[/warning]"
     )
     return True
@@ -267,29 +266,72 @@ def _check_agent_postconditions(agent, cli: "AgentaoCLI") -> None:
 
 
 def _read_project_settings(project_root) -> tuple:
-    """``(settings, problem)`` for ``<project_root>/.agentao/settings.json``.
+    """``(settings, problem)``: this project's settings, saved on the user's side.
 
-    ``problem`` is ``None`` when the file was read, else why it was ignored
-    (the warning is printed here). ``/permission`` names it as the reason
-    the default mode applies (#668).
+    Read from ``~/.agentao/project_settings.json``; the project's own
+    ``.agentao/settings.json`` is never read (design §5.3). ``problem`` is
+    ``None`` when the file was usable, else why it was ignored (the warning
+    is printed here). ``/permission`` names it as the reason the default
+    mode applies (#668).
     """
-    from ..replay.config import _read_settings, settings_path
-    path = settings_path(project_root)
+    from ..project_settings import load_project_settings
+
     # Runs from AgentaoCLI.__init__, before the factory, so it must not
-    # raise. ``_save_settings`` assigns into the result and
-    # ``_saved_permission_mode`` expects a mapping, so ``_read_settings``
-    # hands back ``{}`` for anything that is not a JSON object.
-    data, problem = _read_settings(path)
+    # raise: ``load_project_settings`` hands back ``{}`` for an unusable file.
+    data, problem = load_project_settings(project_root)
     if problem is not None:
         # ``escape`` because the interpolated path and exception text are
         # arbitrary: ``PermissionError`` stringifies as ``[Errno 13] ...``
-        # and an unbalanced ``[/...]`` makes Rich raise ``MarkupError`` —
-        # re-introducing the startup crash this branch exists to prevent.
+        # and an unbalanced ``[/...]`` makes Rich raise ``MarkupError``.
         from rich.markup import escape as _esc
 
+        console.print(f"[warning]Ignoring project settings: {_esc(problem)}[/warning]")
+    return data, problem
+
+
+def _migrate_project_settings(project_root) -> dict:
+    """The one-time move from the project's ``settings.json`` (design §5.3).
+
+    Prints the migration's notes, and returns the settings it migrated but
+    could not save, which apply for this session only (a ``read-only`` is
+    never loosened because the user file could not be written).
+    """
+    from rich.markup import escape as _esc
+
+    from ..project_settings import migrate_legacy_settings
+
+    try:
+        migration = migrate_legacy_settings(project_root)
+    except Exception as exc:  # a start never fails on the migration
+        console.print(f"[warning]Project settings not migrated: {_esc(str(exc))}[/warning]")
+        return {}
+    for line in migration.notes:
+        console.print(f"[warning]{_esc(line)}[/warning]")
+    if migration.error is not None:
         console.print(
-            f"[warning]Ignoring {_esc(str(path))}: {_esc(problem)}[/warning]"
+            f"[warning]Not saved: {_esc(migration.error)}. What was kept applies "
+            "to this session only.[/warning]"
         )
+    return dict(migration.unsaved)
+
+
+def _session_settings(cli) -> tuple:
+    """``(settings, problem)`` for the CLI's project, as this session sees them.
+
+    Settings the start's migration kept but could not save apply under
+    whatever is saved (``_migrate_project_settings``).
+    """
+    data, problem = _read_project_settings(cli._project_root)
+    unsaved = getattr(cli, "_unsaved_settings", None)
+    if unsaved:
+        from ..project_settings import saved_mode
+
+        merged = {**unsaved, **data}
+        # A saved mode wins only when the CLI would start in it: a ``null``
+        # or ``"plan"`` there must not undo a kept ``read-only``.
+        if "mode" in unsaved and saved_mode(data) is None:
+            merged["mode"] = unsaved["mode"]
+        data = merged
     return data, problem
 
 
@@ -432,20 +474,40 @@ class AgentaoCLI:
         # resolved root for ``.agentao/`` reads/writes.
         _provisional_root = self._project_root
         self._project_root = self.agent.working_directory
-        if self._project_root != _provisional_root:
-            # A factory supplied its own ``working_directory=``, so the mode
-            # read above came from the wrong ``settings.json``. Re-read before
-            # anything applies it: otherwise the project's saved posture is
+        # The one-time move from the project's ``settings.json``, for the
+        # root just settled. What it kept but could not save applies to the
+        # session (``_load_settings_checked``).
+        self._unsaved_settings = _migrate_project_settings(self._project_root)
+        if self._project_root != _provisional_root or _settings_problem is None:
+            # Re-read before anything applies the mode: a factory may have
+            # supplied its own ``working_directory=`` (the read above was for
+            # the wrong directory), and the migration may just have saved a
+            # kept ``read-only`` for this one. Otherwise the saved posture is
             # ignored at startup and then overwritten on the next ``/mode``.
+            # ``_load_settings_checked`` also applies what it could not save.
             _settings, _settings_problem = self._load_settings_checked()
+            self.current_mode, _ = _saved_permission_mode(_settings)
+        elif self._unsaved_settings:
+            # The file could not be read (already reported above): apply what
+            # the migration kept without reading, and reporting, it again.
+            _settings = {**self._unsaved_settings, **_settings}
             self.current_mode, _ = _saved_permission_mode(_settings)
         # Where the starting mode came from, and later where each switch came
         # from (``transport.py::emit_event``), for ``/permission`` (#668).
-        from ..replay.config import settings_path as _settings_path
+        from ..project_settings import user_settings_path
         from .session_diagnostics import startup_mode_source
         self._mode_source = startup_mode_source(
-            _settings, _settings_problem, _settings_path(self._project_root),
+            _settings, _settings_problem, user_settings_path(),
         )
+        if "mode" in self._unsaved_settings:
+            # The migration kept the project's ``read-only`` but could not
+            # save it: that, not the default, is where the mode came from.
+            from ..project_settings import legacy_settings_path
+            from .session_diagnostics import ModeSource
+
+            self._mode_source = ModeSource(
+                "migration", detail=str(legacy_settings_path(self._project_root)),
+            )
         # Inputs the permission loader ignored at startup. Recorded now so
         # ``/permission`` reports this session's state, not today's disk.
         from ..embedding.permission_loader import (
@@ -527,47 +589,39 @@ class AgentaoCLI:
         self.agent.tool_runner.set_readonly_mode(self.readonly_mode)
 
     def _load_settings(self) -> dict:
-        return _read_project_settings(self._project_root)[0]
+        return _session_settings(self)[0]
 
     def _load_settings_checked(self) -> tuple:
         """``(settings, problem)``: ``problem`` says why the file was ignored."""
-        return _read_project_settings(self._project_root)
+        return _session_settings(self)
 
     def _save_settings(self) -> None:
+        """Save the mode for this project, on the user's side (design §5.3)."""
         from ..permissions import PermissionMode
-        from ..replay.config import _read_settings, settings_path
+        from ..project_settings import ProjectSettingsError, update_project_settings
 
         if self.current_mode is PermissionMode.PLAN:
             return
-        path = settings_path(self._project_root)
-        # Same refusal as ``/replay on|off`` (#495): a file that exists but
-        # cannot be read as a JSON object (startup already warned about it)
-        # is left alone, since writing ``{"mode": ...}`` over it would delete
-        # every other setting. The mode still applies for this session.
-        data, problem = _read_settings(path)
-        if problem is not None:
+        mode = self.current_mode.value
+        try:
+            # Refuses, leaving the file alone, when it cannot be read: writing
+            # over it would delete every other setting in it (#495). The mode
+            # still applies for this session.
+            update_project_settings(
+                self._project_root, lambda settings: settings.__setitem__("mode", mode),
+            )
+        except ProjectSettingsError as exc:
             from rich.markup import escape as _esc
 
             console.print(
-                f"[warning]Mode not saved: {_esc(str(path))} could not be "
-                f"read ({_esc(problem)}), so it was left unchanged.[/warning]"
+                f"[warning]Mode not saved: {_esc(str(exc))} It still applies for "
+                "this session.[/warning]"
             )
             return
-        data["mode"] = self.current_mode.value
-        from ..capabilities.filesystem import write_bytes_atomic
-
-        try:
-            path.parent.mkdir(exist_ok=True)
-            # Atomic: a crash or full disk mid-write must not truncate the
-            # file, which would make every later save refuse it (above).
-            write_bytes_atomic(path, json.dumps(data, indent=2).encode("utf-8"))
-        except OSError as exc:
-            from rich.markup import escape as _esc
-
-            console.print(
-                f"[warning]Mode not saved to {_esc(str(path))}: "
-                f"{_esc(str(exc))}. It still applies for this session.[/warning]"
-            )
+        # Saved now: it supersedes what the migration could not save.
+        unsaved = getattr(self, "_unsaved_settings", None)
+        if unsaved:
+            unsaved.pop("mode", None)
 
     def _apply_mode(self, mode, *, cause: str = "cli") -> None:
         from ..permissions import PermissionMode
@@ -591,7 +645,7 @@ class AgentaoCLI:
     def _enter_plan_mode(self, mode) -> None:
         """The PLAN switch for ``PlanController.enter``, recorded as ``cli-plan``.
 
-        Not ``_apply_mode``: plan mode is never written to ``settings.json``,
+        Not ``_apply_mode``: plan mode is never saved to the project settings,
         and the plan controller handles ``allow_all_tools`` itself.
         """
         from ..runtime.permission_mode import apply_permission_mode

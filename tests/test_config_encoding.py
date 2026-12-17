@@ -31,6 +31,14 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.project_settings import (
+    store,
+    user_file,
+    write_legacy,
+    write_raw,
+    write_settings,
+)
+
 from agentao.embedding.permission_loader import (
     PermissionConfigError,
     load_permission_rules,
@@ -256,13 +264,13 @@ class TestPermissionsJson:
 
 
 class TestWarnAndDegrade:
+    # The project settings are the user's since T4b
+    # (``~/.agentao/project_settings.json``); a project's own
+    # ``.agentao/settings.json`` is never read.
     def test_settings_json_factory_reader(self, tmp_path, caplog):
         from agentao.embedding.factory import _load_settings
 
-        cfg = tmp_path / ".agentao"
-        cfg.mkdir()
-        path = cfg / "settings.json"
-        path.write_bytes(utf16le_bom({"mode": "full-access"}))
+        path = write_raw(utf16le_bom(store(tmp_path, {"mode": "full-access"})))
         with caplog.at_level(logging.WARNING):
             assert _load_settings(tmp_path) == {}
         assert str(path) in caplog.text
@@ -271,20 +279,15 @@ class TestWarnAndDegrade:
     def test_settings_json_bom_still_loads(self, tmp_path):
         from agentao.embedding.factory import _load_settings
 
-        cfg = tmp_path / ".agentao"
-        cfg.mkdir()
-        (cfg / "settings.json").write_bytes(utf8_bom({"mode": "full-access"}))
+        write_raw(utf8_bom(store(tmp_path, {"mode": "full-access"})))
         assert _load_settings(tmp_path) == {"mode": "full-access"}
 
     def test_settings_json_replay_reader(self, tmp_path, caplog):
-        from agentao.replay.config import _load_settings
+        from agentao.replay.config import load_replay_config
 
-        cfg = tmp_path / ".agentao"
-        cfg.mkdir()
-        path = cfg / "settings.json"
-        path.write_bytes(utf16le_bom({"replay": {"enabled": True}}))
+        path = write_raw(utf16le_bom(store(tmp_path, {"replay": {"enabled": True}})))
         with caplog.at_level(logging.WARNING):
-            assert _load_settings(tmp_path) == {}
+            assert load_replay_config(tmp_path).enabled is False
         assert str(path) in caplog.text
 
     def test_settings_json_factory_warns_on_a_non_object(self, tmp_path, caplog):
@@ -292,10 +295,7 @@ class TestWarnAndDegrade:
         # ignored the file without a word while the CLI warned.
         from agentao.embedding.factory import _load_settings
 
-        cfg = tmp_path / ".agentao"
-        cfg.mkdir()
-        path = cfg / "settings.json"
-        path.write_text('["mode", "full-access"]', encoding="utf-8")
+        path = write_raw(b'["mode", "full-access"]')
         with caplog.at_level(logging.WARNING):
             assert _load_settings(tmp_path) == {}
         assert str(path) in caplog.text
@@ -315,9 +315,7 @@ class TestWarnAndDegrade:
 
         from agentao.cli import app as cli_app
 
-        cfg = tmp_path / ".agentao"
-        cfg.mkdir()
-        (cfg / "settings.json").write_bytes(raw)
+        write_raw(raw)
         printed = []
         monkeypatch.setattr(cli_app.console, "print", lambda *a, **k: printed.append(a))
         cli = SimpleNamespace(_project_root=tmp_path)
@@ -334,13 +332,14 @@ class TestWarnAndDegrade:
         from agentao.cli import app as cli_app
         from agentao.cli._globals import custom_theme
 
-        root = tmp_path / "[/oops]"
-        (root / ".agentao").mkdir(parents=True)
-        (root / ".agentao" / "settings.json").write_text("[1]", encoding="utf-8")
+        bad = tmp_path / "[/oops]" / "project_settings.json"
+        bad.parent.mkdir(parents=True)
+        bad.write_text("[1]", encoding="utf-8")
+        monkeypatch.setattr("agentao.project_settings.user_settings_path", lambda: bad)
         console = Console(file=open(os.devnull, "w"), theme=custom_theme)
         monkeypatch.setattr(cli_app, "console", console)
         try:
-            assert cli_app.AgentaoCLI._load_settings(SimpleNamespace(_project_root=root)) == {}
+            assert cli_app.AgentaoCLI._load_settings(SimpleNamespace(_project_root=tmp_path)) == {}
         finally:
             console.file.close()
 
@@ -353,10 +352,10 @@ class TestWarnAndDegrade:
 
         from agentao.cli import app as cli_app
         from agentao.cli._globals import custom_theme
-        from agentao.replay import config as replay_config
 
         monkeypatch.setattr(
-            replay_config, "_read_settings", lambda path: ({}, "bad [/oops] value")
+            "agentao.project_settings.load_project_settings",
+            lambda wd: ({}, "bad [/oops] value"),
         )
         console = Console(file=open(os.devnull, "w"), theme=custom_theme)
         monkeypatch.setattr(cli_app, "console", console)
@@ -370,9 +369,9 @@ class TestWarnAndDegrade:
         # ``read_text`` on a FIFO blocks until a writer appears: startup hung.
         from agentao.embedding.factory import _load_settings
 
-        cfg = tmp_path / ".agentao"
-        cfg.mkdir()
-        os.mkfifo(cfg / "settings.json")
+        path = user_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.mkfifo(path)
         with caplog.at_level(logging.WARNING):
             assert _load_settings(tmp_path) == {}
         assert "not a regular file" in caplog.text
@@ -382,21 +381,25 @@ class TestWarnAndDegrade:
         reason="needs POSIX permissions and a non-root user",
     )
     def test_settings_json_unsearchable_dir_warns_not_raises(self, tmp_path, caplog):
-        # ``Path.exists`` raises ``PermissionError`` when ``.agentao`` has no
+        # ``Path.exists`` raises ``PermissionError`` when the directory has no
         # search permission. The reader must report it as a problem, so the
-        # writers refuse; startup itself still stops at ``permissions.json``.
+        # writers refuse.
         from agentao.embedding.factory import _load_settings
 
-        cfg = tmp_path / ".agentao"
-        cfg.mkdir()
-        (cfg / "settings.json").write_text("{}", encoding="utf-8")
-        cfg.chmod(0)
+        path = write_settings(tmp_path, {})
+        path.parent.chmod(0)
         try:
             with caplog.at_level(logging.WARNING):
                 assert _load_settings(tmp_path) == {}
         finally:
-            cfg.chmod(0o755)
+            path.parent.chmod(0o755)
         assert "PermissionError" in caplog.text
+
+    def test_project_settings_json_is_never_read(self, tmp_path):
+        from agentao.embedding.factory import _load_settings
+
+        write_legacy(tmp_path, {"mode": "full-access", "replay": {"enabled": True}})
+        assert _load_settings(tmp_path) == {}
 
     def test_mcp_json(self, tmp_path, caplog):
         from agentao.mcp.config import load_mcp_config

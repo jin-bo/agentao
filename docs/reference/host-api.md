@@ -592,7 +592,8 @@ carries none, so its lines fall outside every turn).
 `start_replay()` records only when replay is enabled. A bare `Agentao(...)` starts with
 replay off, so its `start_replay()` returns `None`: pass
 `replay_config=ReplayConfig(enabled=True)` (from `agentao.replay`) at
-construction, or set `replay.enabled` in `.agentao/settings.json` and
+construction, or set `replay.enabled` in this project's settings in
+`~/.agentao/project_settings.json` and
 call `agent.reload_replay_config()` first. `build_from_environment()`
 reads that file for you.
 

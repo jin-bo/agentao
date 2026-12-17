@@ -13,9 +13,9 @@ When recording is on, every event the agent emits (LLM responses, tool calls, to
 Replay recording ON. (max_instances=20)
 ```
 
-Persists to `.agentao/settings.json` so the next session starts with the same setting. Off by default — turn it on when you want a paper trail.
+Saved for this project in `~/.agentao/project_settings.json` (on your side, not in the repository) so the next session starts with the same setting. Off by default — turn it on when you want a paper trail.
 
-If `settings.json` exists but cannot be read as a JSON object, the command prints `Could not persist replay setting: …` and leaves the file unchanged, because rewriting it would drop your other settings. Fix the file, or move it aside, and run the command again.
+If `~/.agentao/project_settings.json` exists but cannot be read, the command prints `Could not persist replay setting: …` and leaves the file unchanged, because rewriting it would drop your other settings. Fix the file, or move it aside, and run the command again.
 
 ### `/replay` and `/replay list` — list recordings
 
@@ -82,7 +82,7 @@ Flat view of the last `n` events (default 20). Useful when a long replay finishe
 Pruned 5 replay(s) beyond max_instances=20.
 ```
 
-Deletes the oldest replays beyond `replay.max_instances` (configurable in `.agentao/settings.json`). Doesn't ask for confirmation — it's bounded and safe.
+Deletes the oldest replays beyond `replay.max_instances` (configurable in this project's entry in `~/.agentao/project_settings.json`). Doesn't ask for confirmation — it's bounded and safe.
 
 ### `/replay delete <id>` and `/replay delete all`
 

@@ -507,7 +507,7 @@ def handle_session_new(
             )
 
         # Begin a replay instance for this ACP session when recording is
-        # enabled in ``<cwd>/.agentao/settings.json``. Creating the
+        # enabled in the settings for ``<cwd>`` (``~/.agentao/project_settings.json``). Creating the
         # recorder at session birth (rather than first prompt) means the
         # on-disk file matches the logical session lifecycle.
         try:

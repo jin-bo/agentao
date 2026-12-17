@@ -115,7 +115,7 @@ All commands start with `/`:
   - `/acp registry add <id> [name]` - Add a Registry agent (npx/uvx) to .agentao/acp.json
 - `/replay [subcommand]` - Persistent replay recording: toggle, list, inspect, prune, delete
   - `/replay` or `/replay list` - List replay instances (with recording status)
-  - `/replay on` / `/replay off` - Toggle recording (writes `.agentao/settings.json`)
+  - `/replay on` / `/replay off` - Toggle recording (saved for this project in `~/.agentao/project_settings.json`)
   - `/replay show <id>` - Render events in sequence order
   - `/replay tail <id> [n]` - Show last n events (default 20)
   - `/replay prune` - Delete replays beyond `replay.max_instances`

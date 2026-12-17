@@ -13,6 +13,8 @@ from typing import Dict
 
 import pytest
 
+from tests.support.project_settings import write_legacy, write_raw, write_settings
+
 from agentao.cli.diagnostics_cli import (
     DiagnosticReport,
     _collect_mcp,
@@ -99,8 +101,7 @@ class TestCollectSettings:
         assert report.sections["settings"]["status"] == "absent"
 
     def test_malformed_json_is_an_error(self, isolated_wd):
-        (isolated_wd / ".agentao").mkdir()
-        (isolated_wd / ".agentao" / "settings.json").write_text("{not json", encoding="utf-8")
+        write_raw(b"{not json")
 
         report = DiagnosticReport()
         _collect_settings(isolated_wd, report)
@@ -109,11 +110,10 @@ class TestCollectSettings:
         # The source path must be in the finding so the user can fix it.
         err = next(f for f in report.findings if f.level == "error")
         assert err.area == "settings"
-        assert "settings.json" in (err.source or "")
+        assert "project_settings.json" in (err.source or "")
 
     def test_non_object_top_level_is_an_error(self, isolated_wd):
-        (isolated_wd / ".agentao").mkdir()
-        (isolated_wd / ".agentao" / "settings.json").write_text("[1, 2, 3]", encoding="utf-8")
+        write_raw(b"[1, 2, 3]")
 
         report = DiagnosticReport()
         _collect_settings(isolated_wd, report)
@@ -121,10 +121,7 @@ class TestCollectSettings:
         assert report.sections["settings"]["status"] == "malformed"
 
     def test_well_formed_settings_is_ok(self, isolated_wd):
-        (isolated_wd / ".agentao").mkdir()
-        (isolated_wd / ".agentao" / "settings.json").write_text(
-            json.dumps({"replay": {"enabled": True}}), encoding="utf-8",
-        )
+        write_settings(isolated_wd, {"replay": {"enabled": True}})
 
         report = DiagnosticReport()
         data = _collect_settings(isolated_wd, report)
@@ -132,6 +129,36 @@ class TestCollectSettings:
         assert report.ok is True
         assert report.sections["settings"]["status"] == "ok"
         assert report.sections["settings"]["keys"] == ["replay"]
+
+    def test_a_malformed_entry_is_an_error(self, isolated_wd):
+        write_raw(json.dumps({"version": 1, "projects": {"k": []}}).encode())
+        report = DiagnosticReport()
+        assert _collect_settings(isolated_wd, report) is None
+        assert report.ok is False
+        assert report.sections["settings"]["status"] == "malformed"
+
+    def test_another_projects_settings_are_not_this_ones(self, isolated_wd, tmp_path):
+        other = tmp_path / "other"
+        other.mkdir()
+        write_settings(other, {"mode": "full-access"})
+        report = DiagnosticReport()
+        assert _collect_settings(isolated_wd, report) == {}
+        assert report.sections["settings"]["keys"] == []
+
+    def test_the_project_file_is_reported_not_read(self, isolated_wd):
+        # T4b: the project's own settings.json is never read; doctor names
+        # it and its field names (never values), as a warning.
+        write_legacy(isolated_wd, {"mode": "full-access", "\u202eevil": 1})
+        report = DiagnosticReport()
+        assert _collect_settings(isolated_wd, report) is None
+        assert report.ok is True
+        section = report.sections["settings"]
+        assert section["ignored_project_file"].endswith("settings.json")
+        warn = next(f for f in report.findings if f.area == "settings")
+        assert warn.level == "warning"
+        assert '"mode"' in warn.message and "full-access" not in warn.message
+        assert "\u202e" not in warn.message  # escaped, never raw
+        assert "\\u202e" in warn.message
 
 
 class TestCollectProvider:
@@ -527,9 +554,8 @@ class TestHandleDoctor:
         assert "Replay" in out
 
     def test_error_exit_when_finding_is_error(self, isolated_wd):
-        # Malformed settings.json → error → non-zero exit.
-        (isolated_wd / ".agentao").mkdir()
-        (isolated_wd / ".agentao" / "settings.json").write_text("{broken", encoding="utf-8")
+        # Malformed project_settings.json → error → non-zero exit.
+        write_raw(b"{broken")
 
         with pytest.raises(SystemExit) as exc:
             handle_doctor_subcommand(_ns(json_output=True))
@@ -579,8 +605,7 @@ class TestHandleConfigValidate:
         assert not any(f["level"] == "error" for f in doc["findings"])
 
     def test_malformed_settings_exits_nonzero(self, isolated_wd):
-        (isolated_wd / ".agentao").mkdir()
-        (isolated_wd / ".agentao" / "settings.json").write_text("{broken", encoding="utf-8")
+        write_raw(b"{broken")
         with pytest.raises(SystemExit) as exc:
             handle_config_validate_subcommand(_ns(json_output=True))
         assert exc.value.code == 1

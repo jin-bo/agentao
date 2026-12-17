@@ -52,7 +52,8 @@ On-disk JSON layering varies by surface:
 - **`mcp.json`** — both files are loaded; user wins on name collision and the project entry is **add-only** (it may declare new server names but cannot override a user-scope name; collisions warn and skip).
 - **`permissions.json`** — **user-scope only**. A `<cwd>/.agentao/permissions.json` is intentionally not loaded (a checked-in `{"tool": "*", "action": "allow"}` would defeat the user policy on first match). Mode preset rules run last (or first in `full-access` / `plan`, where they cannot be overridden).
 - **`memory.db`** — project and user stores are read **independently**; both are visible to the prompt renderer. Project does not override user.
-- **`acp.json`, `settings.json`, `skills_config.json`, `AGENTAO.md`** — project-only; no merge.
+- **`acp.json`, `skills_config.json`, `AGENTAO.md`** — project-only; no merge.
+- **Project settings** — **user-side only**, in `~/.agentao/project_settings.json`, one entry per project. A `<cwd>/.agentao/settings.json` is never read (a checked-in `{"mode": "full-access"}` would start the CLI in full access).
 
 ## B.3 On-disk JSON files
 
@@ -64,7 +65,7 @@ JSON config files live in an `.agentao/` directory (project at `<working_directo
 | `permissions.json` | user only *(project file is ignored)* | [5.4](/en/part-5/4-permissions) | Per-tool permission rules |
 | `sandbox.json` | user only *(project file is ignored)* | [6.2](/en/part-6/2-shell-sandbox) | Shell sandbox profile selection |
 | `acp.json` | project only | [3.2](/en/part-3/2-agentao-as-server) | ACP subagent registry (when Agentao runs as client) |
-| `settings.json` | project only | [6.6](/en/part-6/6-observability) | Persisted permission mode, builtin-agents flag, replay block |
+| `project_settings.json` | user only, per project *(a project `settings.json` is ignored)* | [B.3.5](#b-3-5-settings-json) | Persisted permission mode, builtin-agents flag, background wake, `/goal` defaults, replay block |
 | `skills_config.json` | project only | [5.2](/en/part-5/2-skills) | Disabled-skills list (managed via `/skills disable`) |
 | `AGENTAO.md` (else `AGENTS.md`) | project only | [5.6](/en/part-5/6-system-prompt) | Project-specific instructions, prepended to system prompt; `AGENTS.md` is read only when `AGENTAO.md` is absent |
 | `memory.db` | project + user | [5.5](/en/part-5/5-memory) | SQLite-backed persistent memory (not JSON; listed for completeness) |
@@ -150,7 +151,7 @@ configured leaves Windows on `%COMSPEC% /c` exactly as before. On macOS and
 Linux, asking for `powershell` or `cmd` is an unsupported-platform error. Full
 behaviour, including the launch and the encoding: `docs/reference/configuration.md` §4.
 
-The `mode` field is **not** stored in `permissions.json` — it lives in `settings.json` (B.3.5) and is changed at runtime with `/mode` (inspect it with `/permission`). Modes: `read-only`, `workspace-write`, `full-access`, `plan` (lowercase-hyphen; `plan` is internal).
+The `mode` field is **not** stored in `permissions.json` — it lives in your project settings (B.3.5) and is changed at runtime with `/mode` (inspect it with `/permission`). Modes: `read-only`, `workspace-write`, `full-access`, `plan` (lowercase-hyphen; `plan` is internal).
 
 Evaluation order:
 
@@ -198,9 +199,9 @@ Per-server keys under `servers.{name}`:
 | `description` | string | `""` | |
 | `nonInteractivePolicy` | `{"mode": "reject_all" \| "accept_all"}` | `{"mode": "reject_all"}` | Structured object (Week 3). **Legacy bare-string form is rejected at config load time** — see [Appendix E](./e-migration). |
 
-### B.3.5 `settings.json`
+### B.3.5 Project settings (`project_settings.json`) {#b-3-5-settings-json}
 
-Project-local runtime settings. Read from `<working_directory>/.agentao/settings.json`. Carries persisted permission mode, the built-in-agents opt-in, the background-wake switch, and the replay block.
+Per-project runtime settings, kept on the user's side: `~/.agentao/project_settings.json`, one entry per project directory (`{"version": 1, "projects": {"<key>": {"path": "...", "settings": {...}}}}`). The `settings` object of an entry is shown below. It carries the persisted permission mode, the built-in-agents opt-in, the background-wake switch, the `/goal` defaults and the replay block. A project's own `.agentao/settings.json` is **never read**, trusted or not; the first interactive start after the upgrade keeps only a `"mode": "read-only"` from it and names every other field it ignored ([CLI 10 · Project settings](/en/cli/10-config-reference#project-settings)).
 
 ```json
 {
@@ -243,7 +244,7 @@ Replay keys:
 | `replay.capture_flags.capture_tool_result_full` | bool | `false` | Deep capture of full tool results beyond the normal replay truncation policy. |
 | `replay.capture_flags.capture_plugin_hook_output_full` | bool | `false` | Deep capture of plugin hook output. |
 
-Malformed `settings.json` falls back to safe defaults instead of blocking startup.
+A malformed `~/.agentao/project_settings.json` falls back to safe defaults instead of blocking startup; `/mode` and `/replay` then refuse to write it.
 
 ## B.4 Constructor parameters that shadow these
 
@@ -260,7 +261,7 @@ Every env var and JSON key above has a Python equivalent on `Agentao(...)`:
 | `mcp.json` | `extra_mcp_servers=` (merged on top of file) |
 | `permissions.json` | `permission_engine=` |
 | `sandbox.json` | no direct arg — policy is read at tool-call time |
-| `settings.json` replay block | no direct arg — use `/replay on/off` or edit the file |
+| project settings replay block | `replay_config=` (via `build_from_environment`) — or `/replay on/off` |
 
 Constructor always wins. Useful for SaaS hosts that inject per-tenant settings without touching env.
 

@@ -279,18 +279,17 @@ def test_saved_mode_is_read_from_the_factory_working_directory(tmp_path, monkeyp
     and re-read afterwards if the factory moved it. Without the re-read the
     project's saved posture is ignored at startup and then overwritten.
     """
-    import json
+    from agentao.project_settings import update_project_settings
 
+    # The user's saved settings for each directory (T4b).
     project = tmp_path / "project"
-    (project / ".agentao").mkdir(parents=True)
-    (project / ".agentao" / "settings.json").write_text(
-        json.dumps({"mode": "read-only"}), encoding="utf-8")
+    project.mkdir()
+    update_project_settings(project, lambda s: s.__setitem__("mode", "read-only"))
 
     # Process cwd holds a *different*, more permissive posture.
     cwd = tmp_path / "cwd"
-    (cwd / ".agentao").mkdir(parents=True)
-    (cwd / ".agentao" / "settings.json").write_text(
-        json.dumps({"mode": "full-access"}), encoding="utf-8")
+    cwd.mkdir()
+    update_project_settings(cwd, lambda s: s.__setitem__("mode", "full-access"))
     monkeypatch.chdir(cwd)
 
     from agentao.permissions import PermissionMode

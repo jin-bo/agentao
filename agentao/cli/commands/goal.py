@@ -31,7 +31,7 @@ from ..goal_state import (
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
 
-# Fallback defaults if settings.json has no goal.* block (§11.1 C).
+# Fallback defaults if the project settings have no goal.* block (§11.1 C).
 _DEFAULT_MAX_TURNS = 25
 _DEFAULT_TIME_BUDGET = "120m"
 
@@ -96,7 +96,7 @@ def _loop_blocked_reason(cli: "AgentaoCLI") -> Optional[str]:
     """
     if _goal_settings(cli).get("enabled", True) is False:
         return ("the /goal feature is disabled "
-                "(goal.enabled=false in .agentao/settings.json)")
+                "(goal.enabled=false in ~/.agentao/project_settings.json)")
     plan_session = getattr(cli, "_plan_session", None)
     if plan_session is not None and getattr(plan_session, "is_active", False):
         return ("plan mode is active — the agent would only plan, never execute. "
