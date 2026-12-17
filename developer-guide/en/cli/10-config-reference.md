@@ -7,7 +7,7 @@ This is a CLI-centric **index** to every config file the CLI reads. The schema r
 | File | Project path | User-global path | Used by | Schema reference |
 |------|--------------|------------------|---------|------------------|
 | **LLM credentials** | project `.env` (trusted project only), `~/.env` | shell env | `/model`, `/provider`, `/temperature` | [§2](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#2-env--llm-provider-configuration) |
-| **Runtime settings** | `.agentao/settings.json` | — | `/mode` (persist), `/replay on/off` | [§3](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#3-agentaosettingsjson--runtime-mode--builtin-agents) |
+| **Project settings** | — *(a project `.agentao/settings.json` is not read)* | `~/.agentao/project_settings.json`, one entry per project | `/mode` (persist), `/replay on/off` | [§3](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#3-project-settings--agentaoproject_settingsjson), [below](#project-settings) |
 | **Permission rules** | — *(project file ignored)* | `~/.agentao/permissions.json` | `/mode`, `/permission`, tool confirmation UI | [§4](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#4-permissionsjson--tool-permission-rules) |
 | **Shell sandbox** | — *(project file ignored)* | `~/.agentao/sandbox.json` | `/sandbox` | [Part 6.2](/en/part-6/2-shell-sandbox) |
 | **MCP servers** | `.agentao/mcp.json` | `~/.agentao/mcp.json` | `/mcp` | [§5](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#5-mcpjson--mcp-server-registry) |
@@ -24,14 +24,14 @@ This is a CLI-centric **index** to every config file the CLI reads. The schema r
 | Default model / API key | `.env` (`OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL`) |
 | Add a second provider | `.env` (`GEMINI_API_KEY` etc. — see [chapter 2](./2-models-providers)) |
 | Default temperature | `.env` (`LLM_TEMPERATURE`) |
-| Default permission mode for fresh sessions | `.agentao/settings.json` → `mode` *(persisted-last-known, see [§3](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#3-agentaosettingsjson--runtime-mode--builtin-agents))* |
+| Default permission mode for fresh sessions | `/mode` in that project (saved in `~/.agentao/project_settings.json` → `mode`, see [§3](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#3-project-settings--agentaoproject_settingsjson)) |
 | Allow / deny extra shell commands | `~/.agentao/permissions.json` |
 | Allow / deny extra web domains | `~/.agentao/permissions.json` |
 | Use PowerShell instead of cmd (Windows) | `~/.agentao/permissions.json` → `shell` |
 | Default sandbox profile (macOS) | `~/.agentao/sandbox.json` → `default_profile` |
 | Default context window | `AGENTAO_CONTEXT_TOKENS` environment variable |
-| Default replay recording state | `.agentao/settings.json` → `replay.enabled` |
-| Replay max instances | `.agentao/settings.json` → `replay.max_instances` |
+| Default replay recording state | `/replay on` / `/replay off` in that project (`~/.agentao/project_settings.json` → `replay.enabled`) |
+| Replay max instances | `~/.agentao/project_settings.json` → this project's `replay.max_instances` |
 | Add MCP servers | `.agentao/mcp.json` (or `/mcp add` — same file) |
 | Add ACP servers | `.agentao/acp.json` |
 | Disable a buggy skill globally | `.agentao/skills_config.json` (or `/skills disable <name>` — same file) |
@@ -46,10 +46,10 @@ A few things you set with slash commands are **session-only** and don't write to
 | `/model <name>` | No | — (use `OPENAI_MODEL` in `.env` for default) |
 | `/provider <name>` | No | — (set provider env triple) |
 | `/temperature <n>` | No | `.env` (`LLM_TEMPERATURE`) |
-| `/mode <mode>` | No | `.agentao/settings.json` (last-known) |
+| `/mode <mode>` | **Yes** | `~/.agentao/project_settings.json` (this project's `mode`) |
 | `/context limit <n>` | No | — (current process only; restart reads `AGENTAO_CONTEXT_TOKENS`) |
 | `/sandbox profile <name>` | No | — (edit `~/.agentao/sandbox.json` to persist) |
-| `/replay on` / `/replay off` | **Yes** | `.agentao/settings.json` (`replay.enabled`) |
+| `/replay on` / `/replay off` | **Yes** | `~/.agentao/project_settings.json` (this project's `replay.enabled`) |
 | `/skills disable <name>` / `/skills enable <name>` / `/skills manage` | **Yes** | `.agentao/skills_config.json` |
 | `/skills activate` / `/skills deactivate` | No | — |
 | `/mcp add` / `/mcp remove` | **Yes** | `.agentao/mcp.json` (project) |
@@ -80,7 +80,7 @@ A repository can ship configuration that starts programs on your machine: MCP se
 | `.agentao/skills_config.json` | ignored; cannot disable your skills |
 
 - **The decision is per project directory and is yours.** It is saved in `~/.agentao/trusted_projects.json`, never under the project. Trusting a project also covers its later updates (a `git pull` that adds a server loads it). Trust is never inherited from a parent directory.
-- **The project root** is the nearest directory with a `.agentao` or a `.git`, walking up from where you start Agentao. A `.agentao` that holds only what Agentao writes there itself (`memory.db`, `sessions/`, the `settings.json` that `/mode` and `/replay` write, …) does not count. The walk stops below your home directory and, on Linux and macOS, below a directory another user owns.
+- **The project root** is the nearest directory with a `.agentao` or a `.git`, walking up from where you start Agentao. A `.agentao` that holds only what Agentao writes there itself (`memory.db`, `sessions/`, the `settings.json` that `/mode` and `/replay` wrote before 0.5.27, …) does not count. The walk stops below your home directory and, on Linux and macOS, below a directory another user owns.
 - **A project's `"trust": true` is always ignored**, in its `mcp.json` and on its project plugins' MCP servers. To run a project server's tools without confirmation, add an allow rule in `~/.agentao/permissions.json`.
 - **Your own configuration is unchanged**: `~/.agentao/mcp.json`, `~/.agentao/plugins/`, `~/.agentao/skills/`.
 
@@ -142,6 +142,12 @@ A project's `.env` is part of the decision: it loads only for a trusted project,
 **Without a prompt.** `agentao run` follows the saved decision and never asks. It names what it withheld on stderr and in the JSON `withheld` field, and runs on without it. `agentao run --trust-project` trusts the project for that run only and saves nothing; a spec file cannot grant it. An ACP server trusts only the roots its launcher names: `agentao --acp --stdio --trust-project PATH` (repeatable). A session whose `cwd` resolves to exactly one of those roots is trusted for that session; any other session follows the saved decision. Nothing a client sends can grant trust.
 
 Schema and behaviour: [`docs/reference/configuration.md` §12](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#12-project-trust--trusted_projectsjson). Design: [`docs/design/project-trust-gate.md`](https://github.com/jin-bo/agentao/blob/main/docs/design/project-trust-gate.md).
+
+## Project settings {#project-settings}
+
+The permission mode and the other per-project settings (`agents.enable_builtin`, `replay`, `goal`, `background_agents.auto_wake`) are **yours**. They are saved in `~/.agentao/project_settings.json`, one entry per project directory, never in the repository. `/mode` and `/replay on|off` write there; edit the file for the rest (each entry has a `path`, so you can find your project's). A project's own `.agentao/settings.json` is **not read**, trusted or not: a checked-in `{"mode": "full-access"}` would otherwise start you in full access.
+
+**Upgrading.** The first time you start the CLI in a project that still has a `.agentao/settings.json`, Agentao keeps only a `"mode": "read-only"` (saved on your side, so the upgrade never loosens a restriction). A `"full-access"` is not copied: the session starts in `workspace-write`, and `/mode full-access` saves it on your side. Every other field is listed as ignored, with how to save it. The note appears once; the project file is left as it is, and `agentao doctor` names it as ignored.
 
 ## `AGENTAO.md` persona gallery
 

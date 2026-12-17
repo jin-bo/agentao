@@ -4,17 +4,18 @@ Answering "2" at a confirmation prompt switches the session to full-access
 without saving it. ``/clear`` and ``/new`` end that grant, but a resume kept
 it, so the resumed conversation ran every tool without asking. A successful
 resume now restores the saved mode (the grant was never saved); a failed one
-changes nothing; ``settings.json`` is never written.
+changes nothing; the saved settings are never written.
 """
 
 from __future__ import annotations
 
-import json
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+
+from tests.support.project_settings import saved_settings, user_file, write_settings
 
 from agentao.embedding import build_from_environment, save_session
 from agentao.permissions import PermissionMode
@@ -47,7 +48,8 @@ def _grant_all(cli) -> None:
 def _saved(cli) -> Path:
     save_session([{"role": "user", "content": "from yesterday"}], "m",
                  session_id="older", project_root=cli.agent.working_directory)
-    return Path(cli.agent.working_directory) / ".agentao" / "settings.json"
+    # The user's settings for the project (T4b), not the project's file.
+    return user_file()
 
 
 @pytest.mark.parametrize(("saved", "expected"), [
@@ -60,8 +62,7 @@ def test_a_resume_ends_the_grant_and_restores_the_saved_mode(cli, saved, expecte
     from agentao.cli.commands import resume_session
 
     settings = _saved(cli)
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(json.dumps(saved), encoding="utf-8")
+    write_settings(cli.agent.working_directory, saved)
     before = settings.read_text()
     _grant_all(cli)
 
@@ -103,8 +104,7 @@ def test_a_grant_held_for_plan_exit_is_dropped_too(cli):
     from agentao.cli.commands import resume_session
 
     settings = _saved(cli)
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(json.dumps({"mode": "workspace-write"}))
+    write_settings(cli.agent.working_directory, {"mode": "workspace-write"})
     _grant_all(cli)
     cli._plan_controller.enter(cli.current_mode, cli.allow_all_tools)
     cli.allow_all_tools = False
@@ -117,13 +117,12 @@ def test_a_grant_held_for_plan_exit_is_dropped_too(cli):
 
 
 def test_the_mode_restored_is_the_one_in_force_when_2_was_pressed(cli):
-    """Not a re-read of settings.json, which may not hold it (a save that
+    """Not a re-read of the saved settings, which may not hold it (a save that
     failed, another process's edit): restoring that could loosen the mode."""
     from agentao.cli.commands import resume_session
 
     settings = _saved(cli)
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(json.dumps({"mode": "workspace-write"}))
+    write_settings(cli.agent.working_directory, {"mode": "workspace-write"})
     cli.current_mode = PermissionMode.READ_ONLY            # in force, not saved
     apply_permission_mode(cli.agent, PermissionMode.READ_ONLY, cause="cli")
     _press_2(cli)
@@ -140,8 +139,7 @@ def test_a_grant_given_during_plan_is_dropped_and_plan_stays(cli):
     from agentao.cli.commands import resume_session
 
     settings = _saved(cli)
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(json.dumps({"mode": "workspace-write"}))
+    write_settings(cli.agent.working_directory, {"mode": "workspace-write"})
     cli.current_mode = PermissionMode.READ_ONLY            # in force, not saved
     apply_permission_mode(cli.agent, PermissionMode.READ_ONLY, cause="cli")
     _press_2(cli)
@@ -170,14 +168,13 @@ def _press_2(cli) -> None:
 def test_leaving_plan_restores_the_same_mode_as_a_resume(cli, leave):
     """Both ways of ending the grant restore the mode before "2" (#676).
 
-    The save of ``read-only`` failed, so ``settings.json`` still says
+    The save of ``read-only`` failed, so the saved settings still say
     ``workspace-write``. Leaving ``/plan`` used to read the file.
     """
     from agentao.cli.commands import handle_plan_command, resume_session
 
     settings = _saved(cli)
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(json.dumps({"mode": "workspace-write"}))
+    write_settings(cli.agent.working_directory, {"mode": "workspace-write"})
     with patch.object(cli, "_save_settings"):              # every save fails
         cli._apply_mode(PermissionMode.READ_ONLY)
         _press_2(cli)
@@ -193,7 +190,7 @@ def test_leaving_plan_restores_the_same_mode_as_a_resume(cli, leave):
     assert cli.allow_all_tools is False
     assert cli.current_mode is PermissionMode.READ_ONLY
     assert cli.agent.permission_engine.active_mode is PermissionMode.READ_ONLY
-    assert json.loads(settings.read_text()) == {"mode": "workspace-write"}
+    assert saved_settings(cli.agent.working_directory) == {"mode": "workspace-write"}
 
 
 def test_a_resume_after_approving_a_plan_keeps_the_approved_mode(cli):

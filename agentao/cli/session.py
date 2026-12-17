@@ -36,7 +36,7 @@ def on_session_start(cli: AgentaoCLI, *, source: str = "startup") -> None:
         pass
 
     # Begin a new replay instance if recording is enabled. No-op when
-    # replay.enabled=false in .agentao/settings.json.
+    # replay.enabled is off in the project settings.
     try:
         cli.agent.reload_replay_config()
         cli.agent.start_replay(cli.current_session_id)

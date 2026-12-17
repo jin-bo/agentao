@@ -17,7 +17,7 @@
 | # | 配置面 | 项目路径 | 用户（全局）路径 | Loader | Feature 文档 |
 |---|---|---|---|---|---|
 | 1 | LLM 环境变量 | 项目根目录 `.env`（仅限受信任项目）、`~/.env` | shell env | `_env.py::load_env_files` / `session_env` → `discover_llm_kwargs` | —（参见 `.env.example`） |
-| 2 | 运行模式 + 内置子代理 | `.agentao/settings.json` | — | `embedding/factory.py::_load_settings`、`plan/controller.py::_load_settings` | [开发者指南 5.4](../../developer-guide/zh/part-5/4-permissions.md) |
+| 2 | 项目设置：模式、内置子代理、replay、`/goal`、后台唤醒 | — *（从不读取项目的 `.agentao/settings.json`，见 §3）* | `~/.agentao/project_settings.json`，按项目分条 | `project_settings.py::load_project_settings` | [开发者指南 5.4](../../developer-guide/zh/part-5/4-permissions.md) |
 | 3 | 工具权限规则 | — *（仅用户级；项目级文件被忽略）* | `~/.agentao/permissions.json` | `permissions.py::PermissionEngine` | [开发者指南 5.4](../../developer-guide/zh/part-5/4-permissions.md) |
 | 4 | MCP 服务器 | `.agentao/mcp.json` *（仅受信任项目，§12；仅可新增名字，不能覆盖用户级同名服务器）* | `~/.agentao/mcp.json` | `mcp/FileBackedMCPRegistry`（见 `mcp/config.py`） | `CLAUDE.md` § MCP |
 | 5 | ACP 子代理 | `.agentao/acp.json` *（仅受信任项目，§12）* | — *（仅项目级）* | `acp_client/config.py` | [CLI 8 · `/acp`](../../developer-guide/zh/cli/8-mcp-acp-plugins.md) / [开发者指南 3.4](../../developer-guide/zh/part-3/4-reverse-acp-call.md) |
@@ -109,14 +109,17 @@
 
 ---
 
-## 3. `.agentao/settings.json` — 运行模式 + 内置子代理
+## 3. 项目设置 — `~/.agentao/project_settings.json`
 
-- **路径。** `<cwd>/.agentao/settings.json`（仅项目级，无用户变体）。
+- **路径。** `~/.agentao/project_settings.json`，每个工作目录一条，以其真实路径为键（文件系统不区分大小写时统一大小写）：`{"version": 1, "projects": {"<key>": {"path": "<绝对路径>", "settings": {...}}}}`。`settings` 对象包含下面 schema 中的字段。`/mode` 和 `/replay on|off` 写入这里，其余字段手工编辑。
+- **从不读取项目自己的 `.agentao/settings.json`**，无论项目是否受信任（项目信任见 §12；设计 §5.3）：提交进仓库的 `{"mode": "full-access"}` 不能让 CLI 以完全访问模式启动。`agentao doctor` 以 warning 指出这类文件及其字段名（从不显示值）。
+- **迁移。** 某目录在用户侧还没有条目、而项目 `.agentao/settings.json` 含有字段时，交互式 CLI 在该目录第一次启动时只复制 `"mode": "read-only"`（升级不会放宽已有的限制），从不复制 `"full-access"`（CLI 以 `workspace-write` 启动，并提示运行 `/mode full-access`，之后保存在用户侧），也不复制其他字段。它列出被忽略的字段以及各自的保存方式（`/replay on`，或编辑此文件），并在条目上标记 `"migrated": true`，因此提示只出现一次；宿主先创建的条目（`save_replay_enabled()`）仍会迁移。只有条目中保存的合法模式优先于保留的 `read-only`（`null`、`"plan"` 或未知值不算），提示会说明最终生效的模式。项目文件保持原样。用户侧文件无法写入时，迁移出的 `read-only` 仍在本次会话中生效，`/permission` 也把它列为来源。`agentao run`、ACP 和 `build_from_environment()` 不做迁移。
 - **Loaders。**
-  - `embedding/factory.py::_load_settings` — 读取 `agents.enable_builtin` / `enable_builtin_agents` 用作构造器的 `enable_builtin_agents` 默认值。
+  - `embedding/factory.py::_load_settings` — 读取 `agents.enable_builtin` / `enable_builtin_agents` 用作构造器的 `enable_builtin_agents` 默认值，以及 `replay`（`replay/config.py::load_replay_config`）。
+  - `cli/app.py::_read_project_settings` — 交互式 CLI 启动时读取 `mode`。
   - `plan/controller.py::_load_settings` — 临时完全访问授权（回答 `2`）期间退出 plan 模式、且没有记录授权前的模式时读取 `mode`。CLI 在按下 `2` 时会记录该模式，所以这只是兜底。
   - `cli/app.py::_read_auto_wake` — 交互式 CLI 启动时读取一次 `background_agents.auto_wake`。
-- **失败行为。** 文件缺失 → 静默当作 `{}`。文件不可读、不是合法 UTF-8、JSON 损坏、顶层不是对象、或不是普通文件（目录或命名管道）→ **打一条带路径的 warning**，再当作 `{}`（仍不会启动报错）。超过 Python 转换上限（默认 4300 位）的整数字面量算作 JSON 损坏，agentao 读取的其他 JSON 文件也一样。按 `utf-8-sig` 读取，因此带 BOM 的文件能正常加载，而不是被整份丢弃。`/replay on` / `/replay off` 会回写这份文件，因此改为拒绝：文件无法读成 JSON object，或在 `replay.max_instances` 之外含有 JSON 无法表示的数时，打印错误并保持文件不变，因为覆盖写入会丢掉其他所有键。`/mode` 也会写这份文件，文件无法读成 JSON object 时同样拒绝写入，该模式仍在本次会话中生效。非有限的 `replay.max_instances`（`1e309` 读出来是无穷大）回写为实际生效的数量 20。该 warning 走 `agentao` logger：只有在尚未挂上任何 handler 时才会到终端（Python 的 `lastResort`）。实际上 `settings.json` 的读取在此之前，`mcp.json` / `skills_config.json` 在 LLM client 挂上 file handler 之后，因此后两者只进 `agentao.log`。`agentao doctor` 三者都会呈现。
+- **失败行为。** 文件缺失或没有条目 → 静默当作 `{}`。文件不可读、不是合法 UTF-8、JSON 损坏、顶层不是对象、`version` 未知、项目条目不是 `{"path": ..., "settings": {...}}`、或不是普通文件（目录或命名管道）→ **打一条带路径的 warning**，再当作 `{}`（仍不会启动报错）。超过 Python 转换上限（默认 4300 位）的整数字面量算作 JSON 损坏，agentao 读取的其他 JSON 文件也一样。按 `utf-8-sig` 读取，因此带 BOM 的文件能正常加载，而不是被整份丢弃。`/replay on` / `/replay off` 会回写这份文件（持文件锁、重新读取、只改本项目的条目，并用 `0600` 临时文件替换；无法创建临时文件时不写入），因此改为拒绝：文件无法使用，或在 `replay.max_instances` 之外含有 JSON 无法表示的数时，打印错误并保持文件不变，因为覆盖写入会丢掉其他项目的设置。`/mode` 也会写这份文件，同样拒绝写入，该模式仍在本次会话中生效。非有限的 `replay.max_instances`（`1e309` 读出来是无穷大）回写为实际生效的数量 20。该 warning 走 `agentao` logger：只有在尚未挂上任何 handler 时才会到终端（Python 的 `lastResort`）。实际上项目设置的读取在此之前，`mcp.json` / `skills_config.json` 在 LLM client 挂上 file handler 之后，因此后两者只进 `agentao.log`。`agentao doctor` 三者都会呈现。
 - **重要。** factory 启动时**不会**把 `mode` 应用到引擎；`PermissionEngine` 始终以 `workspace-write` 初始化。`mode` 字段是"上次持久化的模式"，用于恢复路径与 CLI 展示——运行期模式切换走 CLI 命令或 `PermissionEngine.set_mode()`。
 
 ### Schema
@@ -677,7 +680,7 @@ hook 的重入上限跟随产出该 continuation 的那条规则的契约 ——
 
 ### 约束的内容
 
-每个会话一个决定，在下列 loader 运行之前作出，所有 loader 以及编辑或检查这些文件的命令共用。（CLI 仍更早读取项目 `settings.json`，T4b 把它迁移到用户侧。项目 `.env` 在作出决定之后才加载，见 §2。）为了说出被暂缓的内容，MCP 和 ACP loader 会解析未受信任项目的文件，但其中的内容不会被展开、启动或注册。
+每个会话一个决定，在下列 loader 运行之前作出，所有 loader 以及编辑或检查这些文件的命令共用。（项目 `settings.json` 的任何字段都不读取，受信任与否都一样：设置属于用户，见 §3。项目 `.env` 在作出决定之后才加载，见 §2。）为了说出被暂缓的内容，MCP 和 ACP loader 会解析未受信任项目的文件，但其中的内容不会被展开、启动或注册。
 
 | 项目资源 | Loader | 未受信任时 |
 |---|---|---|
@@ -691,7 +694,7 @@ hook 的重入上限跟随产出该 continuation 的那条规则的契约 ——
 
 ### 项目根
 
-`resolve_project_root()`：从工作目录向上找到的最近一个含 `.git`、或含项目配置的 `.agentao` 的目录（只含 `memory.db`、`sessions/`、`/mode` 或 `/replay` 写入的 `settings.json` 等运行状态的不算）；查找在用户主目录之下停止，在 POSIX 上也在其他用户拥有的上级目录之下停止；什么都找不到时取工作目录。裸 `Agentao(working_directory=...)` 直接把该目录当作项目根；`build_from_environment()`（CLI、`agentao run`、ACP 会话）向上查找。编辑或检查受约束文件的命令（`/mcp add|remove`、`/mcp verbose`、`/acp registry add`、`/crystallize`、`agentao skill install`、`doctor`）使用这个根；shell 和文件工具使用 `working_directory`。
+`resolve_project_root()`：从工作目录向上找到的最近一个含 `.git`、或含项目配置的 `.agentao` 的目录（只含 `memory.db`、`sessions/`、0.5.27 之前 `/mode` 或 `/replay` 写入的 `settings.json` 等运行状态的不算）；查找在用户主目录之下停止，在 POSIX 上也在其他用户拥有的上级目录之下停止；什么都找不到时取工作目录。裸 `Agentao(working_directory=...)` 直接把该目录当作项目根；`build_from_environment()`（CLI、`agentao run`、ACP 会话）向上查找。编辑或检查受约束文件的命令（`/mcp add|remove`、`/mcp verbose`、`/acp registry add`、`/crystallize`、`agentao skill install`、`doctor`）使用这个根；shell 和文件工具使用 `working_directory`。
 
 ### 宿主
 

@@ -14,6 +14,8 @@ import json
 
 import pytest
 
+from tests.support.project_settings import write_settings
+
 from agentao.replay.recorder import ReplayRecorder
 from agentao.replay.redact import SECRET_PATTERNS, scan_and_redact, scan_recursive
 from agentao.replay.sanitize import (
@@ -557,9 +559,8 @@ def test_config_applies_capture_flag_defaults(tmp_path):
 
 
 def test_config_merges_partial_capture_flags(tmp_path):
-    (tmp_path / ".agentao").mkdir()
-    (tmp_path / ".agentao" / "settings.json").write_text(
-        json.dumps({
+    write_settings(
+        tmp_path, ({
             "replay": {
                 "enabled": True,
                 "capture_flags": {"capture_full_llm_io": True},
@@ -1373,9 +1374,8 @@ def test_render_replay_grouped_surfaces_audit_details(tmp_path):
 
 
 def test_config_coerces_non_bool_capture_flag_strings(tmp_path):
-    (tmp_path / ".agentao").mkdir()
-    (tmp_path / ".agentao" / "settings.json").write_text(
-        json.dumps({
+    write_settings(
+        tmp_path, ({
             "replay": {
                 "capture_flags": {
                     "capture_llm_delta": "false",

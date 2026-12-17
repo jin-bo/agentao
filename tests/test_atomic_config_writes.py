@@ -14,13 +14,14 @@ fail.
 from __future__ import annotations
 
 import errno
-import json
 import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+from tests.support.project_settings import saved_settings
 
 from agentao.capabilities import filesystem as fs_mod
 from agentao.capabilities.filesystem import write_bytes_atomic
@@ -138,10 +139,10 @@ def test_helper_updates_a_symlink_target_and_keeps_the_link(tmp_path):
 
 
 def _settings(tmp_path: Path, data: dict) -> Path:
-    path = tmp_path / ".agentao" / "settings.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data), encoding="utf-8")
-    return path
+    """Save ``data`` as the user's settings for ``tmp_path`` (T4b)."""
+    from tests.support.project_settings import write_settings
+
+    return write_settings(tmp_path, data)
 
 
 def test_mode_save_failure_keeps_file_and_warns(tmp_path, monkeypatch):
@@ -157,7 +158,7 @@ def test_mode_save_failure_keeps_file_and_warns(tmp_path, monkeypatch):
     cli = SimpleNamespace(_project_root=tmp_path, current_mode=PermissionMode.FULL_ACCESS)
     cli_app.AgentaoCLI._save_settings(cli)
 
-    assert json.loads(path.read_text(encoding="utf-8")) == original
+    assert saved_settings(tmp_path) == original
     assert "Mode not saved" in str(printed[0][0])
     _no_temp_left(path.parent)
 
@@ -166,23 +167,23 @@ def test_mode_save_writes_mode(tmp_path, monkeypatch):
     from agentao.cli import app as cli_app
     from agentao.permissions import PermissionMode
 
-    path = _settings(tmp_path, {"replay": {"enabled": True}})
+    _settings(tmp_path, {"replay": {"enabled": True}})
     monkeypatch.setattr(cli_app.console, "print", lambda *a, **k: None)
     cli = SimpleNamespace(_project_root=tmp_path, current_mode=PermissionMode.FULL_ACCESS)
     cli_app.AgentaoCLI._save_settings(cli)
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = saved_settings(tmp_path)
     assert data == {"replay": {"enabled": True}, "mode": PermissionMode.FULL_ACCESS.value}
 
 
 def test_replay_toggle_failure_keeps_file(tmp_path, monkeypatch):
-    from agentao.replay.config import save_replay_enabled
+    from agentao.replay.config import ReplaySettingsError, save_replay_enabled
 
     original = {"mode": "read-only", "replay": {"enabled": False}}
     path = _settings(tmp_path, original)
     _fail_swap(monkeypatch)
-    with pytest.raises(OSError):
+    with pytest.raises(ReplaySettingsError):
         save_replay_enabled(True, tmp_path)
-    assert json.loads(path.read_text(encoding="utf-8")) == original
+    assert saved_settings(tmp_path) == original
     _no_temp_left(path.parent)
 
 

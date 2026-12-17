@@ -333,7 +333,7 @@ agentao doctor
 agentao doctor --json
 ```
 
-把 harness 已经能给出的所有健康信号汇总到一份报告里：`.env` 的 provider 检查（只看 API key **是否存在**，绝不输出 key 值）、`settings.json`、permissions、MCP、replay 配置、ACP schema 导出状态、项目 + 用户 memory store、插件诊断、可选依赖探测。`--json` 是给 CI / 宿主用的契约面，人类可读输出是终端默认。
+把 harness 已经能给出的所有健康信号汇总到一份报告里：`.env` 的 provider 检查（只看 API key **是否存在**，绝不输出 key 值）、你的项目设置（`~/.agentao/project_settings.json`；项目的 `.agentao/settings.json` 会被指出为已忽略）、permissions、MCP、replay 配置、ACP schema 导出状态、项目 + 用户 memory store、插件诊断、可选依赖探测。`--json` 是给 CI / 宿主用的契约面，人类可读输出是终端默认。
 
 输出契约：
 
@@ -350,7 +350,7 @@ agentao config validate
 agentao config validate --json
 ```
 
-`doctor` 的窄版伙伴，**只**校验用户可编辑配置：`settings.json`、`.env` provider 变量、`permissions.json`、`mcp.json`、`settings.json` 的 `replay` 段、memory-store 探测。插件发现刻意排除（用 `doctor` 或 `plugin list`）。
+`doctor` 的窄版伙伴，**只**校验用户可编辑配置：你的项目设置（`~/.agentao/project_settings.json`）、`.env` provider 变量、`permissions.json`、`mcp.json`、这些设置里的 `replay` 段、memory-store 探测。插件发现刻意排除（用 `doctor` 或 `plugin list`）。
 
 会显式报出运行时通常会**默默吞掉**的问题：
 

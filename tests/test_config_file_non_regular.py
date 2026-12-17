@@ -229,7 +229,11 @@ def test_permissions_json_fails_closed(tmp_path):
 def test_settings_json_warns(tmp_path, caplog):
     from agentao.embedding.factory import _load_settings
 
-    _fifo(tmp_path / ".agentao" / "settings.json")
+    from agentao.project_settings import user_settings_path
+
+    path = user_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _fifo(path)
     with caplog.at_level(logging.WARNING):
         assert _within(5, _load_settings, tmp_path) == {}
     assert "not a regular file" in caplog.text

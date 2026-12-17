@@ -59,7 +59,7 @@ RUNTIME_STATE: frozenset = frozenset({
     "sessions", "replays", "tool-outputs", "hook-outputs", "plugin-data",
     "background_tasks.json", "goal.json", "plan.md", "plan-history",
     "crystallize", "agentao.log",
-    # ``/mode`` and ``/replay on|off`` write it at the working directory.
+    # ``/mode`` and ``/replay on|off`` wrote it before T4b; it is never read now.
     "settings.json",
 })
 

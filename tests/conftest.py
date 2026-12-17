@@ -27,6 +27,19 @@ def _no_dotenv_discovery(monkeypatch, tmp_path_factory):
     monkeypatch.setattr("agentao._env._USER_FILLED", {})
 
 
+@pytest.fixture(autouse=True)
+def _user_project_settings(monkeypatch, tmp_path_factory):
+    """Keep ``~/.agentao/project_settings.json`` per test (T4b).
+
+    ``/mode`` and ``/replay on|off`` write the user's settings for the
+    project there; left at the real home, a CLI test would change the
+    developer's own settings and read them back in later tests. A test
+    that needs the file reads ``agentao.project_settings.user_settings_path()``.
+    """
+    path = tmp_path_factory.mktemp("user-settings") / "project_settings.json"
+    monkeypatch.setattr("agentao.project_settings.user_settings_path", lambda: path)
+
+
 def _is_llm_env_key(key: str) -> bool:
     """A variable that picks or configures an LLM provider.
 

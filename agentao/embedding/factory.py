@@ -38,14 +38,14 @@ logger = logging.getLogger(__name__)
 
 
 def _load_settings(wd: Path) -> Dict[str, Any]:
-    # The same reader as the CLI and replay, so a file whose top level is not
-    # an object warns here too instead of being dropped silently.
-    from ..replay.config import _read_settings
+    # This project's settings, saved on the user's side
+    # (``~/.agentao/project_settings.json``). The project's own
+    # ``.agentao/settings.json`` is never read (design §5.3).
+    from ..project_settings import load_project_settings
 
-    path = wd / ".agentao" / "settings.json"
-    data, problem = _read_settings(path)
+    data, problem = load_project_settings(wd)
     if problem is not None:
-        logger.warning("Ignoring %s: %s", path, problem)
+        logger.warning("Ignoring project settings: %s", problem)
     return data
 
 
@@ -189,7 +189,9 @@ def build_from_environment(
             refused, as by ``Agentao`` itself. ``bg_store``,
             ``sandbox_policy`` and ``replay_config`` default to the
             interactive CLI's wiring (``replay_config`` from the ``replay`` block of
-            ``.agentao/settings.json``); an explicit ``None`` disables each.
+            this project's settings in ``~/.agentao/project_settings.json``;
+            a project's own ``.agentao/settings.json`` is not read); an
+            explicit ``None`` disables each.
         resolved_llm: LLM kwargs the caller already resolved (the
             :func:`discover_llm_kwargs` shape). When given, the factory
             neither loads a ``.env`` into ``os.environ`` nor reads LLM
@@ -247,7 +249,7 @@ def build_from_environment(
     # key would raise for a caller who supplied only the mode. Apply it to
     # the file-loaded engine instead: dropping the user's permission rules
     # for a preset would be the fail-open reading. Parsed here so a bad
-    # mode fails before ``settings.json`` is read, the ``.env`` is loaded
+    # mode fails before the project settings are read, the ``.env`` is loaded
     # into ``os.environ``, or the stores are opened. With an explicit engine
     # the pair is refused here too, for the same reason: ``Agentao`` would
     # refuse it only after the memory stores and the background store were
@@ -319,7 +321,7 @@ def build_from_environment(
         overrides["bg_store"] = BackgroundTaskStore(persistence_dir=wd)
     if "sandbox_policy" not in overrides:
         overrides["sandbox_policy"] = SandboxPolicy(project_root=wd)
-    # Replay: the ``replay`` block of settings.json is read only when the
+    # Replay: the ``replay`` block of the project settings is read only when the
     # key is absent. An explicit value, ``None`` included, goes to
     # ``Agentao(replay_config=)`` as given, so ``None`` disables replay like
     # the subsystems above. ``Agentao`` builds the manager either way; this

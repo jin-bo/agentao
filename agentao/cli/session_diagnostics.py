@@ -39,7 +39,8 @@ _CAUSE_LABELS = {
 class ModeSource:
     """Where the current permission mode came from.
 
-    ``origin`` is ``"default"``, ``"settings"``, or the ``cause`` of the last
+    ``origin`` is ``"default"``, ``"settings"``, ``"migration"`` (a project
+    ``read-only`` the start kept but could not save), or the ``cause`` of the last
     in-session switch. ``detail`` names the settings file for ``"settings"``.
     ``fallback`` says why a configured value was not used, so the default
     applies. It is kept apart from ``origin``: the mode *is* the default, and
@@ -54,7 +55,7 @@ class ModeSource:
 def startup_mode_source(
     settings: Mapping[str, Any], problem: Optional[str], path: Path,
 ) -> ModeSource:
-    """The source of the mode read from ``settings.json`` at startup."""
+    """The source of the mode read from the project settings at startup."""
     from ..permissions import _saved_permission_mode
 
     if problem is not None:
@@ -73,7 +74,10 @@ def describe_mode_source(source: ModeSource) -> str:
     if source.origin == "default":
         return "default"
     if source.origin == "settings":
-        return f"project settings ({source.detail})"
+        return f"your settings for this project ({source.detail})"
+    if source.origin == "migration":
+        return (f"kept from the project's old settings ({source.detail}) for this "
+                "session only; it could not be saved")
     return _CAUSE_LABELS.get(source.origin, source.origin)
 
 

@@ -1,9 +1,13 @@
-"""Replay configuration — reads ``.agentao/settings.json`` under the ``replay`` key.
+"""Replay configuration — the ``replay`` key of the project's settings.
 
 The project plan locks two rules:
 
 - replay recording must have a configuration switch
-- ``.agentao/settings.json`` stays JSON; replay settings live under ``"replay"``
+- the settings stay JSON; replay settings live under ``"replay"``
+
+Since T4b the settings are the user's (``~/.agentao/project_settings.json``,
+keyed by project; :mod:`agentao.project_settings`); a project's own
+``.agentao/settings.json`` is not read.
 
 This module provides the dataclass that represents those settings plus
 safe loaders/writers used by both the CLI and runtime.
@@ -16,10 +20,8 @@ import logging
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, NamedTuple, Optional, Tuple
+from typing import Any, Dict, NamedTuple, Optional
 
-from .. import json_parse
-from ..config_file import read_config_text
 
 _logger = logging.getLogger(__name__)
 
@@ -158,53 +160,27 @@ class ReplayConfig:
         )
 
 
-def settings_path(project_root: Optional[Path] = None) -> Path:
-    root = project_root if project_root is not None else Path.cwd()
-    return root / ".agentao" / "settings.json"
-
-
 class ReplaySettingsError(ValueError):
-    """``settings.json`` was left unchanged because writing it would lose data.
+    """The replay setting was not saved because writing would lose data.
 
-    Raised by :func:`save_replay_enabled` when the existing file cannot be
-    read as a JSON object (rewriting it from scratch would drop every other
-    setting in it), or when its contents hold a number JSON cannot represent.
+    Raised by :func:`save_replay_enabled` when the user's project settings
+    file (``~/.agentao/project_settings.json``) cannot be read, locked or
+    written, or holds a number JSON cannot represent. Nothing was changed.
     """
 
 
-def _read_settings(path: Path) -> Tuple[Dict[str, Any], Optional[str]]:
-    """``(data, problem)``: the parsed object, or ``({}, why it is unusable)``."""
-    try:
-        # Not ``path.read_text``: a FIFO there blocked startup forever, and
-        # ``exists()`` raises on a ``.agentao`` without search permission.
-        # Both come back as an ``OSError`` problem, so the writers refuse.
-        text = read_config_text(path)
-        if text is None:
-            return {}, None
-        data = json_parse.loads(text)
-    except UnicodeDecodeError as exc:
-        return {}, (
-            f"not valid UTF-8 ({exc.reason} at byte {exc.start}). Re-save it "
-            "as UTF-8 — PowerShell 5.1 writes UTF-16LE from `>` and `Out-File`."
-        )
-    except (OSError, json.JSONDecodeError) as exc:
-        return {}, f"{type(exc).__name__}: {exc}"
-    if not isinstance(data, dict):
-        return {}, f"top-level value must be a JSON object, got {type(data).__name__}"
-    return data, None
-
-
-def _load_settings(project_root: Optional[Path] = None) -> Dict[str, Any]:
-    path = settings_path(project_root)
-    data, problem = _read_settings(path)
-    if problem is not None:
-        _logger.warning("Ignoring %s: %s", path, problem)
-    return data
-
-
 def load_replay_config(project_root: Optional[Path] = None) -> ReplayConfig:
-    """Read and parse the ``replay`` block from ``.agentao/settings.json``."""
-    return ReplayConfig.from_mapping(_load_settings(project_root).get("replay"))
+    """The ``replay`` block of this project's settings, saved on the user's side.
+
+    The project's own ``.agentao/settings.json`` is not read (design §5.3).
+    """
+    from ..project_settings import load_project_settings
+
+    root = project_root if project_root is not None else Path.cwd()
+    settings, problem = load_project_settings(root)
+    if problem is not None:
+        _logger.warning("Ignoring project settings: %s", problem)
+    return ReplayConfig.from_mapping(settings.get("replay"))
 
 
 def save_replay_enabled(
@@ -213,44 +189,34 @@ def save_replay_enabled(
 ) -> ReplayConfig:
     """Persist only the ``replay.enabled`` flag, preserving other keys.
 
-    This is the write path used by ``/replay on`` and ``/replay off``.
+    This is the write path used by ``/replay on`` and ``/replay off``. It
+    writes this project's entry in ``~/.agentao/project_settings.json``.
     Returns the newly-effective :class:`ReplayConfig`.
 
-    Creates the ``.agentao/`` directory if missing so the toggle works on
-    a fresh project where settings.json does not yet exist.
-
-    Raises :class:`ReplaySettingsError`, leaving the file untouched, when an
-    existing file cannot be read as a JSON object: startup ignores such a
-    file, but writing ``{"replay": ...}`` over it would delete everything
-    else in it. A non-finite ``replay.max_instances`` (``1e309`` reads as
-    infinity) is written back as the count actually in effect, since
-    ``json.dumps`` would otherwise emit the non-standard ``Infinity``.
+    Raises :class:`ReplaySettingsError`, leaving the file untouched, when it
+    cannot be read as a settings file: writing over it would delete every
+    other project's settings. A non-finite ``replay.max_instances``
+    (``1e309`` reads as infinity) is written back as the count actually in
+    effect, since ``json.dumps`` would otherwise emit ``Infinity``.
     """
-    path = settings_path(project_root)
-    data, problem = _read_settings(path)
-    if problem is not None:
-        raise ReplaySettingsError(
-            f"{path} was not changed because it could not be read: {problem}. "
-            "Fix the file or move it aside, then try again."
-        )
-    replay_block = data.get("replay") if isinstance(data.get("replay"), dict) else {}
-    replay_block = dict(replay_block)
-    replay_block["enabled"] = bool(enabled)
-    count = replay_block.get("max_instances", REPLAY_DEFAULTS["max_instances"])
-    if isinstance(count, float) and not math.isfinite(count):
-        count = ReplayConfig.from_mapping(replay_block).max_instances
-    replay_block["max_instances"] = count
-    data["replay"] = replay_block
-    try:
-        text = json.dumps(data, indent=2, allow_nan=False)
-    except ValueError as exc:
-        raise ReplaySettingsError(
-            f"{path} was not changed: it holds a number JSON cannot "
-            f"represent ({exc}). Replace it with a finite value."
-        ) from exc
-    from ..capabilities.filesystem import write_bytes_atomic
+    from ..project_settings import ProjectSettingsError, update_project_settings
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # Atomic: a truncated settings.json would be refused by every later save.
-    write_bytes_atomic(path, text.encode("utf-8"))
-    return ReplayConfig.from_mapping(replay_block)
+    root = project_root if project_root is not None else Path.cwd()
+    block: Dict[str, Any] = {}
+
+    def change(settings: Dict[str, Any]) -> None:
+        replay_block = settings.get("replay") if isinstance(settings.get("replay"), dict) else {}
+        replay_block = dict(replay_block)
+        replay_block["enabled"] = bool(enabled)
+        count = replay_block.get("max_instances", REPLAY_DEFAULTS["max_instances"])
+        if isinstance(count, float) and not math.isfinite(count):
+            count = ReplayConfig.from_mapping(replay_block).max_instances
+        replay_block["max_instances"] = count
+        settings["replay"] = replay_block
+        block.update(replay_block)
+
+    try:
+        update_project_settings(root, change)
+    except ProjectSettingsError as exc:
+        raise ReplaySettingsError(str(exc)) from exc
+    return ReplayConfig.from_mapping(block)

@@ -5,7 +5,7 @@ Covers the test-plan requirements from
 
 - disabled by default → no file, no recorder
 - enabled → replay file created
-- /replay on|off toggles ``.agentao/settings.json``
+- /replay on|off toggles the user's settings for the project (``~/.agentao/project_settings.json``)
 - missing/corrupt settings → safe defaults
 - turn lifecycle: turn_started / turn_completed with final_text
 - multi-chunk ordering
@@ -53,6 +53,12 @@ from agentao.replay.sanitize import (
     truncate_tool_output_chunk,
 )
 from agentao.transport import AgentEvent, EventType, NullTransport
+from tests.support.project_settings import (
+    saved_settings,
+    store,
+    write_raw,
+    write_settings,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -62,18 +68,15 @@ from agentao.transport import AgentEvent, EventType, NullTransport
 
 @pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
 def test_nonfinite_retention_count_does_not_block_settings_load(tmp_path, value):
-    settings = tmp_path / ".agentao" / "settings.json"
-    settings.parent.mkdir()
-    settings.write_text(json.dumps({"replay": {"enabled": True, "max_instances": value}}))
+    write_raw(json.dumps(store(tmp_path, {"replay": {"enabled": True, "max_instances": value}})).encode())
     config = load_replay_config(tmp_path)
     assert config.enabled is True
     assert config.max_instances == 20
 
 
 def test_retention_count_from_overflowing_json_number(tmp_path):
-    settings = tmp_path / ".agentao" / "settings.json"
-    settings.parent.mkdir()
-    settings.write_text('{"replay": {"enabled": true, "max_instances": 1e309}}')
+    doc = json.dumps(store(tmp_path, {"replay": {"enabled": True, "max_instances": 0}}))
+    write_raw(doc.replace('"max_instances": 0', '"max_instances": 1e309').encode())
     config = load_replay_config(tmp_path)
     assert config.enabled is True
     assert config.max_instances == 20
@@ -86,36 +89,29 @@ def test_config_defaults_when_file_missing(tmp_path):
 
 
 def test_config_coerces_malformed_settings(tmp_path):
-    (tmp_path / ".agentao").mkdir()
-    (tmp_path / ".agentao" / "settings.json").write_text("not valid json")
+    write_raw(b"not valid json")
     cfg = load_replay_config(tmp_path)
     assert cfg.enabled is False
     assert cfg.max_instances == REPLAY_DEFAULTS["max_instances"]
 
 
 def test_config_coerces_invalid_max_instances(tmp_path):
-    (tmp_path / ".agentao").mkdir()
-    (tmp_path / ".agentao" / "settings.json").write_text(
-        json.dumps({"replay": {"enabled": True, "max_instances": "oops"}})
-    )
+    write_settings(tmp_path, {"replay": {"enabled": True, "max_instances": "oops"}})
     cfg = load_replay_config(tmp_path)
     assert cfg.enabled is True
     assert cfg.max_instances == REPLAY_DEFAULTS["max_instances"]
 
 
 def test_save_replay_enabled_preserves_other_keys(tmp_path):
-    (tmp_path / ".agentao").mkdir()
-    (tmp_path / ".agentao" / "settings.json").write_text(
-        json.dumps({"mode": "workspace-write", "foo": 1})
-    )
+    write_settings(tmp_path, {"mode": "workspace-write", "foo": 1})
     save_replay_enabled(True, tmp_path)
-    data = json.loads((tmp_path / ".agentao" / "settings.json").read_text())
+    data = saved_settings(tmp_path)
     assert data["mode"] == "workspace-write"
     assert data["foo"] == 1
     assert data["replay"]["enabled"] is True
 
     save_replay_enabled(False, tmp_path)
-    data = json.loads((tmp_path / ".agentao" / "settings.json").read_text())
+    data = saved_settings(tmp_path)
     assert data["replay"]["enabled"] is False
 
 

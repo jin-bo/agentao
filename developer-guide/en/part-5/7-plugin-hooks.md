@@ -318,7 +318,7 @@ Full field table: [4.2 AgentEvent · Replay observability events](/en/part-4/2-a
 
 The replay subsystem also records hook dispatches. By default it captures hook metadata (event name, rule count, outcome); the hook's `output_preview` field (a snippet of the command's stdout) is truncated.
 
-If you need full stdout in the replay log, flip the flag in `.agentao/settings.json`:
+If you need full stdout in the replay log, flip the flag in this project's `settings` in `~/.agentao/project_settings.json`:
 
 ```json
 {

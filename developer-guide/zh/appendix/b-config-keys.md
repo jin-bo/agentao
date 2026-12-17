@@ -52,7 +52,8 @@ MCP 服务器和自定义工具通常有自己的 env 键——写在 `.agentao/
 - **`mcp.json`** — 两个文件都加载；同名冲突时**用户胜**，项目级是**仅可新增**的（可声明新 server name，但不能覆盖用户级同名条目；冲突时打 warning 并跳过）。
 - **`permissions.json`** — **仅用户级**。`<cwd>/.agentao/permissions.json` 故意不加载（一条 checked-in `{"tool": "*", "action": "allow"}` 会因首个命中即返回而当场作废用户策略）。模式预设规则最后跑（在 `full-access` / `plan` 模式下预设最先跑且不可覆盖）。
 - **`memory.db`** — 项目与用户两个 store **独立**读取；prompt 渲染器同时可见两者；项目并不覆盖用户。
-- **`acp.json`、`settings.json`、`skills_config.json`、`AGENTAO.md`** — 仅项目级；不做合并。
+- **`acp.json`、`skills_config.json`、`AGENTAO.md`** — 仅项目级；不做合并。
+- **项目设置** — **仅用户侧**，在 `~/.agentao/project_settings.json` 中每个项目一条。从不读取 `<cwd>/.agentao/settings.json`（提交进仓库的 `{"mode": "full-access"}` 会让 CLI 以完全访问模式启动）。
 
 ## B.3 磁盘 JSON 文件
 
@@ -64,7 +65,7 @@ JSON 配置文件位于 `.agentao/` 目录（项目位于 `<working_directory>/.
 | `permissions.json` | 仅用户 *（项目级文件被忽略）* | [5.4](/zh/part-5/4-permissions) | 单工具权限规则 |
 | `sandbox.json` | 仅用户 *（项目级文件被忽略）* | [6.2](/zh/part-6/2-shell-sandbox) | Shell 沙箱 profile |
 | `acp.json` | 仅项目 | [3.2](/zh/part-3/2-agentao-as-server) | ACP 子智能体注册表（Agentao 作为客户端时） |
-| `settings.json` | 仅项目 | [6.6](/zh/part-6/6-observability) | 持久化的权限模式、built-in agents 开关、replay 块 |
+| `project_settings.json` | 仅用户侧，按项目分条*（项目的 `settings.json` 被忽略）* | [B.3.5](#b-3-5-settings-json) | 持久化的权限模式、built-in agents 开关、后台唤醒、`/goal` 默认值、replay 块 |
 | `skills_config.json` | 仅项目 | [5.2](/zh/part-5/2-skills) | 已禁用技能列表（用 `/skills disable` 管理） |
 | `AGENTAO.md`（否则 `AGENTS.md`） | 仅项目 | [5.6](/zh/part-5/6-system-prompt) | 项目专属指令，注入到 system prompt 顶端；只在没有 `AGENTAO.md` 时读 `AGENTS.md` |
 | `memory.db` | 项目 + 用户 | [5.5](/zh/part-5/5-memory) | SQLite 持久化记忆（非 JSON；此处完整列出） |
@@ -148,7 +149,7 @@ cmd。什么都不配置时，Windows 仍旧是 `%COMSPEC% /c`，与过去完全
 `powershell` 或 `cmd` 报不支持的平台配置错误。完整行为（含启动与编码）见
 `docs/reference/configuration.zh.md` §4。
 
-`mode` 字段**不**写在 `permissions.json` 里 — 它属于 `settings.json`（B.3.5），运行时用 `/mode` 切换（用 `/permission` 查看）。模式取值：`read-only`、`workspace-write`、`full-access`、`plan`（小写连字符；`plan` 为内部模式）。
+`mode` 字段**不**写在 `permissions.json` 里 — 它属于你的项目设置（B.3.5），运行时用 `/mode` 切换（用 `/permission` 查看）。模式取值：`read-only`、`workspace-write`、`full-access`、`plan`（小写连字符；`plan` 为内部模式）。
 
 求值顺序：
 
@@ -196,9 +197,9 @@ cmd。什么都不配置时，Windows 仍旧是 `%COMSPEC% /c`，与过去完全
 | `description` | string | `""` | |
 | `nonInteractivePolicy` | `{"mode": "reject_all" \| "accept_all"}` | `{"mode": "reject_all"}` | 结构化对象（Week 3）。**历史裸字符串形式在配置加载阶段直接报错**，迁移见 [附录 E](./e-migration)。 |
 
-### B.3.5 `settings.json`
+### B.3.5 项目设置（`project_settings.json`） {#b-3-5-settings-json}
 
-项目级运行时设置。从 `<working_directory>/.agentao/settings.json` 读取。包含四块：持久化的权限模式、built-in 子智能体开关、后台唤醒开关、replay 块。
+按项目的运行时设置，保存在用户侧：`~/.agentao/project_settings.json`，每个项目目录一条（`{"version": 1, "projects": {"<key>": {"path": "...", "settings": {...}}}}`）。下面是一条的 `settings` 对象，包含持久化的权限模式、built-in 子智能体开关、后台唤醒开关、`/goal` 默认值和 replay 块。项目自己的 `.agentao/settings.json` **从不读取**，受信任与否都一样；升级后第一次交互式启动只从中保留 `"mode": "read-only"`，并列出其他被忽略的字段（[CLI 10 · 项目设置](/zh/cli/10-config-reference#project-settings)）。
 
 ```json
 {
@@ -241,7 +242,7 @@ Replay 键：
 | `replay.capture_flags.capture_tool_result_full` | bool | `false` | 在普通 replay 截断策略之外，deep capture 完整工具结果。 |
 | `replay.capture_flags.capture_plugin_hook_output_full` | bool | `false` | deep capture plugin hook 输出。 |
 
-`settings.json` 格式错误时会回退到安全默认值，不阻塞启动。
+`~/.agentao/project_settings.json` 格式错误时会回退到安全默认值，不阻塞启动；此时 `/mode` 和 `/replay` 拒绝写入。
 
 ## B.4 构造器参数对应表
 
@@ -258,7 +259,7 @@ Replay 键：
 | `mcp.json` | `extra_mcp_servers=`（叠加在文件之上） |
 | `permissions.json` | `permission_engine=` |
 | `sandbox.json` | 无直接参数——策略在工具调用时读 |
-| `settings.json` replay 块 | 无直接参数——用 `/replay on/off` 或直接编辑文件 |
+| 项目设置的 replay 块 | `replay_config=`（通过 `build_from_environment`）——或 `/replay on/off` |
 
 构造器永远胜出。SaaS 宿主按租户注入配置而不改 env 时很有用。
 

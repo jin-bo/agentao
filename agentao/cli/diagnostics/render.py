@@ -35,7 +35,7 @@ def _render_human(report: DiagnosticReport, *, header: str) -> None:
         s = sections["settings"]
         status = s.get("status", "absent")
         console.print(
-            f"[bold]settings.json[/bold]: {_esc(str(status))}  "
+            f"[bold]project settings[/bold]: {_esc(str(status))}  "
             f"[dim]{_esc(str(s['path']))}[/dim]"
         )
 

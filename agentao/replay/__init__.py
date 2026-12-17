@@ -2,7 +2,8 @@
 
 This module records a per-instance JSONL timeline of runtime events to
 ``.agentao/replays/<session_id>.<instance_id>.jsonl`` when
-``replay.enabled=true`` in ``.agentao/settings.json``.
+``replay.enabled=true`` in the project's settings, saved on the user's
+side (``~/.agentao/project_settings.json``).
 
 Replay is intentionally separate from ``save_session/load_session``:
 ``sessions/`` captures the conversation state needed to resume a chat,

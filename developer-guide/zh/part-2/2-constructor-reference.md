@@ -190,9 +190,9 @@ agent = Agentao(
 |------|----------|
 | `bg_store` | 后台任务工具（`check_background_agent` / `cancel_background_agent`）不注册；子 agent 的工具 schema 抠掉 `run_in_background` 字段；`/agent bg\|dashboard\|cancel\|delete\|logs\|result` 等 CLI 子命令 no-op + 警告 |
 | `sandbox_policy` | Shell 不套 macOS `sandbox-exec`。这个策略只包 `run_shell_command`，只在 macOS 上生效，而且只有 `~/.agentao/sandbox.json` 设了 `enabled: true` 才启用（`<wd>/.agentao/sandbox.json` 会被忽略）；它不限制文件工具（[`sandbox/policy.py`](https://github.com/jin-bo/agentao/blob/main/agentao/sandbox/policy.py)） |
-| `enable_builtin_agents`（`False`） | 内置子代理（`codebase-investigator`、`generalist`）不注册为委派工具。工厂会读 `settings.json` 里的 `agents.enable_builtin` |
+| `enable_builtin_agents`（`False`） | 内置子代理（`codebase-investigator`、`generalist`）不注册为委派工具。工厂会读 `~/.agentao/project_settings.json` 中本项目设置里的 `agents.enable_builtin` |
 | `relay_subagent_events`（`False`） | `agent.events()` 只用两个 `SubagentLifecycleEvent` 表示一次子代理运行。设为 `True` 时，子代理自己的 host 事件也会转播到这里，放在它的 session 里（0.5.17，[4.7](/zh/part-4/7-host-contract#subagent-event-relay)） |
-| `replay_config` | 构造时不读 `<wd>/.agentao/settings.json` 里的 `replay` 块；在 `start_replay()` / `reload_replay_config()` 创建 `ReplayManager` 之前不挂它。单独调 `start_replay()` 创建的是关闭 replay 的管理器（返回 `None`）；`reload_replay_config()` 才读这个块，但它本身不开始记录：之后再调 `start_replay()`，且只有其中 `enabled` 为真时才记录 |
+| `replay_config` | 构造时不读本项目设置（`~/.agentao/project_settings.json`）里的 `replay` 块；在 `start_replay()` / `reload_replay_config()` 创建 `ReplayManager` 之前不挂它。单独调 `start_replay()` 创建的是关闭 replay 的管理器（返回 `None`）；`reload_replay_config()` 才读这个块，但它本身不开始记录：之后再调 `start_replay()`，且只有其中 `enabled` 为真时才记录 |
 
 传了值时：
 
@@ -303,18 +303,18 @@ agent = build_from_environment(
 |---|------|--------|
 | 1 | 把 `working_directory` 解析成绝对路径并冻结。不传就是 `Path.cwd()`，嵌入宿主不应依赖它 | — |
 | 1a | 在加载任何受约束的项目文件（MCP、插件、ACP、skill）之前作出项目信任判断：项目根是 `wd` 往上最近一个含 `.agentao` 或 `.git` 的目录，决定来自 `~/.agentao/trusted_projects.json`。传 `project_trust=` 可自行决定（[项目信任](/zh/cli/10-config-reference#project-trust)） | 未受信任项目的 MCP 服务器、技能、插件和 ACP 服务器都不加载 |
-| 2 | 读 `<wd>/.agentao/settings.json` 里的工厂开关，例如 `agents.enable_builtin` | 文件格式不对时记日志并忽略 |
+| 2 | 从 `~/.agentao/project_settings.json` 读本目录设置里的工厂开关，例如 `agents.enable_builtin`。从不读取项目自己的 `<wd>/.agentao/settings.json` | 文件格式不对时记日志并忽略 |
 | 3 | 把 `~/.env` 载入 `os.environ`。项目根目录的 `.env` 仅当项目受信任（`project_trust=`）时读取，放进该会话自己的环境映射，从不写入 `os.environ`：LLM 设置和 MCP `${VAR}` 引用从中读取，所以在一个进程中为不同项目构造的 agent 看不到彼此的变量。不再查找其他 `.env`。环境里已有的非空变量优先，其次是项目的。如果你已经自己加载好环境，传 `environment=`（一个映射）：工厂不再读取任何 `.env`，LLM 设置和 MCP `${VAR}` 的值都从它取，CLI 和 `agentao run` 就是这样做的 | `environment=` |
 | 4 | 读 LLM 设置：`LLM_PROVIDER`（默认 `OPENAI`）与 `{PROVIDER}_API_KEY` / `_BASE_URL` / `_MODEL` / `_API_FORMAT`，以及 `LLM_TEMPERATURE`、`LLM_MAX_TOKENS`、`LLM_EXTRA_BODY`、`LLM_PROMPT_CACHE`、`LLM_PROMPT_CACHE_TTL`。传了 `llm_client=` 就跳过 | `LLM_TEMPERATURE` / `LLM_MAX_TOKENS` 不是数字时抛错。`LLM_EXTRA_BODY` 有问题时警告并跳过 |
 | 5 | 读 `~/.agentao/permissions.json`，用其中规则构造 `PermissionEngine(project_root=wd, user_root=~/.agentao)`。文件里的 `shell` 块决定 shell 执行器 | **失败即关闭**：文件存在但读不了或不合法时抛 `PermissionConfigError`。若悄悄丢掉它，`deny` 规则会变成询问，对 `mcp_*` 工具甚至变成不提示。`<wd>/.agentao/permissions.json` 从不加载，只会警告 |
-| 6 | 接上可选子系统：`BackgroundTaskStore(persistence_dir=wd)`、`SandboxPolicy(project_root=wd)`、从 `settings.json` 的 `replay` 块读出的 `replay_config`，以及来自第 2 步的 `enable_builtin_agents` | replay 块格式不对时不启用 replay |
+| 6 | 接上可选子系统：`BackgroundTaskStore(persistence_dir=wd)`、`SandboxPolicy(project_root=wd)`、从这些设置的 `replay` 块读出的 `replay_config`，以及来自第 2 步的 `enable_builtin_agents` | replay 块格式不对时不启用 replay |
 | 7 | 除非你传了 `mcp_registry=` 或 `mcp_manager=`，否则用 `FileBackedMCPRegistry(project_root=<项目根>, user_root=~/.agentao, project_trust=<第 1a 步>)` | — |
 | 8 | 打开记忆库：项目库 `<wd>/.agentao/memory.db`，用户库 `~/.agentao/memory.db` | 项目库回落到内存数据库。用户库打不开时，这次会话就没有用户库：已有的用户记忆读不到，新的用户作用域写入存进项目库，并记一条日志（[5.5](/zh/part-5/5-memory#降级-文件系统不可写怎么办)） |
 | 9 | 把以上全部作为显式关键字参数传给 `Agentao(...)`。**你的覆盖项优先**于一切自动发现的值 | 构造抛错时，工厂会关掉它打开的记忆库 |
 
 `bg_store`、`sandbox_policy`、`replay_config` 显式传 `None` 即禁用该子系统。`permission_mode=` 作用在第 5 步的引擎上，所以用户的规则保留。CLI 和 ACP `session/new` 都通过这个工厂构造 agent。
 
-**谁读环境。** 工厂把构造时 CLI 风格的发现集中在一处：环境变量、`.env`、`permissions.json`、`settings.json` 和 `sandbox.json`。直接 `Agentao(...)` 不做这些发现，但在默认值下仍会碰一些文件：
+**谁读环境。** 工厂把构造时 CLI 风格的发现集中在一处：环境变量、`.env`、`permissions.json`、`project_settings.json` 和 `sandbox.json`。直接 `Agentao(...)` 不做这些发现，但在默认值下仍会碰一些文件：
 
 | 默认值 | 读什么 | 想避免就传 |
 |--------|--------|-----------|
