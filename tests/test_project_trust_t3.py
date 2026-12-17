@@ -63,7 +63,7 @@ def test_each_prompt_choice(tmp_path, answer, trusted, saved, source):
     assert (decision.trusted, decision.source) == (trusted, source)
     assert _saved(root) is saved  # "this session only" and "Not now" write nothing
     text = "\n".join(out)
-    assert "MCP servers" in text and "Skills" in text and ".env" not in text  # T4 gates it
+    assert "MCP servers" in text and "Skills" in text and ".env" in text  # gated since T4
 
 
 def test_the_details_are_redacted_and_end_of_input_is_not_now(tmp_path):
@@ -242,8 +242,9 @@ def _run_args(**kw):
     return argparse.Namespace(**base)
 
 
-@pytest.mark.parametrize("flag, expected", [(False, "record"), (True, "trusted")])
+@pytest.mark.parametrize("flag, expected", [(False, (False, "record")), (True, (True, "override"))])
 def test_agentao_run_asks_the_record_unless_trust_project(tmp_path, monkeypatch, flag, expected):
+    """The run decides once and hands the factory that decision (T4a)."""
     from agentao.cli import run
 
     seen = {}
@@ -256,7 +257,8 @@ def test_agentao_run_asks_the_record_unless_trust_project(tmp_path, monkeypatch,
     monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
     monkeypatch.chdir(_project(tmp_path))
     run._execute_with_args(_run_args(trust_project=flag))
-    assert seen["project_trust"] == expected
+    decision = seen["project_trust"]
+    assert (decision.trusted, decision.source) == expected
 
 
 def test_a_spec_cannot_grant_trust():
@@ -273,7 +275,7 @@ def test_agentao_run_reports_withheld_names_on_stderr_and_in_json(tmp_path, caps
     agent = SimpleNamespace(project_trust=decide(root))
     warnings: list = []
     _report_withheld(agent, warnings)
-    assert _withheld(agent) == {"mcp_servers": ["gh"], "skills": ["demo"]}
+    assert _withheld(agent) == {"mcp_servers": ["gh"], "skills": ["demo"], "env": [".env"]}
     err = capsys.readouterr().err
     assert "gh" in err and "demo" in err and "--trust-project" in err and SECRET not in err
     assert warnings and _withheld(SimpleNamespace(project_trust=decide(root, mode="trusted"))) == {}
@@ -549,7 +551,8 @@ def test_status_on_a_damaged_record_fails(tmp_path):
     assert any("cannot be checked" in line for line in out)
 
 
-def test_a_dotenv_alone_is_not_reported_as_withheld(tmp_path):
+def test_a_dotenv_alone_is_reported_as_withheld_and_asks(tmp_path):
+    """T4: the project .env is gated, so a project with only a .env asks."""
     from agentao.cli.diagnostics.collectors import _collect_trust
     from agentao.cli.diagnostics.models import DiagnosticReport
     from agentao.cli.trust_ui import worth_asking
@@ -559,9 +562,9 @@ def test_a_dotenv_alone_is_not_reported_as_withheld(tmp_path):
     (root / ".env").write_text("X=1\n", encoding="utf-8")
     report = DiagnosticReport()
     _collect_trust(root, report)
-    assert not [f for f in report.findings if f.area == "trust"]
-    assert report.sections["trust"]["resources"] == []
-    assert not worth_asking(decide(root))
+    assert [f for f in report.findings if f.area == "trust"]
+    assert report.sections["trust"]["resources"] == [".env"]
+    assert worth_asking(decide(root))
 
 
 def test_the_users_own_config_in_home_is_not_a_project_resource(tmp_path):
@@ -1015,6 +1018,7 @@ def test_a_trusted_start_still_asks_after_its_files_are_gone(tmp_path, real_cli)
     cli = real_cli(root)
     shutil.rmtree(root / ".agentao")
     shutil.rmtree(root / "skills")
+    (root / ".env").unlink()
     assert _new(cli) and cli.agent.project_trust.resources == ()  # saved trust: no question
     handle_trust_command(cli, "revoke")
     real_cli.answer("3")

@@ -6,7 +6,7 @@
 
 | 文件 | 项目路径 | 用户全局路径 | 谁在读 | Schema 参考 |
 |---|---|---|---|---|
-| **LLM 凭证** | `.env`（cwd） | shell env | `/model` `/provider` `/temperature` | [§2](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#2-env--llm-provider-配置) |
+| **LLM 凭证** | 项目 `.env`（仅限受信任项目）、`~/.env` | shell env | `/model` `/provider` `/temperature` | [§2](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#2-env--llm-provider-配置) |
 | **运行时设置** | `.agentao/settings.json` | — | `/mode` 持久化、`/replay on/off` | [§3](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#3-agentaosettingsjson--运行时模式--内置子代理) |
 | **权限规则** | — *（项目文件被忽略）* | `~/.agentao/permissions.json` | `/mode` `/permission`、工具确认 UI | [§4](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#4-permissionsjson--工具权限规则) |
 | **Shell 沙箱** | — *（项目文件被忽略）* | `~/.agentao/sandbox.json` | `/sandbox` | [Part 6.2](/zh/part-6/2-shell-sandbox) |
@@ -137,7 +137,7 @@ agentao trust revoke [PATH]     # 恢复为未决定：下次启动时再问
                                 # （项目目录已删除或移动时同样可用）
 ```
 
-项目的 `.env` 目前还不在这个决定之内：它仍在作出决定之前加载，所以任何地方都不会把它列为被暂缓。在你的主目录下，`~/.agentao/` 是你自己的配置，从不算作项目的内容。无法读取 `~/.agentao/trusted_projects.json` 时，`agentao trust status` 以 `1` 退出。
+项目的 `.env` 也在这个决定之内：只有受信任的项目才会加载它，并且在询问之后才加载；只有 `.env` 的项目同样会询问。询问时的详情只列出变量名（便于发现指向别处的 `OPENAI_BASE_URL`），从不显示值。你自己的 `~/.env` 在任何项目中都会加载，优先级低于项目的 `.env`；项目以上的其他 `.env` 都不会被读取，所以放在上层目录里的 key 请移到 `~/.env` 或 shell 环境中。在你的主目录下，`~/.agentao/` 和 `~/.env` 是你自己的配置，从不算作项目的内容。无法读取 `~/.agentao/trusted_projects.json` 时，`agentao trust status` 以 `1` 退出。
 
 **不询问的场合。** `agentao run` 按已保存的决定执行，从不询问；它在 stderr 和 JSON 的 `withheld` 字段中列出被暂缓的内容，然后照常运行。`agentao run --trust-project` 只对这一次运行信任项目，不保存任何内容；spec 文件不能授予信任。ACP 服务器只信任启动它的一方指定的根目录：`agentao --acp --stdio --trust-project PATH`（可重复）。会话的 `cwd` 解析出的项目根恰好是其中之一时，该会话受信任；其他会话按已保存的决定执行。客户端发送的任何内容都不能授予信任。
 

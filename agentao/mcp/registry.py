@@ -17,7 +17,7 @@ abstract Protocol they satisfy lives in
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, FrozenSet, Optional, Set
+from typing import TYPE_CHECKING, Dict, FrozenSet, Mapping, Optional, Set
 
 from .config import McpServerConfig, load_mcp_config
 
@@ -43,12 +43,17 @@ class FileBackedMCPRegistry:
         project_root: Path,
         user_root: Optional[Path] = None,
         project_trust: Optional["TrustDecision"] = None,
+        env: Optional[Mapping[str, str]] = None,
     ) -> None:
         self._project_root = Path(project_root)
         self._user_root = Path(user_root) if user_root is not None else None
         # The session's decision; ``None`` decides on each read (see
         # ``load_mcp_config``). Project servers load only when trusted.
         self._project_trust = project_trust
+        # The session's environment for ``$VAR`` expansion; ``None`` reads
+        # ``os.environ`` on each call. A copy, so a later change to the
+        # host's mapping does not reach this session.
+        self._env: Optional[Dict[str, str]] = dict(env) if env is not None else None
         #: The names the last :meth:`list_servers` took from the project's
         #: ``mcp.json`` (after the trust gate and the user-wins merge).
         self.project_servers: FrozenSet[str] = frozenset()
@@ -60,6 +65,7 @@ class FileBackedMCPRegistry:
             user_root=self._user_root,
             project_trust=self._project_trust,
             project_names=names,
+            env=self._env,
         )
         self.project_servers = frozenset(names)
         return servers

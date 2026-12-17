@@ -69,7 +69,7 @@ def _layout(tmp_path: Path, *, mode="read-only") -> SimpleNamespace:
 
 
 def _start_cli(tmp_path: Path):
-    with patch("agentao.cli.app.safe_load_dotenv"):
+    with patch("agentao.cli.app.load_env_files"):
         from agentao.cli import AgentaoCLI
         # The layout's project plugins and settings describe a trusted project.
         from agentao.trust import decide

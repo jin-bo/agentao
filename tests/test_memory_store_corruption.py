@@ -94,7 +94,7 @@ def test_an_unopenable_user_store_gives_a_notice(tmp_path, monkeypatch):
 
     home = tmp_path / "home"
     (home / "memory.db").mkdir(parents=True)        # a directory: open() raises
-    monkeypatch.setattr("agentao.embedding.factory.safe_load_dotenv", lambda *a, **kw: None)
+    monkeypatch.setattr("agentao.embedding.factory.load_user_env", lambda *a, **kw: None)
     monkeypatch.setattr("agentao.paths.user_root", lambda: home)
     monkeypatch.setenv("LLM_PROVIDER", "OPENAI")
     monkeypatch.setenv("OPENAI_API_KEY", "k")

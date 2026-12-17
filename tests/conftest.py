@@ -10,19 +10,21 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _no_dotenv_discovery(monkeypatch):
-    """Stop ``safe_load_dotenv()`` with no path from finding a ``.env`` (#471).
+def _no_dotenv_discovery(monkeypatch, tmp_path_factory):
+    """Keep the developer's own ``~/.env`` out of every test (#471).
 
-    Without a path it calls ``find_dotenv(usecwd=True)``, which walks up from the
-    process cwd. From a checkout with no ``.env`` that walk ends at whatever sits
-    above it, a developer's ``~/.env`` included. The write goes straight to
-    ``os.environ``, outside ``monkeypatch``, so ``LLM_PROVIDER``, ``*_API_FORMAT``
-    and other providers' keys stayed for the rest of the session. That came in
-    through the factory and the CLI, not only through tests that load a ``.env``
-    on purpose. An explicit path still loads, so a test that writes its own
-    ``.env`` under ``tmp_path`` is unaffected.
+    ``load_env_files`` reads ``~/.env`` (``agentao._env.user_env_path``) in
+    every project. The write goes straight to ``os.environ``, outside
+    ``monkeypatch``, so ``LLM_PROVIDER``, ``*_API_FORMAT`` and other
+    providers' keys would stay for the rest of the session, through the
+    factory and the CLI. It points at a file that does not exist; a test of
+    the user file sets its own. A project ``.env`` under ``tmp_path`` is
+    unaffected.
     """
-    monkeypatch.setattr("agentao._env.find_dotenv", lambda *args, **kwargs: "")
+    missing = tmp_path_factory.getbasetemp() / "no-user-dotenv" / ".env"
+    monkeypatch.setattr("agentao._env.user_env_path", lambda: missing)
+    # What ``load_user_env`` filled is per test, like ``os.environ`` itself.
+    monkeypatch.setattr("agentao._env._USER_FILLED", {})
 
 
 def _is_llm_env_key(key: str) -> bool:

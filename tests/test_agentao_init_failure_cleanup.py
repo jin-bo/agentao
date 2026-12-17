@@ -144,7 +144,7 @@ def test_factory_closes_the_memory_manager_it_built(
     from agentao.embedding import build_from_environment
 
     monkeypatch.setattr(
-        "agentao.embedding.factory.safe_load_dotenv", lambda *a, **kw: None
+        "agentao.embedding.factory.load_user_env", lambda *a, **kw: None
     )
     monkeypatch.setattr("agentao.paths.user_root", lambda: tmp_path / "home")
     monkeypatch.setenv("LLM_PROVIDER", "OPENAI")

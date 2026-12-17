@@ -18,8 +18,9 @@ made a model switch (which read ``os.environ`` again) pick them up too. Here
 each session gets its own resolution from three layers, highest first:
 
 1. the server's **launch environment** (a snapshot taken at startup);
-2. the session's **project** ``<cwd>/.env`` — read, never written anywhere,
-   and never searched for above ``cwd``;
+2. the session's **project** ``.env`` at the project root — only for a
+   trusted project (design ``project-trust-gate.md`` §5.4), read, never
+   written anywhere, and never searched for above that root;
 3. the **login file**.
 
 An empty or whitespace-only value counts as unset in every layer (Claude Code
@@ -53,10 +54,13 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional, Tuple
 
 from dotenv import dotenv_values
 from dotenv.variables import parse_variables
+
+if TYPE_CHECKING:
+    from ..trust import TrustDecision
 
 from .factory import discover_llm_kwargs
 from .. import json_parse
@@ -293,6 +297,7 @@ def resolve_session_llm_config(
     *,
     launch_env: Mapping[str, str],
     user_config_path: Optional[Path] = None,
+    project_trust: Optional["TrustDecision"] = None,
 ) -> ResolvedLLMConfig:
     """Resolve one session's LLM configuration. See the module docstring.
 
@@ -304,8 +309,21 @@ def resolve_session_llm_config(
     """
     if user_config_path is None:
         user_config_path = user_llm_config_path()
+    if project_trust is None:
+        from ..trust import decide, resolve_project_root
+
+        project_trust = decide(resolve_project_root(project_root))
     launch = _set_values(launch_env)
-    project = _read_project_dotenv(project_root, launch_env)
+    # The project layer only for a trusted project, read at its root. When
+    # the root is the home directory (the directory, compared as the trust
+    # gate compares it: links resolved, case folded where the filesystem
+    # does), its ``.env`` is the user's own, never a project's: read whatever
+    # the decision. A project ``.env`` that links to ``~/.env`` is a project's.
+    from ..trust import is_user_home
+
+    root = Path(project_trust.project_root)
+    project = (_read_project_dotenv(root, launch_env)
+               if project_trust.trusted or is_user_home(root) else {})
     user = load_user_llm_config(user_config_path) or {}
 
     provider = (

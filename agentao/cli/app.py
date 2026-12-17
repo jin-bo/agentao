@@ -27,7 +27,7 @@ from prompt_toolkit.history import FileHistory
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.styles import Style
 
-from .._env import safe_load_dotenv
+from .._env import load_env_files
 
 from ..agent import Agentao
 from ..paths import user_root
@@ -323,7 +323,20 @@ class AgentaoCLI:
                 The three kwargs above must not be pre-bound into a
                 ``functools.partial`` — see :func:`_reject_prebound_kwargs`.
         """
-        safe_load_dotenv()
+        # The project trust decision comes first: it decides whether the
+        # project's ``.env`` loads (design §6.3), and everything below reads
+        # the environment. A host factory decides for itself and is asked
+        # nothing here; the CLI's own environment then follows the record.
+        if agent_factory is None:
+            startup_trust = _startup_trust_decision()
+            env_trust = startup_trust
+        else:
+            from ..trust import decide, resolve_project_root
+
+            startup_trust = None
+            env_trust = decide(resolve_project_root(Path.cwd()))
+        #: Whether this process loaded the project's ``.env`` (at start only).
+        self._project_env_loaded = load_env_files(env_trust) is not None
 
         # Provisional project root for ``.agentao/`` lookups, mirroring the
         # factory's ``(working_directory or Path.cwd()).expanduser().resolve()``.
@@ -393,7 +406,10 @@ class AgentaoCLI:
             # The project trust decision, before the factory loads anything
             # gated (design §5.1). A host factory decides for itself: it may
             # build at another root, and may not take ``project_trust=``.
-            factory_kwargs["project_trust"] = _startup_trust_decision()
+            factory_kwargs["project_trust"] = startup_trust
+            # What ``load_env_files`` loaded above: the factory resolves no
+            # ``.env`` again, so a ``${VAR}`` cannot resolve twice, differently.
+            factory_kwargs["environment"] = dict(os.environ)
         # A session switch syncs and, when needed, asks again about project
         # trust (``commands/trust.py::confirm_session_switch``), only for a
         # session the CLI's own factory built. What the start loaded (MCP

@@ -551,6 +551,10 @@ class TestDotenvLoading:
         (isolated_wd / ".env").write_text(
             "OPENAI_API_KEY=sk-from-dotenv\n", encoding="utf-8"
         )
+        # The project .env loads only for a trusted project (T4).
+        from agentao.trust import TrustRecord
+
+        TrustRecord().allow(isolated_wd)
 
         handle_doctor_subcommand(_ns(json_output=True))
         doc = json.loads(capsys.readouterr().out)

@@ -31,15 +31,19 @@ class ProjectResources:
     acp: List[Tuple[str, str]] = field(default_factory=list)
     skills: List[str] = field(default_factory=list)
     skills_config: bool = False
+    #: The project root's ``.env`` exists; its variable names (never values).
+    env: bool = False
+    env_names: List[str] = field(default_factory=list)
 
     def counts(self) -> List[Tuple[str, int]]:
-        """What trust gates today, by kind (``.env`` is not gated until T4)."""
+        """What trust gates, by kind."""
         rows = [
             ("MCP servers", len(self.mcp)),
             ("Plugins", len(self.plugins)),
             ("ACP servers", len(self.acp)),
             ("Skills", len(self.skills)),
             ("Skill settings", 1 if self.skills_config else 0),
+            (".env", 1 if self.env else 0),
         ]
         return [(label, n) for label, n in rows if n]
 
@@ -51,6 +55,7 @@ class ProjectResources:
             "acp_servers": [n for n, _c in self.acp],
             "skills": list(self.skills),
             "skill_settings": [".agentao/skills_config.json"] if self.skills_config else [],
+            "env": [".env"] if self.env else [],
         }
         return {k: v for k, v in rows.items() if v}
 
@@ -153,7 +158,27 @@ def project_resources(root: Path) -> ProjectResources:
         acp=_servers(dot / "acp.json", "servers") if has(".agentao/acp.json") else [],
         skills=_skill_names(*[root / rel for rel in (".agentao/skills", "skills") if has(rel)]),
         skills_config=has(".agentao/skills_config.json"),
+        env=has(".env"),
+        env_names=_env_names(root / ".env") if has(".env") else [],
     )
+
+
+def _env_names(path: Path) -> List[str]:
+    """The variable names a ``.env`` sets, never their values; parsed without
+    expanding anything, read like the other files (a FIFO never blocks)."""
+    import io
+
+    from dotenv import dotenv_values
+
+    from ..config_file import read_config_text
+
+    try:
+        text = read_config_text(path)
+        if text is None:
+            return []
+        return sorted(dotenv_values(stream=io.StringIO(text), interpolate=False))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return []
 
 
 def count_lines(res: ProjectResources) -> List[str]:
@@ -172,6 +197,9 @@ def detail_lines(res: ProjectResources) -> List[str]:
             lines.append(f"  {title}: " + ", ".join(_display(n) for n in names))
     if res.skills_config:
         lines.append("  Skill settings: .agentao/skills_config.json (can disable your own skills)")
+    if res.env:
+        names = ", ".join(_display(n) for n in res.env_names) or "(no variables could be read)"
+        lines.append(f"  .env: {names} (values not shown)")
     return lines
 
 
@@ -188,14 +216,18 @@ def _state(decision: TrustDecision) -> str:
 
 
 def status_lines(decision: TrustDecision) -> List[str]:
-    """``/trust`` and ``agentao trust status``: the state and what is withheld."""
+    """``agentao trust [status|allow|revoke]``: the state and what the
+    project provides. No session runs in that process, so nothing is said to
+    be loaded: a trusted project's resources load when a session starts
+    (``/trust`` in a session tells loaded, held and waiting apart,
+    :func:`session_lines`)."""
     lines = [f"Project: {decision.project_root}", f"Trust:   {_state(decision)}"]
     if not decision.resources:
         lines.append("It provides nothing that needs trust.")
         return lines
     res = project_resources(decision.project_root)
     if decision.trusted:
-        lines.append("Loaded from the project:")
+        lines.append("Will load from the project at startup:")
     else:
         lines.append("Withheld (not loaded):")
     lines += count_lines(res) or ["  (nothing it provides could be read)"]
@@ -217,7 +249,7 @@ def withheld_banner(decision: TrustDecision) -> Optional[str]:
 
 def worth_asking(decision: TrustDecision) -> bool:
     """Whether the start should ask: undecided, and the project provides
-    something trust gates (a ``.env`` alone is not, until T4)."""
+    something trust gates (a ``.env`` alone counts)."""
     return decision.needs_prompt and bool(project_resources(decision.project_root).counts())
 
 PROMPT_CHOICES = (
@@ -378,7 +410,7 @@ def handle_trust_subcommand(args: argparse.Namespace, *, write: Optional[Writer]
     try:
         if args.trust_action == "allow":
             record.allow(root)
-            write(f"Trusted {root}. Its MCP servers, plugins, ACP servers and skills load from the next session.")
+            write(f"Trusted {root}. Its MCP servers, plugins, ACP servers, skills and .env load from the next session.")
         elif args.trust_action == "revoke":
             record.revoke(root)
             write(f"Revoked trust for {root}. Sessions already running keep what they loaded.")
@@ -404,10 +436,11 @@ def _session_state(session: TrustDecision, live: TrustDecision) -> str:
 @dataclass(frozen=True)
 class SessionLoad:
     """What this agent actually took from the project, for display: the
-    project ``mcp.json`` servers it connected and the project plugins it
-    loaded (both at start, and only then), and whether its last skill scan
-    took the project's skills. Built by ``commands/trust.py::session_load``;
-    the session switch adds a conservative rule on top of it."""
+    project ``mcp.json`` servers it connected, the project plugins it loaded
+    and whether it loaded the project ``.env`` (all at start, and only then),
+    and whether its last skill scan took the project's skills. Built by
+    ``commands/trust.py::session_load``; the session switch adds a
+    conservative rule on top of it."""
 
     mcp: Tuple[str, ...] = ()
     plugins: Tuple[str, ...] = ()
@@ -415,18 +448,37 @@ class SessionLoad:
     #: Project ``mcp.json`` names that run from another source instead (a
     #: user, ACP or plugin server of the same name): never the project's.
     mcp_ignored: Tuple[str, ...] = ()
+    env: bool = False
+
+
+#: What each start-time kind leaves behind until agentao exits.
+_LASTS = {".env": "its variables stay until agentao exits"}
+_RUNNING = "running until agentao exits"
+
+
+def start_kinds(res: "ProjectResources", load: SessionLoad) -> List[Tuple[str, List[str], Tuple[str, ...],
+                                                                         Tuple[str, ...]]]:
+    """The kinds that load only when agentao starts, as ``(label, on disk,
+    loaded, ignored)``: MCP servers, plugins and the project ``.env``.
+    ``ignored`` names entries another source shadows (MCP servers only)."""
+    return [
+        ("MCP servers", [n for n, _c in res.mcp], load.mcp, load.mcp_ignored),
+        ("Plugins", list(res.plugins), load.plugins, ()),
+        (".env", [".env"] if res.env else [], (".env",) if load.env else (), ()),
+    ]
 
 
 def _row(kind: str, on_disk: List[str], loaded: Tuple[str, ...], live: bool,
          ignored: Tuple[str, ...] = ()) -> str:
+    lasts = _LASTS.get(kind, _RUNNING)
     have = [n for n in on_disk if n in loaded]
     other = [n for n in on_disk if n not in loaded and n in ignored]
     missing = [n for n in on_disk if n not in loaded and n not in ignored]
     gone = [n for n in loaded if n not in on_disk]
-    loaded_how = "loaded" if live else "loaded; running until agentao exits"
+    loaded_how = "loaded" if live else f"loaded; {lasts}"
     missing_how = "restart agentao to load" if live else "withheld"
     other_how = "ignored: a user or session server has the same name"
-    gone_how = "loaded earlier, no longer in the project, running until agentao exits"
+    gone_how = f"loaded earlier, no longer in the project, {lasts}"
     kinds = [(have, loaded_how), (missing, missing_how), (other, other_how), (gone, gone_how)]
     present = [(names, how) for names, how in kinds if names]
     if len(present) == 1 and not gone:  # the whole row is one state
@@ -436,10 +488,10 @@ def _row(kind: str, on_disk: List[str], loaded: Tuple[str, ...], live: bool,
 
 def session_lines(session: TrustDecision, *, load: SessionLoad) -> List[str]:
     """``/trust``: this session's decision, the saved one, and per kind what
-    the session actually has. MCP servers and plugins load once, when agentao
-    starts; skills at each ``/skills reload`` (a session switch reloads them);
-    ACP servers at each use. So they can differ, and each row says how to
-    bring it in line.
+    the session actually has. MCP servers, plugins and the ``.env`` load once,
+    when agentao starts; skills at each ``/skills reload`` (a session switch
+    reloads them); ACP servers at each use. So they can differ, and each row
+    says how to bring it in line.
     """
     root = session.project_root
     saved = decide(root)
@@ -447,12 +499,12 @@ def session_lines(session: TrustDecision, *, load: SessionLoad) -> List[str]:
     lines = [f"Project: {root}", f"Saved:   {_state(saved)}", f"Session: {_session_state(session, live)}"]
     res = project_resources(root)
     rows = res.counts()
+    at_start = {label: (disk, held, ignored) for label, disk, held, ignored in start_kinds(res, load)}
     shown = False
     for label, n in rows:
-        if label == "MCP servers":
-            how = _row(label, [name for name, _c in res.mcp], load.mcp, live.trusted, load.mcp_ignored)
-        elif label == "Plugins":
-            how = _row(label, list(res.plugins), load.plugins, live.trusted)
+        if label in at_start:
+            disk, held, ignored = at_start[label]
+            how = _row(label, disk, held, live.trusted, ignored)
         elif label == "ACP servers":
             how = "allowed" if live.trusted else "withheld (no new task)"
         elif load.skills:
@@ -461,16 +513,13 @@ def session_lines(session: TrustDecision, *, load: SessionLoad) -> List[str]:
             how = "/skills reload loads them" if live.trusted else "withheld"
         lines.append(f"  {label:<14} {n:<3} {how}")
         shown = True
-    gone_mcp = [x for x in load.mcp if x not in {name for name, _c in res.mcp}]
-    gone_plugins = [x for x in load.plugins if x not in res.plugins]
-    if not any(label == "MCP servers" for label, _n in rows) and gone_mcp:
-        lines.append(f"  {'MCP servers':<14} {len(gone_mcp):<3} loaded earlier, no longer in the project, "
-                     "running until agentao exits")
-        shown = True
-    if not any(label == "Plugins" for label, _n in rows) and gone_plugins:
-        lines.append(f"  {'Plugins':<14} {len(gone_plugins):<3} loaded earlier, no longer in the project, "
-                     "running until agentao exits")
-        shown = True
+    on_disk_kinds = {label for label, _n in rows}
+    for label, disk, held, _ignored in start_kinds(res, load):
+        gone = [x for x in held if x not in disk]
+        if label not in on_disk_kinds and gone:
+            lines.append(f"  {label:<14} {len(gone):<3} loaded earlier, no longer in the project, "
+                         f"{_LASTS.get(label, _RUNNING)}")
+            shown = True
     if not shown:
         lines.append("It provides nothing that needs trust now.")
         if load.skills:
@@ -479,15 +528,11 @@ def session_lines(session: TrustDecision, *, load: SessionLoad) -> List[str]:
 
 
 def waiting_for_restart(res: "ProjectResources", load: SessionLoad) -> List[str]:
-    """The kinds ("MCP servers", "Plugins") with a project entry on disk that
-    this agent did not load, which a restart would load. A project MCP entry
-    that another source's server shadows (``load.mcp_ignored``) never loads,
-    so it is skipped; that list names MCP servers only, never plugins."""
-    kinds = (
-        ("MCP servers", [n for n, _c in res.mcp], load.mcp, load.mcp_ignored),
-        ("Plugins", list(res.plugins), load.plugins, ()),
-    )
-    return [kind for kind, disk, held, ignored in kinds
+    """The start-time kinds (:func:`start_kinds`) with a project entry on
+    disk that this agent did not load, which a restart would load. A project
+    MCP entry that another source's server shadows (``load.mcp_ignored``)
+    never loads, so it is skipped; that list names MCP servers only."""
+    return [label for label, disk, held, ignored in start_kinds(res, load)
             if any(n not in held and n not in ignored for n in disk)]
 
 
@@ -495,12 +540,12 @@ def session_summary(session: TrustDecision, *, load: SessionLoad) -> str:
     """One line for ``/context``: the session's state and anything out of line."""
     live = redecide(session)
     res = project_resources(session.project_root)
-    disk = {"MCP servers": [n for n, _c in res.mcp], "Plugins": list(res.plugins)}
-    held = {"MCP servers": load.mcp, "Plugins": load.plugins}
+    kinds_at_start = start_kinds(res, load)
     notes = []
     restart = waiting_for_restart(res, load)
-    running = [k for k in disk if held[k]]
-    gone = [k for k in disk if any(n not in disk[k] for n in held[k])]
+    running = [label for label, _disk, held, _i in kinds_at_start if held]
+    gone = [label for label, disk, held, _i in kinds_at_start if any(n not in disk for n in held)]
+    held_at_start = bool(running)
     kinds = {label for label, _n in res.counts()}
     if live.trusted and restart:
         notes.append(f"restart agentao to load {', '.join(restart)}")
@@ -510,11 +555,11 @@ def session_summary(session: TrustDecision, *, load: SessionLoad) -> str:
         notes.append(f"{', '.join(gone)} loaded earlier, no longer in the project, keep running")
     if "Skills" in kinds and live.trusted != load.skills:
         notes.append("/skills reload to " + ("load" if live.trusted else "drop") + " skills")
-    if not kinds and not (load.mcp or load.plugins):
+    if not kinds and not held_at_start:
         if load.skills:
             return "nothing in the project needs trust now; skills loaded earlier stay until agentao exits"
         return "nothing in the project needs trust"
-    if not live.trusted and not (load.mcp or load.plugins or load.skills) and kinds:
+    if not live.trusted and not (held_at_start or load.skills) and kinds:
         notes.append("project resources withheld; run /trust to review")
     return _session_state(session, live) + (f" — {'; '.join(notes)}" if notes else "")
 
@@ -543,7 +588,7 @@ def trust_command_lines(
         return [f"Trust not changed: {exc}"]
     if load is None:  # no session to ask: assume it loaded what its decision allowed
         res = project_resources(root)
-        load = (SessionLoad(tuple(n for n, _c in res.mcp), tuple(res.plugins), True)
+        load = (SessionLoad(tuple(n for n, _c in res.mcp), tuple(res.plugins), True, env=res.env)
                 if session.trusted else SessionLoad())
     lines += session_lines(session, load=load)
     return lines

@@ -2,7 +2,10 @@
 
 Pulls in everything ``Agentao.__init__`` used to read implicitly:
 
-- ``.env`` via :func:`dotenv.load_dotenv`
+- ``~/.env`` into ``os.environ`` (:func:`agentao._env.load_user_env`), and
+  the project root's ``.env`` (trusted project only) into this session's
+  own environment mapping (:func:`agentao._env.session_env`), never into
+  ``os.environ``: the LLM settings and MCP ``${VAR}`` references read it
 - ``LLM_PROVIDER`` and provider-prefixed env vars
 - ``working_directory or Path.cwd()`` resolved to absolute
 - ``~/.agentao/permissions.json`` (project-scope file is intentionally
@@ -26,7 +29,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional
 
-from .._env import safe_load_dotenv
+from .._env import load_user_env, session_env
 
 if TYPE_CHECKING:
     from ..agent import Agentao
@@ -161,6 +164,7 @@ def build_from_environment(
     working_directory: Optional[Path] = None,
     *,
     resolved_llm: Optional[Mapping[str, Any]] = None,
+    environment: Optional[Mapping[str, str]] = None,
     **overrides: Any,
 ) -> "Agentao":
     """Build an :class:`Agentao` instance from the surrounding environment.
@@ -194,6 +198,15 @@ def build_from_environment(
             write to the shared environment would carry one project's
             credentials into the next (see
             :mod:`agentao.embedding.llm_config`). ``overrides`` still win.
+        environment: The session's environment, already loaded by the
+            caller: the CLI and ``agentao run`` pass the process environment
+            their own ``load_env_files`` produced. When given, no ``.env``
+            is read again: the LLM settings and MCP ``${VAR}`` references
+            read this mapping (copied), so one construction resolves the
+            project's ``.env`` once. ``None`` (default): the factory resolves
+            the session's own (``~/.env`` into ``os.environ``, a trusted
+            project's ``.env`` layered into a mapping of the session's,
+            :func:`agentao._env.session_env`).
 
     Returns:
         A fully-constructed :class:`Agentao` instance bound to
@@ -252,12 +265,19 @@ def build_from_environment(
 
     settings = _load_settings(wd)
 
-    if resolved_llm is None:
-        dotenv_path = wd / ".env"
-        if dotenv_path.is_file():
-            safe_load_dotenv(dotenv_path)
-        else:
-            safe_load_dotenv()
+    # The session's environment: the project root's ``.env`` for a trusted
+    # project, then ``~/.env``; never an upward search. Only ``~/.env``, the
+    # same in every project, goes into ``os.environ``. The project's file is
+    # layered into a mapping of this session's, so agents built in one
+    # process for different projects never see each other's variables
+    # (design §6.3). A host's ``llm_config`` is a session already resolved
+    # (ACP): no ``.env`` is read for it.
+    env: Optional[Dict[str, str]] = None
+    if environment is not None:
+        env = dict(environment)  # the caller's load already resolved the files
+    elif resolved_llm is None:
+        load_user_env()
+        env = session_env(project_trust)
 
     # Skip env-driven LLM discovery when the caller supplies a pre-built
     # ``llm_client``: those env values are unused on that path, and a
@@ -268,7 +288,7 @@ def build_from_environment(
     elif resolved_llm is not None:
         discovered_llm = dict(resolved_llm)
     else:
-        discovered_llm = discover_llm_kwargs()
+        discovered_llm = discover_llm_kwargs(env)
 
     ur = user_root()
     # One record through this root, so the shell block travels with the rules instead of
@@ -323,6 +343,7 @@ def build_from_environment(
             project_root=project_trust.project_root,
             user_root=user_root(),
             project_trust=project_trust,
+            env=env,
         )
 
     memory_manager = overrides.pop("memory_manager", None)

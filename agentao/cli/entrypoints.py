@@ -6,7 +6,7 @@ import atexit
 import os
 import sys
 from pathlib import Path
-from typing import Optional, TYPE_CHECKING
+from typing import List, Optional, TYPE_CHECKING
 
 from dotenv import load_dotenv
 from rich.panel import Panel
@@ -167,7 +167,39 @@ def run_init_wizard() -> None:
         f"[dim].env written with [bold]{provider}[/bold] configuration.[/dim]"
     )
     console.print()
-    console.print("  Run [bold cyan]agentao[/bold cyan] to start.\n")
+    console.print("  Run [bold cyan]agentao[/bold cyan] to start.")
+    for line in _init_env_note(Path.cwd()):
+        console.print(line)
+    console.print()
+
+
+def _init_env_note(cwd: Path) -> List[str]:
+    """When the ``.env`` that ``agentao init`` wrote in ``cwd`` loads, one
+    case of three (design §6.3, §6.13): it is ``~/.env`` (always); it is not
+    at the project root (never: only the root's is read); else once the
+    project is trusted."""
+    from rich.markup import escape
+
+    from ..trust import is_user_home, resolve_project_root
+
+    if is_user_home(cwd):
+        return ["  [dim]This is your ~/.env: it loads in every project.[/dim]"]
+    root = resolve_project_root(cwd)
+    try:
+        at_root = os.path.samefile(root, cwd)
+    except OSError:
+        at_root = False
+    if not at_root:
+        return [
+            f"[warning]This directory is inside the project at {escape(str(root))}: "
+            "only that root's .env loads, so this one never does. Move it there, "
+            "or its keys to ~/.env.[/warning]"
+        ]
+    return [
+        "  [dim]This .env loads once you trust this directory: agentao asks at\n"
+        "  its next start ([bold]agentao trust allow[/bold] for scripts). Keys\n"
+        "  for every project can go in ~/.env instead.[/dim]"
+    ]
 
 
 def entrypoint():

@@ -204,15 +204,15 @@ def plugin_mcp_servers(base: dict, plugin_dirs: List[Any], *, project_trust: Any
 def _manager_from_config(plugin_dirs: List[Any]) -> Any:
     from pathlib import Path
 
-    from .._env import safe_load_dotenv
+    from .._env import load_env_files
     from ..mcp import McpClientManager, load_mcp_config
     from ..paths import user_root
-
-    # As the REPL does: ``$VAR`` in a server's config may live in ``.env``.
-    safe_load_dotenv()
     from ..trust import decide, resolve_project_root
 
     trust = decide(resolve_project_root(Path.cwd()))
+    # As the REPL does: ``$VAR`` in a server's config may live in ``.env``
+    # (the project's only when trusted, and ``~/.env``).
+    load_env_files(trust)
     configs = load_mcp_config(project_root=trust.project_root, user_root=user_root(), project_trust=trust)
     try:
         configs.update(plugin_mcp_servers(configs, plugin_dirs, project_trust=trust))

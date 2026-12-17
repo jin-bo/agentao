@@ -16,7 +16,7 @@ User-facing configuration files (the surfaces you may hand-edit):
 
 | # | Surface | Project path | User (global) path | Loader | Feature doc |
 |---|---|---|---|---|---|
-| 1 | LLM env | `.env` (cwd) | shell env | `dotenv.load_dotenv` → `discover_llm_kwargs` | — (see `.env.example`) |
+| 1 | LLM env | project root `.env` (trusted project only), `~/.env` | shell env | `_env.py::load_env_files` / `session_env` → `discover_llm_kwargs` | — (see `.env.example`) |
 | 2 | Runtime mode + builtin agents | `.agentao/settings.json` | — | `embedding/factory.py::_load_settings`, `plan/controller.py::_load_settings` | [developer guide 5.4](../../developer-guide/en/part-5/4-permissions.md) |
 | 3 | Tool permissions | — *(user-only; project file is ignored)* | `~/.agentao/permissions.json` | `permissions.py::PermissionEngine` | [developer guide 5.4](../../developer-guide/en/part-5/4-permissions.md) |
 | 4 | MCP servers | `.agentao/mcp.json` *(trusted project only, §12; add-only — cannot override user-scope names)* | `~/.agentao/mcp.json` | `mcp/FileBackedMCPRegistry` (see `mcp/config.py`) | `CLAUDE.md` § MCP |
@@ -54,7 +54,13 @@ Internal state files (auto-managed; documented for awareness, not for editing):
 
 ## 2. `.env` — LLM provider configuration
 
-- **Path.** `<cwd>/.env`. Loaded by `dotenv.load_dotenv()` at the top of `embedding/factory.py::build_from_environment`. **Not on the ACP server's session path** (0.5.8): there it is read, never loaded into the process environment, and only its LLM variables are used — see §2a.
+- **Paths.** Two files, loaded into `os.environ` by `_env.py::load_env_files` (the CLI's processes; `build_from_environment()` differs, below) without overriding a non-empty variable already set (the shell wins, then the project, then the user's file):
+  1. `<project root>/.env`, **only for a trusted project** (§12, design §6.3). The project root is §12's, not the process cwd: a `.env` in a subdirectory is not read.
+  2. `~/.env`, the user's own file, in every project. In the home directory itself, `~/.env` is this file and never counts as a project's. The ACP server's sessions do not read it (§2a), except a session in the home directory, where it is the root `.env`.
+
+  **Nothing else is searched for.** Before 0.5.27, a missing project `.env` fell back to the nearest `.env` in any directory above the cwd (`find_dotenv`); that search is gone, so a `.env` in a parent directory other than your home is no longer read. Move it to `~/.env`, or export the variables in your shell.
+- **When.** The CLI takes the trust decision first (the prompt, if it asks), then loads the files; `agentao run`, `agentao doctor` and `agentao mcp login` follow the record (`agentao run --trust-project` trusts the run). Each of these processes serves one project.
+- **`build_from_environment()`** (`project_trust=`, default `"record"`) can be called for several projects in one process, so it never loads a project's `.env` into `os.environ`. It loads only `~/.env` there, the same file in every project. A trusted project's `.env` is layered into a mapping of that session's own (`_env.py::session_env`, same order): the session's LLM settings and its MCP `${VAR}` references read that mapping. Other readers of the process environment (the web tools' keys, `GITHUB_TOKEN`, child processes) see the shell and `~/.env` only, as on the ACP path. Agents built one after another, or at once, for different projects never see each other's project variables (design §6.3). A `${VAR}` reference in either file resolves as in the CLI: against the shell (not `~/.env`) and values set earlier in the same file, the shell first. The CLI and `agentao run` pass the environment their load produced (`environment=`), so the files are resolved once per construction. A bare `Agentao(...)` reads no `.env`. **Not on the ACP server's session path** (0.5.8): there the project `.env` is read for a trusted session only, never loaded into the process environment, and only its LLM variables are used — see §2a.
 - **Loader.** `embedding/factory.py::discover_llm_kwargs`.
 - **Mechanism.** Provider-prefixed: `LLM_PROVIDER` (default `OPENAI`) selects which `{PROVIDER}_API_KEY` / `{PROVIDER}_BASE_URL` / `{PROVIDER}_MODEL` triple is read, plus that block's optional `{PROVIDER}_API_FORMAT`.
 
@@ -93,7 +99,7 @@ Internal state files (auto-managed; documented for awareness, not for editing):
 
 The file is read only by the ACP server's default session path (`agentao --acp`). The interactive CLI, `agentao run` and `build_from_environment()` do not read it. Each `session/new` / `session/load` resolves the session's LLM settings afresh (`embedding/llm_config.py::resolve_session_llm_config`):
 
-1. **Layers, highest first:** the server's launch environment (snapshotted at startup) → the session's `<cwd>/.env` (no search above `cwd`; `${VAR}` references expand against the launch snapshot, not the live environment) → `~/.agentao/llm.json`. An empty or whitespace-only value is unset in every layer.
+1. **Layers, highest first:** the server's launch environment (snapshotted at startup) → the session's project `.env`, only when the session trusts the project (§12; at the project root resolved from `cwd`, never searched for above it; `${VAR}` references expand against the launch snapshot, not the live environment) → `~/.agentao/llm.json`. An empty or whitespace-only value is unset in every layer.
 2. **Provider first:** the highest layer that names one (`LLM_PROVIDER`, or the file's `provider`), else `OPENAI`. Whether a layer holds an API key plays no part in the choice.
 3. **Fields second:** `{PROVIDER}_MODEL` and the shared `LLM_*` variables, layer by layer, for the chosen provider only. The file contributes only when its `provider` matches.
 4. **Key, base URL and wire format together:** `{PROVIDER}_API_KEY`, `{PROVIDER}_BASE_URL` and `{PROVIDER}_API_FORMAT` come from the highest layer that sets the key. If that layer has no base URL, the URL is missing (`auth_required`), not borrowed from a lower layer — so an `OPENAI_API_KEY` exported for another tool is never sent to the gateway URL you logged in with. If it has no format, the default wire applies — a login's `anthropic-messages` never reaches a project's OpenAI-compatible gateway. Put a key, its URL and its format in the same place.
@@ -763,7 +769,7 @@ The key is the project root's real path (symlinks resolved; case-folded on a cas
 
 ### What it gates
 
-One decision per session, taken before these loaders run, and shared by every loader and every command that edits or checks these files. (The CLI still loads the project `.env` and `settings.json` earlier; they move in T4.) To name what it withholds, the MCP and ACP loaders parse an untrusted project's file; nothing in it is expanded, started or registered.
+One decision per session, taken before these loaders run, and shared by every loader and every command that edits or checks these files. (The CLI still reads the project `settings.json` earlier; it moves to the user's side in T4b. The project `.env` loads after the decision, §2.) To name what it withholds, the MCP and ACP loaders parse an untrusted project's file; nothing in it is expanded, started or registered.
 
 | Project resource | Loader | Untrusted |
 |---|---|---|
@@ -805,7 +811,7 @@ Another string raises `ValueError`, another type `TypeError`. An injected `mcp_r
 | `agentao doctor` | reads the record, never writes it |
 | `agentao trust revoke PATH` for a deleted or moved project | removes the entry saved under that path |
 
-`.env` is not in `GATED` yet: the CLI still loads it before the decision, and T4 adds it with the gate.
+The project root's `.env` is gated (T4): a project with only a `.env` asks, and every surface counts it. The prompt's details list its variable names, never their values. It loads once, when agentao starts, so `/trust` shows it as loaded, waiting for a restart or withheld, like MCP servers and plugins. In the home directory, `.env` is the user's own `~/.env` and is not gated.
 
 ---
 

@@ -404,11 +404,14 @@ class Agentao:
         self.project_trust: TrustDecision = session_decision(
             project_trust, self._working_directory, default="untrusted", caller="Agentao()",
         )
-        if bare_default and self.project_trust.resources:
+        # ``.env`` is not named: ``Agentao(...)`` never reads one, trusted or
+        # not (``build_from_environment`` does), so trusting would not load it.
+        skipped = [r for r in self.project_trust.resources if r != ".env"]
+        if bare_default and skipped:
             _logger.warning(
                 "Project resources not loaded for %s: %s. Pass project_trust=\"trusted\" "
                 "(or \"record\" to follow the user's trust record) to load them.",
-                self.project_trust.project_root, ", ".join(self.project_trust.resources),
+                self.project_trust.project_root, ", ".join(skipped),
             )
 
         # Host tool injection (registered during ``_wire_tooling``).

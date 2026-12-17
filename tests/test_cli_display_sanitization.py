@@ -115,7 +115,7 @@ def test_display_accepts_non_string_argument_values():
 
 @pytest.fixture
 def cli():
-    with patch("agentao.cli.app.safe_load_dotenv"), patch(
+    with patch("agentao.cli.app.load_env_files"), patch(
         "agentao.cli.subcommands._load_and_register_plugins"
     ), patch("agentao.cli.app.Agentao"):
         from agentao.cli import AgentaoCLI

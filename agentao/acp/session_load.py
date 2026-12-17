@@ -224,7 +224,8 @@ def handle_session_load(
     # The same per-session LLM resolution as ``session/new``: re-read now, so a
     # login completed while this server runs is seen, and ``auth_required``
     # when nothing is configured.
-    llm_config = default_factory_llm_config(server, cwd, agent_factory)
+    project_trust = session_project_trust(server, cwd, agent_factory)
+    llm_config = default_factory_llm_config(server, cwd, agent_factory, project_trust)
 
     # 4) Pull the persisted history off disk. ``OSError`` covers the missing
     #    /unreadable file, ``ValueError`` the corrupt or not-an-object one —
@@ -260,6 +261,7 @@ def handle_session_load(
         agent_factory=agent_factory,
         origin="session/load",
         llm_config=llm_config,
+        project_trust=project_trust,
     )
 
     # 9) ACP spec returns an (otherwise) empty result for session/load. We
@@ -284,6 +286,7 @@ def _instantiate_loaded_session(
     agent_factory: AgentFactory,
     origin: str,
     llm_config: Optional["ResolvedLLMConfig"] = None,
+    project_trust: Optional[Any] = None,
 ) -> AcpSessionState:
     """Build, replay, and register a session from persisted history.
 
@@ -347,7 +350,8 @@ def _instantiate_loaded_session(
     factory_kwargs: Dict[str, Any] = {}
     if llm_config is not None:
         factory_kwargs["llm_config"] = llm_config
-    project_trust = session_project_trust(server, cwd, agent_factory)
+    if project_trust is None:  # the one its LLM settings were resolved by, when given
+        project_trust = session_project_trust(server, cwd, agent_factory)
     if project_trust is not None:
         factory_kwargs["project_trust"] = project_trust
 
@@ -518,6 +522,7 @@ def resume_session_on_new(
     directive: ResumeDirective,
     agent_factory: AgentFactory,
     llm_config: Optional["ResolvedLLMConfig"] = None,
+    project_trust: Optional[Any] = None,
 ) -> Optional[Dict[str, Any]]:
     """Resume a persisted session in place of a fresh ``session/new``.
 
@@ -584,6 +589,7 @@ def resume_session_on_new(
         agent_factory=agent_factory,
         origin="resume",
         llm_config=llm_config,
+        project_trust=project_trust,
     )
 
     # Advertise the permission presets as ACP session modes, exactly as a

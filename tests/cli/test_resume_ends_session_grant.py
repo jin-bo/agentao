@@ -27,7 +27,7 @@ def cli(tmp_path, monkeypatch):
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
-    with patch("agentao.cli.app.safe_load_dotenv"), \
+    with patch("agentao.cli.app.load_env_files"), \
             patch("agentao.cli.subcommands._load_and_register_plugins"):
         from agentao.cli import AgentaoCLI
         cli = AgentaoCLI(agent_factory=partial(
