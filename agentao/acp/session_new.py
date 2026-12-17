@@ -174,7 +174,8 @@ def default_agent_factory(
 
 
 def default_factory_llm_config(
-    server: "AcpServer", cwd: Path, agent_factory: AgentFactory
+    server: "AcpServer", cwd: Path, agent_factory: AgentFactory,
+    project_trust: Optional[Any] = None,
 ) -> Optional["ResolvedLLMConfig"]:
     """Resolve a session's LLM configuration when the default factory builds it.
 
@@ -184,6 +185,10 @@ def default_factory_llm_config(
     there instead of reconnecting. Raises ``auth_required`` when nothing is
     configured (:func:`agentao.acp.llm_auth.resolve_session_llm`).
 
+    The project ``.env`` is a layer only when ``project_trust`` (the session's
+    decision, :func:`session_project_trust`) trusts the project; ``None``
+    takes it here.
+
     Returns ``None`` for a host-injected ``agent_factory``: that host owns its
     credentials, and this server neither checks nor replaces them.
     """
@@ -191,7 +196,9 @@ def default_factory_llm_config(
         return None
     from .llm_auth import resolve_session_llm
 
-    return resolve_session_llm(server, cwd)
+    if project_trust is None:
+        project_trust = session_project_trust(server, cwd, agent_factory)
+    return resolve_session_llm(server, cwd, project_trust=project_trust)
 
 
 def session_project_trust(
@@ -394,7 +401,10 @@ def handle_session_new(
 
     # Before the resume directive is consumed: an ``auth_required`` here must
     # leave it pending, so the retry after a login still resumes.
-    llm_config = default_factory_llm_config(server, cwd, agent_factory)
+    # One trust decision for the session, before its project ``.env`` is read
+    # for the LLM settings (design §5.4, §6.3).
+    project_trust = session_project_trust(server, cwd, agent_factory)
+    llm_config = default_factory_llm_config(server, cwd, agent_factory, project_trust)
 
     # Startup-resume seam: if the server was launched with ``--resume`` and
     # the one-shot directive is still pending, the *first* session/new
@@ -413,6 +423,7 @@ def handle_session_new(
             directive=directive,
             agent_factory=agent_factory,
             llm_config=llm_config,
+            project_trust=project_trust,
         )
         if resumed is not None:
             return resumed
@@ -456,7 +467,6 @@ def handle_session_new(
     factory_kwargs: Dict[str, Any] = {}
     if llm_config is not None:
         factory_kwargs["llm_config"] = llm_config
-    project_trust = session_project_trust(server, cwd, agent_factory)
     if project_trust is not None:
         factory_kwargs["project_trust"] = project_trust
 

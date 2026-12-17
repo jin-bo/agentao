@@ -39,10 +39,10 @@ GATED: Tuple[str, ...] = (
     # Listed so a project holding only this file is asked about, not ignored
     # while ``/trust`` says nothing needs trust.
     ".agentao/skills_config.json",
-    # Not ``.env`` yet: the CLI still loads it before the decision, so listing
-    # it would make every surface (prompt, ``/trust``, ``doctor``, the SDK
-    # warning) promise a protection the session does not have. T4 adds it
-    # together with the gate (design §8).
+    # The project root's ``.env`` (design §6.3): loaded only for a trusted
+    # project (``agentao._env.load_env_files``). In the home directory it is
+    # the user's own ``~/.env`` and is not listed.
+    ".env",
 )
 
 
@@ -174,15 +174,27 @@ def _same_dir(a: Path, b: Optional[Path]) -> bool:
         return False
 
 
+def is_user_home(path: Path) -> bool:
+    """Whether ``path`` is the user's home directory: real paths compared,
+    so a link resolves, and a path typed in another case on a
+    case-insensitive filesystem still matches. There ``.agentao`` and
+    ``.env`` are the user's own, never a project's."""
+    try:
+        return _same_dir(Path(os.path.realpath(path)), _home())
+    except OSError:
+        return False
+
+
 def gated_resources(root: Path) -> Tuple[str, ...]:
     """The gated paths that exist under ``root`` (links count: they are not
     followed). In the user's home, ``.agentao`` is the user's own
-    configuration, not a project's, and is not listed."""
-    home = _home()
-    in_home = _same_dir(Path(os.path.realpath(root)), home)
+    configuration, not a project's, and is not listed; nor is ``.env``,
+    which there is the user's own ``~/.env``."""
+    in_home = is_user_home(root)
     return tuple(
         rel for rel in GATED
-        if not (in_home and rel.startswith(".agentao/")) and os.path.lexists(root / rel)
+        if not (in_home and (rel.startswith(".agentao/") or rel == ".env"))
+        and os.path.lexists(root / rel)
     )
 
 

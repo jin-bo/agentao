@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
 
 from agentao import __version__ as AGENTAO_VERSION
 from agentao.embedding.llm_config import (
@@ -36,6 +36,7 @@ from .protocol import AUTH_REQUIRED, INTERNAL_ERROR
 from .server import JsonRpcHandlerError
 
 if TYPE_CHECKING:
+    from ..trust import TrustDecision
     from .server import AcpServer
 
 logger = logging.getLogger(__name__)
@@ -101,11 +102,14 @@ def _auth_required_message(
     return (
         f"{head} Run `{login_command()}` in a terminal (or set "
         f"{prefix}_API_KEY, {prefix}_BASE_URL and {prefix}_MODEL in the "
-        f"launch environment or the project .env), then reconnect."
+        f"launch environment, or in the project .env of a trusted project), "
+        f"then reconnect."
     )
 
 
-def resolve_session_llm(server: "AcpServer", cwd: Path) -> ResolvedLLMConfig:
+def resolve_session_llm(
+    server: "AcpServer", cwd: Path, *, project_trust: Optional["TrustDecision"] = None,
+) -> ResolvedLLMConfig:
     """Resolve a new or loaded session's LLM configuration.
 
     Raises :class:`JsonRpcHandlerError`: ``AUTH_REQUIRED`` when a required
@@ -114,7 +118,8 @@ def resolve_session_llm(server: "AcpServer", cwd: Path) -> ResolvedLLMConfig:
     reporting it as one would send the user round a loop.
     """
     try:
-        resolved = resolve_session_llm_config(cwd, launch_env=server.launch_env)
+        resolved = resolve_session_llm_config(
+            cwd, launch_env=server.launch_env, project_trust=project_trust)
         if not resolved.missing_fields():
             # Surface a malformed LLM_TEMPERATURE etc. here, as a config error,
             # rather than from inside the agent constructor as a bare -32603.

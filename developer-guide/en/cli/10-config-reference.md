@@ -6,7 +6,7 @@ This is a CLI-centric **index** to every config file the CLI reads. The schema r
 
 | File | Project path | User-global path | Used by | Schema reference |
 |------|--------------|------------------|---------|------------------|
-| **LLM credentials** | `.env` (cwd) | shell env | `/model`, `/provider`, `/temperature` | [§2](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#2-env--llm-provider-configuration) |
+| **LLM credentials** | project `.env` (trusted project only), `~/.env` | shell env | `/model`, `/provider`, `/temperature` | [§2](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#2-env--llm-provider-configuration) |
 | **Runtime settings** | `.agentao/settings.json` | — | `/mode` (persist), `/replay on/off` | [§3](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#3-agentaosettingsjson--runtime-mode--builtin-agents) |
 | **Permission rules** | — *(project file ignored)* | `~/.agentao/permissions.json` | `/mode`, `/permission`, tool confirmation UI | [§4](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#4-permissionsjson--tool-permission-rules) |
 | **Shell sandbox** | — *(project file ignored)* | `~/.agentao/sandbox.json` | `/sandbox` | [Part 6.2](/en/part-6/2-shell-sandbox) |
@@ -137,7 +137,7 @@ agentao trust revoke [PATH]     # back to undecided: asked again at the next sta
                                 # (also for a project directory since deleted or moved)
 ```
 
-A project's `.env` is not part of the decision yet: it still loads before it, so nothing lists it as withheld. In your home directory, `~/.agentao/` is your own configuration and never counts as a project's. `agentao trust status` exits `1` when `~/.agentao/trusted_projects.json` cannot be read.
+A project's `.env` is part of the decision: it loads only for a trusted project, after the prompt, and a project with only a `.env` asks too. The prompt's details list its variable names (so you can spot an `OPENAI_BASE_URL` pointing elsewhere), never their values. Your own `~/.env` loads in every project, under the project's; no other `.env` above the project is read, so move a key kept in a parent directory to `~/.env` or your shell. In your home directory, `~/.agentao/` and `~/.env` are your own configuration and never count as a project's. `agentao trust status` exits `1` when `~/.agentao/trusted_projects.json` cannot be read.
 
 **Without a prompt.** `agentao run` follows the saved decision and never asks. It names what it withheld on stderr and in the JSON `withheld` field, and runs on without it. `agentao run --trust-project` trusts the project for that run only and saves nothing; a spec file cannot grant it. An ACP server trusts only the roots its launcher names: `agentao --acp --stdio --trust-project PATH` (repeatable). A session whose `cwd` resolves to exactly one of those roots is trusted for that session; any other session follows the saved decision. Nothing a client sends can grant trust.
 

@@ -262,7 +262,7 @@ def cli(tmp_path, monkeypatch):
 
     from agentao.embedding import build_from_environment
 
-    with patch("agentao.cli.app.safe_load_dotenv"), \
+    with patch("agentao.cli.app.load_env_files"), \
             patch("agentao.cli.subcommands._load_and_register_plugins"):
         from agentao.cli import AgentaoCLI
         return AgentaoCLI(agent_factory=partial(

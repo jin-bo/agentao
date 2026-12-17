@@ -16,7 +16,7 @@
 
 | # | 配置面 | 项目路径 | 用户（全局）路径 | Loader | Feature 文档 |
 |---|---|---|---|---|---|
-| 1 | LLM 环境变量 | `.env`（cwd） | shell env | `dotenv.load_dotenv` → `discover_llm_kwargs` | —（参见 `.env.example`） |
+| 1 | LLM 环境变量 | 项目根目录 `.env`（仅限受信任项目）、`~/.env` | shell env | `_env.py::load_env_files` / `session_env` → `discover_llm_kwargs` | —（参见 `.env.example`） |
 | 2 | 运行模式 + 内置子代理 | `.agentao/settings.json` | — | `embedding/factory.py::_load_settings`、`plan/controller.py::_load_settings` | [开发者指南 5.4](../../developer-guide/zh/part-5/4-permissions.md) |
 | 3 | 工具权限规则 | — *（仅用户级；项目级文件被忽略）* | `~/.agentao/permissions.json` | `permissions.py::PermissionEngine` | [开发者指南 5.4](../../developer-guide/zh/part-5/4-permissions.md) |
 | 4 | MCP 服务器 | `.agentao/mcp.json` *（仅受信任项目，§12；仅可新增名字，不能覆盖用户级同名服务器）* | `~/.agentao/mcp.json` | `mcp/FileBackedMCPRegistry`（见 `mcp/config.py`） | `CLAUDE.md` § MCP |
@@ -54,7 +54,13 @@
 
 ## 2. `.env` — LLM provider 配置
 
-- **路径。** `<cwd>/.env`。在 `embedding/factory.py::build_from_environment` 的最前面通过 `dotenv.load_dotenv()` 加载。**ACP 服务端的 session 路径例外**（0.5.8）：那里只读取、不加载进进程环境，且只使用其中的 LLM 变量——见 §2a。
+- **路径。** 两个文件，由 `_env.py::load_env_files` 加载进 `os.environ`（CLI 的各个进程；`build_from_environment()` 不同，见下文），不覆盖环境里已有的非空变量（shell 优先，其次是项目，最后是用户文件）：
+  1. `<项目根目录>/.env`，**仅限受信任的项目**（§12，设计文档 §6.3）。项目根目录按 §12 解析，不是进程的 cwd：子目录里的 `.env` 不会被读取。
+  2. `~/.env`，用户自己的文件，在任何项目中都会读取。在主目录本身，`~/.env` 就是这个文件，从不算作项目的文件。ACP 服务端的会话不读取它（§2a），在主目录中启动的会话除外，那里它就是根目录的 `.env`。
+
+  **不再查找其他位置。** 0.5.27 之前，没有项目 `.env` 时会回退到 cwd 上层任一目录中最近的 `.env`（`find_dotenv`）；这一查找已删除，所以主目录以外的上层目录里的 `.env` 不再被读取。请把它移到 `~/.env`，或在 shell 中导出这些变量。
+- **时机。** CLI 先作出信任决定（需要时先询问），再加载这些文件；`agentao run`、`agentao doctor` 和 `agentao mcp login` 按记录决定（`agentao run --trust-project` 信任本次运行）。这些进程各自只服务一个项目。
+- **`build_from_environment()`**（`project_trust=`，默认 `"record"`）可能在一个进程中为多个项目调用，所以从不把项目的 `.env` 加载进 `os.environ`；它只把 `~/.env`（在任何项目中都是同一个文件）加载进去。受信任项目的 `.env` 按同样顺序叠加到该会话自己的映射中（`_env.py::session_env`），会话的 LLM 设置和 MCP `${VAR}` 引用从这个映射读取。其他读取进程环境的地方（web 工具的 key、`GITHUB_TOKEN`、子进程）只看到 shell 和 `~/.env`，与 ACP 路径相同。为不同项目先后或同时构造的 agent 永远看不到彼此的项目变量（设计文档 §6.3）。两个文件中的 `${VAR}` 引用与 CLI 中的解析方式相同：依据 shell（而不是 `~/.env`）和同一文件中先前设置的值，shell 优先。CLI 和 `agentao run` 把各自加载得到的环境传给工厂（`environment=`），所以每次构造只解析一遍这些文件。直接构造的 `Agentao(...)` 不读取任何 `.env`。**ACP 服务端的 session 路径例外**（0.5.8）：那里只在会话信任项目时读取项目 `.env`，不加载进进程环境，且只使用其中的 LLM 变量——见 §2a。
 - **Loader。** `embedding/factory.py::discover_llm_kwargs`。
 - **机制。** Provider 前缀化：`LLM_PROVIDER`（缺省 `OPENAI`）选定要读哪一组 `{PROVIDER}_API_KEY` / `{PROVIDER}_BASE_URL` / `{PROVIDER}_MODEL`，外加该块可选的 `{PROVIDER}_API_FORMAT`。
 
@@ -93,7 +99,7 @@
 
 只有 ACP 服务端（`agentao --acp`）的默认 session 路径读取这个文件；交互式 CLI、`agentao run` 和 `build_from_environment()` 都不读。每次 `session/new` / `session/load` 都会重新解析该 session 的 LLM 配置（`embedding/llm_config.py::resolve_session_llm_config`）：
 
-1. **三层，优先级从高到低：** 服务端的启动环境（启动时快照）→ session 的 `<cwd>/.env`（不向 `cwd` 上层查找；其中的 `${VAR}` 引用按启动环境快照展开，而不是当前的进程环境）→ `~/.agentao/llm.json`。任何一层里，空值或仅含空白的值都视为未设置。
+1. **三层，优先级从高到低：** 服务端的启动环境（启动时快照）→ session 的项目 `.env`，仅在会话信任该项目时读取（§12；位于从 `cwd` 解析出的项目根目录，从不向上层查找；其中的 `${VAR}` 引用按启动环境快照展开，而不是当前的进程环境）→ `~/.agentao/llm.json`。任何一层里，空值或仅含空白的值都视为未设置。
 2. **先选 provider：** 取最高一层里显式指定的（`LLM_PROVIDER`，或文件中的 `provider`），都没有则为 `OPENAI`。某一层是否有 API key 不参与选择。
 3. **再读字段：** 只针对选定的 provider，逐层读取 `{PROVIDER}_MODEL` 以及共用的 `LLM_*` 变量。文件只有在其 `provider` 与选定的一致时才参与。
 4. **key、base URL 与传输格式一起取：** `{PROVIDER}_API_KEY`、`{PROVIDER}_BASE_URL` 和 `{PROVIDER}_API_FORMAT` 都取自设置了 key 的最高一层。那一层没有 base URL 时视为缺失（`auth_required`），不从下层借用——这样给别的工具导出的 `OPENAI_API_KEY` 不会被发到你登录时填的网关地址；那一层没有格式时用默认传输格式——登录文件里的 `anthropic-messages` 不会套到项目的 OpenAI 兼容网关上。key、URL 和格式要放在同一处。
@@ -671,7 +677,7 @@ hook 的重入上限跟随产出该 continuation 的那条规则的契约 ——
 
 ### 约束的内容
 
-每个会话一个决定，在下列 loader 运行之前作出，所有 loader 以及编辑或检查这些文件的命令共用。（CLI 仍更早加载项目 `.env` 和 `settings.json`，T4 再迁移。）为了说出被暂缓的内容，MCP 和 ACP loader 会解析未受信任项目的文件，但其中的内容不会被展开、启动或注册。
+每个会话一个决定，在下列 loader 运行之前作出，所有 loader 以及编辑或检查这些文件的命令共用。（CLI 仍更早读取项目 `settings.json`，T4b 把它迁移到用户侧。项目 `.env` 在作出决定之后才加载，见 §2。）为了说出被暂缓的内容，MCP 和 ACP loader 会解析未受信任项目的文件，但其中的内容不会被展开、启动或注册。
 
 | 项目资源 | Loader | 未受信任时 |
 |---|---|---|
@@ -713,7 +719,7 @@ hook 的重入上限跟随产出该 continuation 的那条规则的契约 ——
 | `agentao doctor` | 只读信任记录，从不写入 |
 | 对已删除或移动的项目执行 `agentao trust revoke PATH` | 删除以该路径保存的条目 |
 
-`.env` 目前不在 `GATED` 中：CLI 仍在作出决定之前加载它，T4 会连同这道门一起加入。
+项目根目录的 `.env` 受信任约束（T4）：只有 `.env` 的项目也会询问，各处都会计入它。询问时的详情只列出变量名，从不显示值。它只在 agentao 启动时加载一次，所以 `/trust` 像对 MCP 服务器和插件一样，显示它已加载、等待重启或被暂缓。在主目录中，`.env` 是用户自己的 `~/.env`，不受约束。
 
 ---
 

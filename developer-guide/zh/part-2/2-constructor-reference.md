@@ -304,7 +304,7 @@ agent = build_from_environment(
 | 1 | 把 `working_directory` 解析成绝对路径并冻结。不传就是 `Path.cwd()`，嵌入宿主不应依赖它 | — |
 | 1a | 在加载任何受约束的项目文件（MCP、插件、ACP、skill）之前作出项目信任判断：项目根是 `wd` 往上最近一个含 `.agentao` 或 `.git` 的目录，决定来自 `~/.agentao/trusted_projects.json`。传 `project_trust=` 可自行决定（[项目信任](/zh/cli/10-config-reference#project-trust)） | 未受信任项目的 MCP 服务器、技能、插件和 ACP 服务器都不加载 |
 | 2 | 读 `<wd>/.agentao/settings.json` 里的工厂开关，例如 `agents.enable_builtin` | 文件格式不对时记日志并忽略 |
-| 3 | 把 `<wd>/.env` 载入 `os.environ`。没有这个文件时，从进程 cwd 往上找最近的 `.env`。环境里已有的非空变量优先 | — |
+| 3 | 把 `~/.env` 载入 `os.environ`。项目根目录的 `.env` 仅当项目受信任（`project_trust=`）时读取，放进该会话自己的环境映射，从不写入 `os.environ`：LLM 设置和 MCP `${VAR}` 引用从中读取，所以在一个进程中为不同项目构造的 agent 看不到彼此的变量。不再查找其他 `.env`。环境里已有的非空变量优先，其次是项目的。如果你已经自己加载好环境，传 `environment=`（一个映射）：工厂不再读取任何 `.env`，LLM 设置和 MCP `${VAR}` 的值都从它取，CLI 和 `agentao run` 就是这样做的 | `environment=` |
 | 4 | 读 LLM 设置：`LLM_PROVIDER`（默认 `OPENAI`）与 `{PROVIDER}_API_KEY` / `_BASE_URL` / `_MODEL` / `_API_FORMAT`，以及 `LLM_TEMPERATURE`、`LLM_MAX_TOKENS`、`LLM_EXTRA_BODY`、`LLM_PROMPT_CACHE`、`LLM_PROMPT_CACHE_TTL`。传了 `llm_client=` 就跳过 | `LLM_TEMPERATURE` / `LLM_MAX_TOKENS` 不是数字时抛错。`LLM_EXTRA_BODY` 有问题时警告并跳过 |
 | 5 | 读 `~/.agentao/permissions.json`，用其中规则构造 `PermissionEngine(project_root=wd, user_root=~/.agentao)`。文件里的 `shell` 块决定 shell 执行器 | **失败即关闭**：文件存在但读不了或不合法时抛 `PermissionConfigError`。若悄悄丢掉它，`deny` 规则会变成询问，对 `mcp_*` 工具甚至变成不提示。`<wd>/.agentao/permissions.json` 从不加载，只会警告 |
 | 6 | 接上可选子系统：`BackgroundTaskStore(persistence_dir=wd)`、`SandboxPolicy(project_root=wd)`、从 `settings.json` 的 `replay` 块读出的 `replay_config`，以及来自第 2 步的 `enable_builtin_agents` | replay 块格式不对时不启用 replay |

@@ -6,7 +6,7 @@ import math
 import os
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Set
 
 if TYPE_CHECKING:
     from ..trust import TrustDecision
@@ -353,6 +353,7 @@ def resolve_oauth(config: McpServerConfig) -> Optional[Dict[str, Any]]:
 
 def expand_env_vars(
     value: str, missing: Optional[List[str]] = None, *, empty_is_missing: bool = False,
+    env: Optional[Mapping[str, str]] = None,
 ) -> str:
     """Replace $VAR and ${VAR} references with environment values.
 
@@ -360,10 +361,14 @@ def expand_env_vars(
     when a list is given, so the caller can say which one it was. With
     ``empty_is_missing`` a variable set to ``""`` is reported too — a CI job
     that exports an unpopulated secret as ``TOKEN=`` fails the same way.
+    ``env`` is the mapping to read instead of ``os.environ`` (a session's,
+    :func:`agentao._env.session_env`).
     """
+    source = os.environ if env is None else env
+
     def _replace(m: re.Match) -> str:
         var_name = m.group(1) or m.group(2)
-        found = os.environ.get(var_name)
+        found = source.get(var_name)
         if missing is not None and (found is None or (empty_is_missing and found == "")):
             missing.append(var_name)
         return found or ""
@@ -381,7 +386,9 @@ class McpEnvVarError(ValueError):
     """A credential field of an MCP server config names an unset variable."""
 
 
-def _expand_config_env(config: McpServerConfig, name: str = "?") -> McpServerConfig:
+def _expand_config_env(
+    config: McpServerConfig, name: str = "?", env: Optional[Mapping[str, str]] = None,
+) -> McpServerConfig:
     """Expand env vars in a server config's string fields.
 
     An unset variable used to expand to ``""`` silently. In a header that is
@@ -400,19 +407,19 @@ def _expand_config_env(config: McpServerConfig, name: str = "?") -> McpServerCon
     # Expand env dict values
     if "env" in result and isinstance(result["env"], dict):
         result["env"] = {
-            k: expand_env_vars(v, other_missing) for k, v in result["env"].items()
+            k: expand_env_vars(v, other_missing, env=env) for k, v in result["env"].items()
         }
 
     # Expand header values
     if "headers" in result and isinstance(result["headers"], dict):
         result["headers"] = {
-            k: expand_env_vars(v, credential_missing, empty_is_missing=True)
+            k: expand_env_vars(v, credential_missing, empty_is_missing=True, env=env)
             for k, v in result["headers"].items()
         }
 
     # Expand command args
     if "args" in result and isinstance(result["args"], list):
-        result["args"] = [expand_env_vars(a, other_missing) for a in result["args"]]
+        result["args"] = [expand_env_vars(a, other_missing, env=env) for a in result["args"]]
 
     # Expand a pre-registered OAuth client secret (the only oauth value that
     # is a credential; the rest are identifiers and ports).
@@ -421,7 +428,7 @@ def _expand_config_env(config: McpServerConfig, name: str = "?") -> McpServerCon
         result["oauth"] = {
             **oauth,
             "client_secret": expand_env_vars(
-                oauth["client_secret"], credential_missing, empty_is_missing=True
+                oauth["client_secret"], credential_missing, empty_is_missing=True, env=env,
             ),
         }
 
@@ -542,8 +549,12 @@ def load_mcp_config(
     user_root: Optional[Path] = None,
     project_trust: Optional["TrustDecision"] = None,
     project_names: Optional[Set[str]] = None,
+    env: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, McpServerConfig]:
     """Load MCP server configs from user-scope and project-scope files.
+
+    ``$VAR`` references expand against ``env`` (a session's environment,
+    :func:`agentao._env.session_env`), else ``os.environ``.
 
     **Project servers load only for a trusted project** (design
     ``project-trust-gate.md``): ``project_trust`` is the session's decision;
@@ -623,7 +634,7 @@ def load_mcp_config(
             project_names.add(name)
 
     # Expand env vars in each server config
-    return {name: _expand_config_env(conf, name) for name, conf in servers.items()}
+    return {name: _expand_config_env(conf, name, env) for name, conf in servers.items()}
 
 
 def save_mcp_config(

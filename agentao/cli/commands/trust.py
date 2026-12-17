@@ -55,7 +55,9 @@ def session_load(cli: "AgentaoCLI", session):
         sm_trust = session
     skill_paths = {".agentao/skills", "skills", ".agentao/skills_config.json"}
     skills = bool(sm_trust.trusted) and bool(skill_paths & set(sm_trust.resources))
-    return SessionLoad(mcp=mcp, plugins=plugins, skills=skills, mcp_ignored=ignored)
+    # The project .env is loaded once, by the CLI at start (``load_env_files``).
+    env = getattr(cli, "_project_env_loaded", None) is True
+    return SessionLoad(mcp=mcp, plugins=plugins, skills=skills, mcp_ignored=ignored, env=env)
 
 
 def adopt_session_trust(cli: "AgentaoCLI", decision) -> None:
