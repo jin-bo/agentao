@@ -225,7 +225,11 @@ def test_truthful_reporting_phrase():
     prompt = agent._build_system_prompt()
     assert "Report outcomes accurately" in prompt
     assert "Never call incomplete work complete." in prompt
+    # #737: a tool call for another task does not show that the check ran.
     assert "Never imply a check that you did not run." in prompt
+    assert "Say you ran a check only if a tool ran that check in this session." in prompt
+    assert "Say the check passed only if the tool result shows that it passed." in prompt
+    assert "If you wrote a check but did not run it, label it 'Not run'." in prompt
     # #736: an equivalence claim is bounded by the checks that ran.
     assert "Say that two versions behave the same only as far as your checks show." in prompt
     assert "say which parts you did not check where you report the result" in prompt
