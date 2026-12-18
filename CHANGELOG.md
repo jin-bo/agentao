@@ -15,6 +15,8 @@ _Targeting 0.5.28. Add entries under the relevant heading as work lands._
 
 ### Fixed
 
+- **The system prompt now tells the agent when it can report that a check ran or passed** (#737). Reliability rule 6 keeps "Never imply a check that you did not run" and adds that the agent can say it ran a check only if a tool ran that specific check in the session. A tool call for a different task does not count. The agent can report success only if the tool result shows that the check passed. If the agent writes a check but does not run it, the prompt tells it to label the check "Not run".
+
 - **The agent checks the original code before it claims what that code did, or before it changes a failing test** (#736). In a reported session, the agent cited line numbers of a file it had since rewritten, without reading the file again. On that basis it removed a command's output, changed the test that caught the change, and reported the command as unchanged. Token usage and cache hits in that trace show no clear sign of context compaction, so wrong recall of code read earlier is the likely cause. The system prompt's Code Conventions now say: check cited lines in the version that you cite, read the file again if it changed after you read it, and check the callers when the behavior depends on them. They also say: when a test fails after your change, compare its expectation with the original behavior or the stated requirements before you change the test, and never change an assertion only to match your new code. Reliability rule 6 adds: say that two versions behave the same only as far as your checks show, and say which parts you did not check where you report the result. The new rules pass the ASD-STE100 linter with no findings.
 
 ## [0.5.27] — 2026-12-17
