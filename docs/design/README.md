@@ -52,8 +52,7 @@ When a doc's status changes, update the frontmatter in both twins and move its l
 - [host-fs-policy](host-fs-policy.md) · `proposal` — a path-domain write boundary over the single filesystem chokepoint, shell included.
 - [tool-selection-eval](tool-selection-eval.md) · `proposal` — measure whether the wrong-tool rate rises with tool count (tool-search trigger 2), separating selection from contract failures.
 - [host-dx-primitives](host-dx-primitives.md) · `proposal` — a typed `tool_from_function` adapter for hosts; not approved.
-- [project-trust-gate](project-trust-gate.md) · `proposal` — untrusted by default: project MCP servers, plugins, ACP servers, skills and `.env` wait for the user's trust in the project directory, recorded on their side; every project setting moves there too; instructions still load. Compared with Pi Project Trust in §9.
-- [agent-definition-trust-line](agent-definition-trust-line.zh.md) *(zh only)* · `proposal` — project agent definitions are not an escalation; decided B + C: a built-in name is kept and fields are checked (B, for 0.5.27); the executable surfaces moved to project-trust-gate.
+- [project-trust-gate](project-trust-gate.md) · `partial` 0.5.27 — untrusted by default: project MCP servers, plugins, ACP servers, skills and `.env` wait for the user's trust in the project directory, recorded on their side; every project setting moves there too; instructions still load (T5 open). Compared with Pi Project Trust in §9.
 - [llm-api-adapters](llm-api-adapters.md) · `partial` 0.5.3 — wire adapters under `LLMClient`; Anthropic Messages and OpenAI Responses shipped, native Gemini not authorized.
 - [background-subagent-wake](background-subagent-wake.md) · `partial` 0.5.7 — deliver background sub-agent results without a sleep loop; the ACP client gate is still open.
 - [tool-result-media](tool-result-media.md) · `partial` 0.5.25 — MCP tool images reach the next request (opt-in `"images": true`); P3 not started.
@@ -67,6 +66,7 @@ When a doc's status changes, update the frontmatter in both twins and move its l
 
 ## Shipped · 已发布 (`shipped`)
 
+- [agent-definition-trust-line](agent-definition-trust-line.zh.md) *(zh only)* · 0.5.27 — project agent definitions are not an escalation; decided B + C: a built-in name is kept and fields are checked (B); the executable surfaces moved to project-trust-gate.
 - [llm-cache-diagnostics](llm-cache-diagnostics.md) · 0.5.26 — what a reader needs to explain a cache miss: tool digest, served model, reported cache counts, replay Δ marks.
 - [mcp-tool-schema-compat](mcp-tool-schema-compat.md) · 0.5.26 — the probe, check and rule table for MCP tool schemas a provider rejects.
 - [skill-body-in-history](skill-body-in-history.md) · 0.5.18 — a local skill's body goes into history once instead of every request's tail.

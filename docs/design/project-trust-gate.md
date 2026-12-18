@@ -1,10 +1,11 @@
 ---
-status: proposal
+status: partial
+shipped_in: "0.5.27"
 ---
 
 # Project trust gate
 
-**Status:** proposal, revision 5 (2026-12-15). Revision 5 replaces the per-entry fingerprints of
+**Status:** partial: T1–T4 shipped in 0.5.27; T5 is open. Revision 5 (2026-12-15). Revision 5 replaces the per-entry fingerprints of
 revisions 3 and 4 with **trust per project directory**, as in Pi Project Trust, after a review
 found them out of proportion to the problem (§6.12). T1 is rewritten to match, T2 and T3 are
 implemented, and so are T4's `.env` gate (T4a) and the settings migration (T4b) (§8); T5 is not. T2 merges only together with T3 (§6.11). The maintainer has decided the principle (§2) and the open questions (§6). It ranks above the small agent-definition fixes that shipped

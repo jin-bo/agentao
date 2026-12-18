@@ -1,10 +1,11 @@
 ---
-status: proposal
+status: shipped
+shipped_in: "0.5.27"
 ---
 
 # 项目级 `.agentao/` 的信任线（待决）
 
-**状态：** 待决，**尚未修改产品代码**。2026-08-21 从 `codex-subagent-v2-vs-agentao.zh.md` 的对照评审里发现，
+**状态：** 已随 0.5.27 发布：方案 B 在本文实现，方案 C 由 [project-trust-gate](project-trust-gate.zh.md) 实现（T1–T4）。最初的记录如下：待决，尚未修改产品代码。2026-08-21 从 `codex-subagent-v2-vs-agentao.zh.md` 的对照评审里发现，
 最初只讨论 agent 定义。2026-12-14 按维护者要求逐项复核后，范围扩大：agent 定义本身不构成提权，但同一
 `.agentao/` 目录下另有两个面会在会话启动时执行仓库提供的命令，没有任何确认。英文孪生待写。
 **锚点：** agentao `main@28c5805b`。
@@ -63,7 +64,7 @@ status: proposal
 
 维护者**不接受**项目 `.agentao/` 默认受信任，选择 **B + C**：
 
-- **B 已实现**（待提交）：项目定义与内置 agent 同名时保留内置并告警（按工具名比较）；`max_turns` 上限 100；
+- **B 已实现**，随 0.5.27 发布：项目定义与内置 agent 同名时保留内置并告警（按工具名比较）；`max_turns` 上限 100；
   `temperature` 必须是 `[0, 2]` 内的有限数字；插件 agent 同样校验；读不了的定义会告警。见 `agents/manager.py`
   模块 docstring、CHANGELOG `[Unreleased]`、开发者指南 cli/11。
 - **C 另立设计文档**：[project-trust-gate](project-trust-gate.zh.md)，`proposal`，评审通过后再实施，安全优先级
