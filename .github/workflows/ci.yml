@@ -324,7 +324,7 @@ jobs:
   # already runs on Linux and Windows.
   macos:
     name: Test · macOS sandbox · Python 3.12
-    runs-on: macos-latest
+    runs-on: macos-15
 
     steps:
       - uses: actions/checkout@v5
