@@ -16,6 +16,8 @@
 
 → **[5.7 插件 Hooks](/zh/part-5/7-plugin-hooks)** — `hooks.json` 规则、8 个事件、command vs prompt、`StopHookResult`、`matched_rule_count == 0` 静默规则。事件 payload 参考见 **[4.2 AgentEvent](/zh/part-4/2-agent-events)**。
 
+→ **[核对模型声称运行过的测试](/zh/part-5/7-plugin-hooks#check-claims)** · `examples/check-claims`
+
 ### …把 Agent 输出流式推到浏览器
 
 → **[4.4 构建流式 UI](/zh/part-4/4-streaming-ui)** — SSE 和 WebSocket 双模板、用 `loop.call_soon_threadsafe` 跨线程桥接、keep-alive 帧。配合 **[2.7 FastAPI / Flask](/zh/part-2/7-fastapi-flask-embed)** 拿到可直接复制的生产 endpoint。

@@ -473,6 +473,57 @@ Reasoning models occasionally stop with an empty assistant message. Catch it wit
 Even if the hook returns `hook_blocking_error`, `outcome` is always `"allow"` — that's the observe-only contract. If you need "alert on overly frequent compaction", have the hook ship data to an external metrics system and let *that* trigger the alert. **Don't** expect the hook itself to stop compaction.
 :::
 
+### 5 · Check claims about test runs {#check-claims}
+
+An agent searches for a file with `find` and then says “All tests passed.” How can a plugin ask for a correction? The [check-claims example](https://github.com/jin-bo/agentao/tree/main/examples/check-claims) keeps a short record of the current turn. The plugin decides which claims to check.
+
+From the repository root on a POSIX system with Python 3.10+ on `PATH` as `python3`, run the offline test first. It scripts the model replies and uses real shell commands and hook processes. The second command loads the example for one interactive session.
+
+```bash
+uv run python -m pytest -q tests/test_check_claims_example.py
+uv run agentao --plugin-dir "$PWD/examples/check-claims"
+```
+
+For a configured model, you can also use `uv run agentao --plugin-dir "$PWD/examples/check-claims" run --prompt "Report which checks you ran."` Review the plugin before loading it. Each handler runs a local command.
+
+#### How the hooks share evidence
+
+The example uses the nested `claude-code@profile-1` format in [hooks.json](https://github.com/jin-bo/agentao/blob/main/examples/check-claims/hooks/hooks.json). Each handler runs the same [Python script](https://github.com/jin-bo/agentao/blob/main/examples/check-claims/check_claims.py) in a new process. It reads one JSON object from stdin.
+
+| Event | Action |
+|---|---|
+| `UserPromptSubmit` | Start an empty log for this session. A Stop reentry keeps the same log. |
+| `PostToolUse` | Classify the command in memory. Append one record with `call: "ok"` and a separate check result. |
+| `PostToolUseFailure` | Record `call: "error"` and `check: "unknown"`. Omit the error text. |
+| `Stop` | Compare `last_assistant_message` with the records. Ask once for a correction if evidence is missing. |
+
+A failing `pytest` can produce this record. The profile calls the shell tool `Bash`. The executor sees a normal return, while the shell reports the failure **after** stdout and stderr.
+
+```json
+{"tool_use_id":"call-1","tool_name":"Bash","kind":"test","call":"ok","check":"failed","summary":"Exit code: 1"}
+```
+
+This supports “I ran the tests.” It does not support “All tests passed.” A timeout, a launch error or a background start leaves the result unknown. A foreground `python -c` can support a claim about a code check. Only a recognized pytest command supports a claim about a test run.
+
+For “All tests passed,” the plugin uses the latest recognized pytest result in this turn. A passing rerun supersedes a failure. A later file search does not change the result. The plugin cannot tell whether the rerun covered the same tests.
+
+Compound commands such as `cd pkg && pytest` count as `other`. If this is the only run, the plugin asks for a correction even when pytest passed. Use a single command such as `pytest pkg` when it runs the same tests.
+
+On the first unsupported claim, the script writes a decision to stdout. The model gets the reason as a follow-up.
+
+```json
+{"decision":"block","reason":"This turn lacks evidence for your check claim. Correct the answer. Say what ran, what failed and what you could not verify."}
+```
+
+When `stop_hook_active` is true, the script lets the turn finish even if the model repeats the claim. A correction cannot retract text that a client already displayed.
+
+#### Storage and limits
+
+- The script hashes `session_id` for the filename under `$CLAUDE_PLUGIN_DATA/turns`. It creates the directory with mode `0700` and files with `0600`. It appends one JSON line per call. It never copies raw arguments, output or errors into the log.
+- The script deletes the log when it allows Stop or receives `SessionEnd`. At `SessionStart` it removes logs older than 24 hours. Use one active turn per session. The example relies on hook order and needs no `prompt_id`.
+- The detector recognizes a few English and Chinese phrases and simple pytest and Python commands. It can miss paraphrases, flag quotations or mistake an unrelated run for evidence. It cannot verify assertion counts. Adapt `command_kind` and `needs_correction` to your workload.
+- Denied calls, turn cancellations and sub-agent calls can leave no evidence. The profile omits `turn_end_reason`. The default ACP server does not load this plugin. Use the interactive CLI or `agentao run`.
+
 ---
 
 → Next stop: [Part 6 · Security & Production Deployment](/en/part-6/) — once hooks, permissions, and tools are in place, shipping the whole stack to real users is its own set of problems.

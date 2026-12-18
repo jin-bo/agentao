@@ -1,0 +1,23 @@
+{
+  "contract": "claude-code@profile-1",
+  "hooks": {
+    "UserPromptSubmit": [
+      {"hooks": [{"type": "command", "command": "python3", "args": ["-I", "${CLAUDE_PLUGIN_ROOT}/check_claims.py"]}]}
+    ],
+    "PostToolUse": [
+      {"hooks": [{"type": "command", "command": "python3", "args": ["-I", "${CLAUDE_PLUGIN_ROOT}/check_claims.py"]}]}
+    ],
+    "PostToolUseFailure": [
+      {"hooks": [{"type": "command", "command": "python3", "args": ["-I", "${CLAUDE_PLUGIN_ROOT}/check_claims.py"]}]}
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "python3", "args": ["-I", "${CLAUDE_PLUGIN_ROOT}/check_claims.py"]}]}
+    ],
+    "SessionStart": [
+      {"hooks": [{"type": "command", "command": "python3", "args": ["-I", "${CLAUDE_PLUGIN_ROOT}/check_claims.py"]}]}
+    ],
+    "SessionEnd": [
+      {"hooks": [{"type": "command", "command": "python3", "args": ["-I", "${CLAUDE_PLUGIN_ROOT}/check_claims.py"]}]}
+    ]
+  }
+}
