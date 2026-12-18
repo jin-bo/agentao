@@ -1,12 +1,16 @@
 ---
-status: proposal
+status: deferred
 ---
 
 # Tool-selection accuracy eval: does the model pick worse as the tool list grows?
 
-**Status:** proposal, revision 5 (2026-12-14, after three reviews). M1 and M2 are built
+**Status:** deferred after M3 (2026-12-17); reopens when a product need calls for a
+larger experiment. Revision 5 (2026-12-14, after three reviews). M1 and M2 are built
 (§3.10, §3.11): the dataset, tools, harness, scoring and the runner with its dry run.
-No paid run has been made. From the
+M3 ran on 2026-12-17 (`qwen4-max` and
+`deepseek-v4-1-flash-261214`, 30 runs each): no wrong first tool; the tables are in
+[tool-search](tool-search.md) §Measurement. M4 and M5 are deferred (maintainer,
+2026-12-17): no clear product need for a larger experiment. From the
 pi-mono 2026-12-13 pull (pi `7bfd08bd2`, `packages/evals/evals/codemode-tools.eval.ts`).
 Twin: [tool-selection-eval.zh.md](tool-selection-eval.zh.md). Revision 2 fixes the
 expected answer (revision 1 ported pi's generator with Python integers and got a
@@ -20,8 +24,8 @@ and the pool order. §7 lists each change.
 [tool-search](tool-search.md) waits for one of three triggers. Its 2026-10-03
 measurement settled what tool definitions **cost** (92 tools, 17,838 tokens) but left
 trigger 2 open: *"an observed selection-accuracy regression (eval evidence: the
-wrong-tool rate rises with tool count)"*. Nobody has measured it, so the decision rests
-on cost alone.
+wrong-tool rate rises with tool count)"*. Until M3 (2026-12-17) nobody had
+measured it, so the decision rested on cost alone.
 
 A wrong answer from a large tool list has two different causes, and they have
 different fixes:
@@ -485,9 +489,9 @@ not in size. A control at a fixed token budget waits for a positive signal.
 | M0 | This revision | no |
 | M1 | Dataset, tools, tiers, hermetic agent, attribution, statistics, offline tests (**built**) | no |
 | M2 | Runner, dry run: isolation, tool counts, measured token budget (**built**) | no |
-| M3 | First look: 5 runs × 3 tiers × 2 languages = 30 runs; observations only, never a decision | yes |
-| M4 | Decision run: 30 × 2 tiers × 2 languages = 120 runs on the primary set (180 with `M`) | yes |
-| M5 | Independent repetition of M4, another day | yes |
+| M3 | First look: 5 runs × 3 tiers × 2 languages = 30 runs; observations only, never a decision (**run 2026-12-17**, two models) | yes |
+| M4 | Decision run: 30 × 2 tiers × 2 languages = 120 runs on the primary set (180 with `M`); **deferred** 2026-12-17 | yes |
+| M5 | Independent repetition of M4, another day; **deferred** 2026-12-17 | yes |
 
 M4 + M5 on the primary set are 240 runs; with `M`, 360; with the `parameters` variant
 in full as well, 720. Each stage starts only when the previous one is reviewed.

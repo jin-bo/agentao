@@ -50,7 +50,6 @@ When a doc's status changes, update the frontmatter in both twins and move its l
 ## Open work · 进行中与提案 (`proposal` · `partial` · `deferred`)
 
 - [host-fs-policy](host-fs-policy.md) · `proposal` — a path-domain write boundary over the single filesystem chokepoint, shell included.
-- [tool-selection-eval](tool-selection-eval.md) · `proposal` — measure whether the wrong-tool rate rises with tool count (tool-search trigger 2), separating selection from contract failures.
 - [host-dx-primitives](host-dx-primitives.md) · `proposal` — a typed `tool_from_function` adapter for hosts; not approved.
 - [project-trust-gate](project-trust-gate.md) · `partial` 0.5.27 — untrusted by default: project MCP servers, plugins, ACP servers, skills and `.env` wait for the user's trust in the project directory, recorded on their side; every project setting moves there too; instructions still load (T5 open). Compared with Pi Project Trust in §9.
 - [llm-api-adapters](llm-api-adapters.md) · `partial` 0.5.3 — wire adapters under `LLMClient`; Anthropic Messages and OpenAI Responses shipped, native Gemini not authorized.
@@ -60,6 +59,7 @@ When a doc's status changes, update the frontmatter in both twins and move its l
 - [acp-server-conformance-review](acp-server-conformance-review.md) · `partial` 0.4.16 — ACP server against ACP v1: gaps G1–G6, three closed.
 - [deepchat-acp-patch-revision](deepchat-acp-patch-revision.md) · `partial` 0.4.8 — what of a DeepChat ACP patch to upstream; only PR-7 is open, gated on the fork.
 - [tool-search](tool-search.md) · `deferred` — deferred-loading tool discovery; waits for a trigger.
+- [tool-selection-eval](tool-selection-eval.md) · `deferred` — measure whether the wrong-tool rate rises with tool count (tool-search trigger 2), separating selection from contract failures; M3 saw no selection error, M4/M5 deferred.
 - [metacognitive-boundary](metacognitive-boundary.md) · `deferred` — the self-vs-project boundary as a host-injectable protocol.
 - [system-prompt-profile](system-prompt-profile.md) · `deferred` — a host-injectable collaboration posture; use `project_instructions` instead for now.
 - [code-mode-ptc-review](code-mode-ptc-review.zh.md) *(zh only)* · `deferred` — Code Mode / programmatic tool calling across four peers; not started until there is demand.
