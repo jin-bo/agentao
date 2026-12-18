@@ -5,9 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased]
-
-_Targeting 0.5.27. Add entries under the relevant heading as work lands._
+## [0.5.27] — 2026-12-17
 
 ### Added
 
@@ -29,8 +27,6 @@ _Targeting 0.5.27. Add entries under the relevant heading as work lands._
   - **Project settings are yours, and a project's `.agentao/settings.json` is no longer read** (T4b). A checked-in `{"mode": "full-access"}` used to start the CLI in full access, and the file's `agents`, `replay`, `goal` and `background_agents` applied in every project, trusted or not. These settings now live in `~/.agentao/project_settings.json`, one entry per project directory; `/mode` and `/replay on|off` save there, and `build_from_environment()` (so `agentao run`, ACP and SDK hosts) reads `agents.enable_builtin` and `replay` from there. **Upgrading:** the first interactive start in a project that has a `settings.json` keeps only a `"mode": "read-only"`, saved on your side unless you already saved a valid mode for that project, so no restriction is loosened; a `"full-access"` is not copied (the session starts in `workspace-write`; run `/mode full-access` to save it), and every other field is named as ignored, with the command or file that saves it. The note appears once, and the project file is left as it is. `agentao doctor` reports your settings file and names an ignored project file. A `/replay` or `/mode` save refuses, leaving the file unchanged, when `project_settings.json` cannot be read; the file is swapped in whole (`0600`), never written in place.
 
 - **A project agent definition can no longer use a built-in agent's name.** A `.agentao/agents/*.md` file named `generalist` or `codebase-investigator` (also with `_` for `-`) used to replace the built-in silently when the built-ins were on (`agents.enable_builtin`), with its own prompt, tools and model, and to run under that name when they were off. Such a file is now ignored whether or not the built-ins are on, with a warning in `agentao.log`; rename the project agent to keep it. A definition's `max_turns` is now capped at 100 (a larger value is lowered; one that is not a positive integer becomes 15, where `0` and negative values used to be accepted), and its `temperature` must be a finite number in `[0, 2]` (anything else is ignored and the parent's temperature is used; an unparseable value used to drop the whole definition without a word). Plugin agents get the same field checks. A definition that cannot be read is now reported in `agentao.log` instead of skipped silently. `AgentManager.load_warnings` lists what loading refused or corrected.
-
-### Fixed
 
 ## [0.5.26] — 2026-12-14
 

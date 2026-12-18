@@ -1,10 +1,11 @@
 ---
-status: proposal
+status: partial
+shipped_in: "0.5.27"
 ---
 
 # 项目信任门
 
-**状态：** 提案，第 5 版（2026-12-15）。第 5 版把第 3、4 版的逐条指纹改为**按项目目录授权**，与 Pi Project Trust
+**状态：** 部分已发布：T1–T4 随 0.5.27 发布，T5 仍开放。第 5 版（2026-12-15）。第 5 版把第 3、4 版的逐条指纹改为**按项目目录授权**，与 Pi Project Trust
 相同，因为评审认为逐条指纹与要解决的问题不相称（§6.12）。T1 已按此重写，T2、T3、T4 的 `.env` 门（T4a）和设置迁移（T4b）已实现（§8）；T5 尚未实现。T2 只与 T3 一起合并（§6.11）。维护者已定下
 原则（§2）和待决问题（§6）。
 （[agent-definition-trust-line](agent-definition-trust-line.zh.md) 的方案 B）。
