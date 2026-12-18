@@ -16,6 +16,8 @@
 
 → **[5.7 Plugin Hooks](/en/part-5/7-plugin-hooks)** — `hooks.json` rules, 8 events, command vs. prompt, `StopHookResult`, and the `matched_rule_count == 0` silent rule. Event payload reference lives in **[4.2 AgentEvent](/en/part-4/2-agent-events)**.
 
+→ **[Check claims about test runs](/en/part-5/7-plugin-hooks#check-claims)** · `examples/check-claims`
+
 ### …stream agent output to a browser
 
 → **[4.4 Streaming UI](/en/part-4/4-streaming-ui)** — SSE and WebSocket templates, thread / event-loop bridge with `loop.call_soon_threadsafe`, keep-alive frames. Pair with **[2.7 FastAPI / Flask](/en/part-2/7-fastapi-flask-embed)** for a copy-paste production endpoint.

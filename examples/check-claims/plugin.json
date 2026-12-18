@@ -1,0 +1,5 @@
+{
+  "name": "check-claims",
+  "version": "0.1.0",
+  "description": "Ask once for a correction when the turn lacks evidence for a test claim."
+}
