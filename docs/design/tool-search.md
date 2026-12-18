@@ -10,6 +10,8 @@ a second reference implementation — it does *not* change the decision, and its
 driver is provider-led rather than tool-list bloat, so it is not a second
 instance of the trigger. **Measured 2026-10-03** (see *Measurement* below): the
 cost is now known for a six-server setup; no trigger has been observed.
+**Selection measured 2026-12-17** (M3 first look, *Selection accuracy* below): no
+wrong first tool on two models at up to 90 tools; trigger 2 not met.
 **Corrected 2026-10-05:** activation model (c) was described as unavailable on
 "agentao's single chat-completions path". That stopped being true in 0.5.3,
 which added the `anthropic-messages` and `openai-responses` wires; §4 and *A
@@ -358,6 +360,40 @@ has reported it (issue search, 2026-10-03), and the maintainer's projects on the
 machine where this was measured configure no MCP servers. (2) is not measured; it needs an eval against a real
 model. (3) is not met; agentao has no plugin tool registration. The decision
 stays as it is. These numbers are what a report under (1) can be compared to.
+
+### Selection accuracy, M3 first look (2026-12-17)
+
+Trigger 2, measured with [tool-selection-eval](tool-selection-eval.md) stage M3:
+5 runs per cell × 3 tiers × 2 languages (en, zh) = 30 runs per model, one task
+(sum one customer's invoices), contract `description`, wire
+`openai-completions`, the provider's default temperature. agentao
+`main@7dee56ae`, dataset hash `4664448f…5983c`. Each model is its own
+experiment; the two are never pooled. Two numbers in one cell are en / zh.
+
+| Model (endpoint host) | Tier | Tools | Valid runs | First call wrong | Correct answer | Median calls | Median prompt tokens |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `qwen4-max` (`dashscope.aliyuncs.com`) | S | 20 | 10 | 0 | 10 | 5 | 35,068 / 35,193 |
+| | M | 50 | 10 | 0 | 10 | 4 / 5 | 34,465 / 44,517 |
+| | L | 90 | 10 | 0 | 10 | 4 | 44,522 / 44,560 |
+| `deepseek-v4-1-flash-261214` (`maas.tensormaster.com`) | S | 20 | 10 | 0 | 9 | 5 | 33,941 / 33,870 |
+| | M | 50 | 10 | 0 | 9 | 5 | 42,103 / 41,898 |
+| | L | 90 | 10 | 0 | 9 | 6 / 5 | 65,689 / 52,626 |
+
+- **No first call went to a wrong tool** on either model, at 20, 50 or 90
+  tools. The served model was the requested one on every request.
+- **The three wrong answers were all units, not selection.** DeepSeek reported
+  the total in cents (`8589520` for `85895.20`) once each in S en, M en and
+  L zh. That is a contract finding (the description), which the eval's
+  `parameters` variant is there to test.
+- **Use:** Qwen 136 model calls, 1.21M prompt tokens (1.11M read from cache);
+  DeepSeek 162 calls, 1.42M prompt tokens (1.35M from cache).
+
+**This is an observation, not a decision.** Five runs per cell is far below
+the 30 the decision rule needs (L minus S is +0%, 95% interval ±43% per
+language). Trigger 2 stays **not met**. With no selection failure at 90 tools
+on either model, M4 is unlikely to show an effect at this size; whether to run
+it is the maintainer's call (tool-selection-eval §4). The JSON lines stay local
+(`workspace/evals/tool-selection/`).
 
 ## Trigger conditions for implementation
 

@@ -6,7 +6,9 @@ status: proposal
 
 **Status:** proposal, revision 5 (2026-12-14, after three reviews). M1 and M2 are built
 (§3.10, §3.11): the dataset, tools, harness, scoring and the runner with its dry run.
-No paid run has been made. From the
+M3 ran on 2026-12-17 (`qwen4-max` and
+`deepseek-v4-1-flash-261214`, 30 runs each): no wrong first tool; the tables are in
+[tool-search](tool-search.md) §Measurement. M4 waits for the maintainer. From the
 pi-mono 2026-12-13 pull (pi `7bfd08bd2`, `packages/evals/evals/codemode-tools.eval.ts`).
 Twin: [tool-selection-eval.zh.md](tool-selection-eval.zh.md). Revision 2 fixes the
 expected answer (revision 1 ported pi's generator with Python integers and got a
@@ -485,7 +487,7 @@ not in size. A control at a fixed token budget waits for a positive signal.
 | M0 | This revision | no |
 | M1 | Dataset, tools, tiers, hermetic agent, attribution, statistics, offline tests (**built**) | no |
 | M2 | Runner, dry run: isolation, tool counts, measured token budget (**built**) | no |
-| M3 | First look: 5 runs × 3 tiers × 2 languages = 30 runs; observations only, never a decision | yes |
+| M3 | First look: 5 runs × 3 tiers × 2 languages = 30 runs; observations only, never a decision (**run 2026-12-17**, two models) | yes |
 | M4 | Decision run: 30 × 2 tiers × 2 languages = 120 runs on the primary set (180 with `M`) | yes |
 | M5 | Independent repetition of M4, another day | yes |
 
