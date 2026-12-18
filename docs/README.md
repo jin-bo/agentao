@@ -93,7 +93,7 @@ Architecture decisions, host-facing contracts, cross-repo reviews, and implement
 | [design/embedded-host-contract.md](design/embedded-host-contract.md) | Host-facing harness contract: schema discipline, event stream, CLI vs harness boundary |
 | [design/embedding-vs-acp.md](design/embedding-vs-acp.md) | Which surface to use: in-process embed vs ACP server vs ACP client |
 | [design/metacognitive-boundary.md](design/metacognitive-boundary.md) | Host-injectable self-vs-project boundary protocol |
-| [design/stop-hook-turn-tool-calls.md](design/stop-hook-turn-tool-calls.md) | Letting a Stop hook check the final answer against the turn's tool calls (#737): hook ledger recipe, minted `prompt_id`, ACP gap. Draft |
+| [design/stop-hook-turn-tool-calls.md](design/stop-hook-turn-tool-calls.md) | Letting a Stop hook check the final answer against the turn's tool calls (#737): hook ledger recipe, minted `prompt_id`, ACP gap. Proposal; step 1 merged (#749) |
 | [design/codex-reverse-review.md](design/codex-reverse-review.md) | Reverse review of Codex changes: adopt / done / defer |
 | [design/compaction-orchestration-plan.md](design/compaction-orchestration-plan.md) | Six-PR plan converging the five compaction entry points behind one coordinator (`.zh.md` twin). Reviewed twelve times; **implemented 2026-08-24** — all six PRs merged (#187–#192), unreleased |
 

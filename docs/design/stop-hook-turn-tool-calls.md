@@ -1,10 +1,10 @@
 ---
-status: draft
+status: proposal
 ---
 
 # Letting a Stop hook see the turn's tool calls
 
-**Status:** Draft, not yet implemented. Written 2026-12-18, revised after review the same day.
+**Status:** Proposal. Written 2026-12-18, revised after review the same day. Step 1 (the recipe and example plugin) merged in #749, unreleased; steps 2 and 3 are open.
 **Audience:** agentao maintainers; plugin authors who want to check a final answer against what the agent did.
 **Origin:** #737 (the agent said six assertions passed, but no tool executed code). The prompt half of #737 is PR #746.
 **Companion:** `stop-hook-turn-tool-calls.zh.md`.

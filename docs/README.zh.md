@@ -89,7 +89,7 @@ Schema 快照已 check-in。任何改变 wire form 的 model 变更必须在同�
 | [design/embedded-host-contract.md](design/embedded-host-contract.md) | 宿主面 harness 合约：schema 纪律、事件流、CLI 与 harness 边界 |
 | [design/embedding-vs-acp.md](design/embedding-vs-acp.md) | 该用哪一面：in-process 嵌入 vs ACP 服务端 vs ACP 客户端 |
 | [design/metacognitive-boundary.md](design/metacognitive-boundary.md) | 宿主可注入的"自我 vs 项目"边界协议 |
-| [design/stop-hook-turn-tool-calls.md](design/stop-hook-turn-tool-calls.md) | 让 Stop hook 对照本轮工具调用检查最终回答（#737）：hook 台账示例、生成 `prompt_id`、ACP 缺口。草案 |
+| [design/stop-hook-turn-tool-calls.md](design/stop-hook-turn-tool-calls.md) | 让 Stop hook 对照本轮工具调用检查最终回答（#737）：hook 台账示例、生成 `prompt_id`、ACP 缺口。提案；第 1 步已合并（#749） |
 | [design/codex-reverse-review.md](design/codex-reverse-review.md) | Codex 变更的反向评审：采纳 / 已完成 / 暂缓 |
 
 ## 发布与迁移
