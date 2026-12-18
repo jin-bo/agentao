@@ -226,7 +226,23 @@ def test_truthful_reporting_phrase():
     assert "Report outcomes accurately" in prompt
     assert "Never call incomplete work complete." in prompt
     assert "Never imply a check that you did not run." in prompt
+    # #736: an equivalence claim is bounded by the checks that ran.
+    assert "Claim equivalence only to the extent your checks establish it." in prompt
+    assert "state what remains unverified where you report the result" in prompt
     print("✅ Truthful reporting clause present")
+
+
+def test_original_behavior_and_failing_test_rules():
+    """Code Conventions pins the two #736 rules: verify the exact version you
+    cite (and its callers), and do not bend a failing test to the new code."""
+    agent = _make_agent()
+    prompt = agent._build_system_prompt()
+    conventions = prompt.split("## Code Conventions", 1)[1].split("\n## ", 1)[0]
+    assert "verify the relevant lines in the exact version you refer to" in conventions
+    assert "Read them again if the file has changed since you read it." in conventions
+    assert "Check the callers when the behavior depends on them." in conventions
+    assert "If a test fails after your change, check its expectation" in conventions
+    assert "Never change an assertion only to match your implementation." in conventions
 
 
 def test_collaborator_phrase():

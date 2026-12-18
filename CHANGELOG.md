@@ -15,6 +15,8 @@ _Targeting 0.5.28. Add entries under the relevant heading as work lands._
 
 ### Fixed
 
+- **The agent checks the original code before it claims what that code did, or before it changes a failing test** (#736). In a reported session, the agent cited line numbers of a file it had since rewritten, without reading the file again. On that basis it removed a command's output, changed the test that caught the change, and reported the command as unchanged. Token usage and cache hits in that trace show no clear sign of context compaction, so wrong recall of code read earlier is the likely cause. The system prompt's Code Conventions now say: verify the cited lines in the exact version you refer to, read them again if the file has changed, and check the callers when the behavior depends on them. They also say: when a test fails after your change, check its expectation against the original behavior or the stated requirements before you change it, and never change an assertion only to match your implementation. Reliability rule 6 adds: claim equivalence only as far as your checks show it, and state what is unverified where you report the result.
+
 ## [0.5.27] — 2026-12-17
 
 ### Added
