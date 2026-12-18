@@ -30,6 +30,10 @@
 | D | [`data-workbench/`](./data-workbench/) | 数据分析工作台 | Python · DuckDB · matplotlib | `uv run python -m src.workbench` |
 | E | [`batch-scheduler/`](./batch-scheduler/) | 夜间定时任务 | Python · cron / CronJob | `uv run python -m src.daily_digest` |
 
+## 示例插件
+
+[`check-claims/`](./check-claims/README.zh.md) 对照本轮工具结果，核对模型声称运行过的测试。见 [§5.7 第 5 个示例](../developer-guide/zh/part-5/7-plugin-hooks.md)。
+
 ## 单文件演示
 
 | 文件 | 演示内容 | 启动 |

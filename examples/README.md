@@ -30,6 +30,10 @@ Eight minimum-shape samples that run end-to-end against a fake LLM (or a scripte
 | D | [`data-workbench/`](./data-workbench/) | Data analysis workbench | Python · DuckDB · matplotlib | `uv run python -m src.workbench` |
 | E | [`batch-scheduler/`](./batch-scheduler/) | Nightly scheduled job | Python · cron / CronJob | `uv run python -m src.daily_digest` |
 
+## Example plugin
+
+[`check-claims/`](./check-claims/) compares claims about test runs with this turn's tool results. See [§5.7, recipe 5](../developer-guide/en/part-5/7-plugin-hooks.md).
+
 ## Single-file demos
 
 | File | What it shows | Run |
