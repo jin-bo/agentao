@@ -366,7 +366,7 @@ Hook 调度也会被 replay 子系统记录。默认捕获 hook 元数据（事�
 
 ### 整个 hooks 文件失败
 
-插件的 hooks 配置整体失败时，插件加载在注册任何东西之前就停止。整体失败指：声明的文件不存在，文件不是合法 JSON 或顶层不是对象，`contract` 不认识或与条目不符。CLI 不会启动，ACP 会话失败，`agentao run` 以退出码 `1` 结束（0.5.28，#760）。单条被跳过的规则仍只是警告，所以为 Claude Code 编写的 hooks 仍能加载。详见[配置参考 §11](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#11-插件-hooks--hookshooksjson)。
+插件的 hooks 配置整体失败时，插件加载在注册任何东西之前就停止。整体失败指：声明的文件不存在，文件不是合法 JSON 或顶层不是对象，`contract` 不认识或与条目不符。CLI 不会启动，ACP 会话失败，`agentao run` 以退出码 `1` 结束（0.5.28，#760）。单条被跳过的规则仍只是警告，所以为 Claude Code 编写的 hooks 仍能加载。带 hook 的插件中有 skill 或 agent 无法加载时，同样停止启动（#761）；不带 hook 的插件这样失败时整体跳过，会话继续。详见[配置参考 §11](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#11-插件-hooks--hookshooksjson)。
 
 ### 不执行的 hook 类型
 

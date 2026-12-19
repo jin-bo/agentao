@@ -25,7 +25,7 @@ hooks) is a separate question: ``docs/design/project-trust-gate.md``.
 import logging
 import math
 from pathlib import Path
-from typing import AbstractSet, Any, Callable, Dict, List, Optional, TYPE_CHECKING
+from typing import AbstractSet, Any, Callable, Dict, Iterable, List, Optional, TYPE_CHECKING
 
 from agentao.frontmatter import parse_frontmatter
 
@@ -91,7 +91,7 @@ def _temperature(raw: Any, source: str, warn: Callable[[str], None]) -> Optional
 
 if TYPE_CHECKING:
     # Declared here, not at module scope: the plugin subsystem is an
-    # optional dependency, so ``register_plugin_agents`` keeps its real
+    # optional dependency, so ``plugin_agent_errors`` keeps its real
     # import inside the function body. Without these the string
     # annotations on that method name types that nothing ever binds, so
     # no static checker can resolve them (ruff F821).
@@ -197,6 +197,25 @@ class AgentManager:
     # Plugin agent registration
     # ------------------------------------------------------------------
 
+    def plugin_agent_errors(
+        self,
+        agent_defs: "list[PluginAgentDefinition]",
+        taken: "Iterable[str]" = (),
+    ) -> "list[PluginLoadError]":
+        """The errors :meth:`register_plugin_agents` would return for
+        *agent_defs*, without registering anything.
+
+        *taken* holds names that are not registered yet but will be (earlier
+        plugins of the same load), so a loader can check every plugin before
+        it registers any (#761).
+        """
+        from agentao.plugins.agents import validate_no_external_collisions
+
+        plugin_name = agent_defs[0].plugin_name if agent_defs else ""
+        return validate_no_external_collisions(
+            plugin_name, agent_defs, set(self.definitions.keys()) | set(taken)
+        )
+
     def register_plugin_agents(
         self,
         agent_defs: "list[PluginAgentDefinition]",
@@ -204,18 +223,12 @@ class AgentManager:
         """Register plugin-provided agent definitions.
 
         Returns a list of collision errors.  If the list is non-empty the
-        caller should treat the plugin as failed.
+        caller should treat the plugin as failed, and nothing was registered.
 
         Imports are deferred to avoid a hard dependency when the plugin
         subsystem is not installed.
         """
-        from agentao.plugins.agents import validate_no_external_collisions
-        from agentao.plugins.models import PluginAgentDefinition, PluginLoadError
-
-        plugin_name = agent_defs[0].plugin_name if agent_defs else ""
-        errors = validate_no_external_collisions(
-            plugin_name, agent_defs, set(self.definitions.keys())
-        )
+        errors = self.plugin_agent_errors(agent_defs)
         if errors:
             return errors
 

@@ -8,7 +8,7 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from agentao.frontmatter import parse_frontmatter
 
@@ -1207,6 +1207,41 @@ class SkillManager:
     # Plugin skill registration
     # ------------------------------------------------------------------
 
+    def plugin_skill_errors(
+        self,
+        entries: "list[PluginSkillEntry]",
+        taken: "Iterable[str]" = (),
+    ) -> "list[PluginLoadError]":
+        """The errors :meth:`register_plugin_skills` would return for
+        *entries*, without registering anything.
+
+        *taken* holds names that are not registered yet but will be (earlier
+        plugins of the same load), so a loader can check every plugin before
+        it registers any (#761).
+        """
+        from agentao.plugins.models import PluginLoadError
+        from agentao.plugins.skills import validate_no_external_collisions
+
+        errors = validate_no_external_collisions(
+            entries[0].plugin_name if entries else "",
+            entries,
+            set(self.available_skills.keys()) | set(taken),
+        )
+        if errors:
+            return errors
+        return [
+            PluginLoadError(
+                plugin_name=e.plugin_name,
+                message=(
+                    f"Plugin skill '{e.runtime_name}' uses the "
+                    f"'{MCP_SKILL_PREFIX}' prefix, which is reserved for "
+                    "skills served by MCP servers"
+                ),
+            )
+            for e in entries
+            if e.runtime_name.startswith(MCP_SKILL_PREFIX)
+        ]
+
     def register_plugin_skills(
         self,
         entries: "list[PluginSkillEntry]",
@@ -1214,35 +1249,14 @@ class SkillManager:
         """Register plugin-provided skill entries.
 
         Returns a list of collision errors.  If the list is non-empty the
-        caller should treat the plugin as failed.
+        caller should treat the plugin as failed, and nothing was registered.
 
         Imports are deferred to avoid a hard dependency when the plugin
         subsystem is not installed.
         """
-        from agentao.plugins.models import PluginLoadError, PluginSkillEntry
-        from agentao.plugins.skills import validate_no_external_collisions
-
-        errors = validate_no_external_collisions(
-            entries[0].plugin_name if entries else "",
-            entries,
-            set(self.available_skills.keys()),
-        )
+        errors = self.plugin_skill_errors(entries)
         if errors:
             return errors
-        reserved = [e for e in entries if e.runtime_name.startswith(MCP_SKILL_PREFIX)]
-        if reserved:
-            return [
-                PluginLoadError(
-                    plugin_name=e.plugin_name,
-                    message=(
-                        f"Plugin skill '{e.runtime_name}' uses the "
-                        f"'{MCP_SKILL_PREFIX}' prefix, which is reserved for "
-                        "skills served by MCP servers"
-                    ),
-                )
-                for e in reserved
-            ]
-
         for entry in entries:
             self.available_skills[entry.runtime_name] = {
                 "name": entry.runtime_name,

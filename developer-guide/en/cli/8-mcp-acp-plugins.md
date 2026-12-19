@@ -501,14 +501,14 @@ Hooks loaded at startup: 2 rule(s)
 Hook parser warnings at startup (skipped entries and notes):
   - [audit] (hooks) Unsupported hook event 'NotARealEvent' — skipped
 
-Plugins not loaded (their hooks are absent):
+Plugins not loaded:
   - broken (/repo/.agentao/plugins/local/broken)
       skill resolution error: [broken] Command 'x' has neither 'source' nor 'content'
 ```
 
 - Each hook shows its event, matcher, type and plugin with its root. The command, arguments, prompt and URL are never shown. Reasons go through secret redaction.
 - *Hook parser warnings* list the hook entries the parser refused (an unsupported event or hook type, a malformed entry), and its notes on entries it kept (a default timeout, a matcher compared as literal text).
-- *Plugins not loaded* names plugins whose skill or agent resolution or registration failed. None of their hooks load. Plugin discovery errors and warnings follow.
+- *Plugins not loaded* names plugins without hooks whose skill or agent resolution or registration failed. None of their parts load: no skill, agent, MCP server or hook. A plugin **with** hooks that fails the same way does not get here: the session does not start (0.5.28, #761). Plugin discovery errors and warnings follow.
 - Opening the view runs no hook and reads no file. Changes on disk show after a restart.
 
 ### When to use

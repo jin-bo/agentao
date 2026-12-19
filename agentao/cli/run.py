@@ -992,12 +992,13 @@ def _run_pipeline_with_token(
                 )
 
         _report_withheld(agent, warnings)
-        # A plugin's own failure (discovery, a skill or agent that does not
-        # resolve or register, an MCP name clash, a bad ``hooks.json``) is
-        # caught inside the loader and does not raise. An exception that
-        # escapes it leaves a half-loaded agent: skills and agents registered,
-        # hook rules not yet installed, so a guard hook would be silently
-        # missing. Fail closed, as the interactive CLI and ACP do (#757).
+        # A plugin failure that cannot cost a hook (discovery, an MCP name
+        # clash, a skill or agent that does not load in a plugin without
+        # hooks) is caught inside the loader and does not raise. A hooks file
+        # that fails as a whole (#760) or a skill or agent that does not load
+        # in a plugin with hooks (#761) raises ``PluginFailClosedError``; any
+        # other exception would leave a half-loaded agent. Fail closed on
+        # either, as the interactive CLI and ACP do (#757).
         try:
             _load_and_register_plugins(agent)
         except Exception as exc:
