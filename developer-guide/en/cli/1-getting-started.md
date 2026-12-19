@@ -5,7 +5,7 @@ The minimum loop is four commands: launch, chat, end-and-start-fresh, exit. Once
 ## Launch
 
 ```bash
-uv run agentao
+uv run --extra cli agentao
 # or
 ./run.sh
 ```

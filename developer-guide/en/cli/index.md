@@ -5,12 +5,11 @@ Agentao ships with a terminal-first interface — `agentao` in your shell, with 
 ## Install in 60 seconds
 
 ```bash
-# Clone or install
-uv sync                  # installs the project
+# From a source checkout
 cp .env.example .env     # paste your OPENAI_API_KEY
 
 # Start the agent
-uv run agentao
+uv run --extra cli agentao
 # or:  ./run.sh
 ```
 
