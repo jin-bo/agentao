@@ -420,11 +420,11 @@ def test_an_exception_escaping_the_loader_fails_the_session(tmp_path, no_mcp, mo
     assert _log(_user_plugins(), "user-hooks") == []  # no SessionStart ran
 
 
-def test_a_skill_failure_is_in_the_report(tmp_path, no_mcp, monkeypatch):
+def test_a_skill_failure_without_hooks_is_in_the_report(tmp_path, no_mcp, monkeypatch):
     from agentao.skills.manager import SkillManager
 
     root = _project(tmp_path, trusted=True)
-    d = _plugin(_user_plugins(), "bad-skill", skill="ok-skill")
+    d = _plugin(_user_plugins(), "bad-skill", events=(), skill="ok-skill")
     monkeypatch.setattr(SkillManager, "register_plugin_skills", lambda self, entries: ["name taken"])
     server = _server()
 
@@ -433,8 +433,23 @@ def test_a_skill_failure_is_in_the_report(tmp_path, no_mcp, monkeypatch):
     report = _state(server, sid).plugin_load_report
     assert report.failures == [("bad-skill", "skill registration failed: name taken")]
     assert ("bad-skill", str(d), False) in report.plugins
-    assert not report.hook_rules  # an inactive plugin loads no hooks
-    assert _log(_user_plugins(), "bad-skill") == []
+    assert not report.hook_rules
+
+
+def test_a_skill_failure_with_hooks_fails_the_session(tmp_path, no_mcp, monkeypatch):
+    """A plugin with hooks whose skill does not register fails closed (#761)."""
+    from agentao.embedding.plugins.register import PluginLoadFailClosedError
+    from agentao.skills.manager import SkillManager
+
+    root = _project(tmp_path, trusted=True)
+    _plugin(_user_plugins(), "bad-skill", skill="ok-skill")
+    monkeypatch.setattr(SkillManager, "register_plugin_skills", lambda self, entries: ["name taken"])
+    server = _server()
+
+    with pytest.raises(PluginLoadFailClosedError, match="name taken"):
+        _new(server, root)
+    assert not server.sessions._sessions
+    assert _log(_user_plugins(), "bad-skill") == []  # no SessionStart ran
 
 
 def _plugin_skill_name(server: AcpServer, sid: str) -> str:

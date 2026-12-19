@@ -376,7 +376,7 @@ This is a known limit, not a fix: sub-agent hook dispatch is not implemented.
 
 ### A hooks file that fails as a whole
 
-If a plugin's hooks configuration fails as a whole, the plugin load stops before anything is registered. A whole-file failure is a declared file that is missing, a file that is not valid JSON or whose top level is not an object, or an unknown or mismatched `contract`. The CLI does not start, the ACP session fails, and `agentao run` exits `1` (0.5.28, #760). A single skipped rule is still a warning, so hooks written for Claude Code keep loading. Details: [configuration reference §11](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#11-plugin-hooks--hookshooksjson).
+If a plugin's hooks configuration fails as a whole, the plugin load stops before anything is registered. A whole-file failure is a declared file that is missing, a file that is not valid JSON or whose top level is not an object, or an unknown or mismatched `contract`. The CLI does not start, the ACP session fails, and `agentao run` exits `1` (0.5.28, #760). A single skipped rule is still a warning, so hooks written for Claude Code keep loading. A plugin with hooks also stops the start when one of its skills or agents does not load (#761); a plugin without hooks that fails this way is skipped whole and the session goes on. Details: [configuration reference §11](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#11-plugin-hooks--hookshooksjson).
 
 ### Hook types that don't run
 

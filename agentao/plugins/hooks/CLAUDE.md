@@ -16,6 +16,8 @@ There are eight events: `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `User
 
 **A whole-file failure fails closed; a skipped rule does not** (#760). `parse_*_checked` and `resolve_plugin_hook_rules` report a whole-file failure as its own value (never by matching warning text). `embedding/plugins/register.py::register_plugins` parses all hooks first and raises `PluginHookConfigError` before anything registers. Never turn a per-rule skip (an unsupported event or type) into a failure: hooks files written for Claude Code rely on it.
 
+**A plugin with hooks loads whole or fails closed** (#761). `register_plugins` resolves and checks every plugin's skills and agents (`SkillManager.plugin_skill_errors`, `AgentManager.plugin_agent_errors`) before it registers any. A failure in a plugin with at least one `is_supported` rule raises `PluginLoadFailClosedError`; a plugin without one is recorded in `report.failures` and skipped whole. Both errors derive from `PluginFailClosedError`. Do not count a skipped rule as a hook here either.
+
 **The two contracts:**
 - `agentao-v1` is **frozen**. Gate every behaviour change on the contract, and test both halves.
 - `claude-code@profile-1` is an **enumerated capability profile** (`_profile.py`, data).

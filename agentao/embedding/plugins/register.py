@@ -5,14 +5,38 @@ CLI and ``agentao run`` (through ``cli/subcommands.py::_load_and_register_plugin
 the ACP default factory, and hosts that build their own agent
 (``docs/design/acp-plugins.md``).
 
-A plugin is one unit. A skill or agent failure makes the plugin inactive, so
-none of its hooks load. A hooks source that fails as a whole (a declared file
-missing, a file that is not JSON, an unknown contract) raises
-:class:`PluginHookConfigError` before anything is registered (#760): going on
-would run the plugin without hooks its author shipped, a guard among them. An MCP merge error (a server name already taken) drops
+A plugin is one unit: it loads whole or not at all. The loader parses every
+plugin's hooks, then resolves and checks every plugin's skills and agents, and
+only then registers anything. Two failures stop the load with the agent
+unchanged, because going on would run a plugin without the hooks its author
+shipped, a guard among them:
+
+* a hooks source that fails as a whole (a declared file missing, a file that
+  is not JSON, an unknown contract) raises :class:`PluginHookConfigError`
+  (#760);
+* a skill or agent that does not resolve or would not register, in a plugin
+  with at least one supported hook rule, raises
+  :class:`PluginLoadFailClosedError` (#761).
+
+The same skill or agent failure in a plugin without hooks is recorded in
+:attr:`PluginLoadReport.failures` and the plugin is skipped whole: none of its
+skills, agents, MCP servers or hooks load, and the other plugins do. Both
+errors derive from :class:`PluginFailClosedError`.
+
+The check runs on the managers' ``plugin_skill_errors`` /
+``plugin_agent_errors`` when they have them. A registration can still fail
+after the check only with a manager that lacks them (a host's own). Then a
+plugin with hooks still raises, but what was registered before stays on the
+agent (the CLI, ``agentao run`` and ACP discard the agent on any loader
+error), and a plugin without hooks whose agent fails keeps the skills it
+registered.
+
+Not covered: a plugin that discovery drops (a broken ``plugin.json``, a path
+outside its root) is in :attr:`PluginLoadReport.discovery_errors` and its
+hooks are never read; an MCP merge error (a server name already taken) drops
 all of that plugin's servers and is recorded in
-:attr:`PluginLoadReport.mcp_errors`; the plugin's other parts still load, as
-they always have.
+:attr:`PluginLoadReport.mcp_errors`, while its skills, agents and hooks still
+load, as they always have.
 
 Project trust is the agent's own decision (``agent.project_trust``):
 ``PluginManager`` withholds a project's plugins when it is not trusted.
@@ -27,24 +51,52 @@ from typing import Any, Dict, Iterable, List, Tuple
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["PluginHookConfigError", "PluginLoadReport", "register_plugins"]
+__all__ = [
+    "PluginFailClosedError",
+    "PluginHookConfigError",
+    "PluginLoadFailClosedError",
+    "PluginLoadReport",
+    "register_plugins",
+]
 
 
-class PluginHookConfigError(RuntimeError):
-    """A plugin's hooks configuration failed to load as a whole (#760).
+class PluginFailClosedError(RuntimeError):
+    """A plugin failure that ends the load, so no plugin runs without the
+    hooks it ships (#760, #761).
 
-    Raised by :func:`register_plugins` before it registers anything, so the
-    agent is unchanged. Every surface fails closed on it: the CLI does not
-    start, ACP fails the session, ``agentao run`` exits ``1``. ``failures``
-    holds ``(plugin_name, plugin_root, reason)`` for each failed source.
+    Every surface fails closed on it: the CLI does not start, ACP fails the
+    session, ``agentao run`` exits ``1``. ``failures`` holds
+    ``(plugin_name, plugin_root, reason)`` for each failure.
     """
+
+    _summary = "plugin load failed"
 
     def __init__(self, failures: List[Tuple[str, str, str]]) -> None:
         self.failures = list(failures)
         lines = [f"plugin '{name}' ({root}): {reason}" for name, root, reason in self.failures]
-        super().__init__(
-            "plugin hooks configuration could not be loaded: " + "; ".join(lines)
-        )
+        super().__init__(f"{self._summary}: " + "; ".join(lines))
+
+
+class PluginHookConfigError(PluginFailClosedError):
+    """A plugin's hooks configuration failed to load as a whole (#760).
+
+    Raised by :func:`register_plugins` before it registers anything, so the
+    agent is unchanged.
+    """
+
+    _summary = "plugin hooks configuration could not be loaded"
+
+
+class PluginLoadFailClosedError(PluginFailClosedError):
+    """A plugin with hooks has a skill or agent that did not load (#761).
+
+    Raised by :func:`register_plugins`. When the pre-registration check
+    finds it, nothing is registered and the agent is unchanged. When a
+    registration fails only afterwards (a host's own manager), the plugins
+    registered before it stay on the agent, which the caller discards.
+    """
+
+    _summary = "a plugin with hooks could not be loaded"
 
 
 @dataclass
@@ -53,8 +105,9 @@ class PluginLoadReport:
 
     ``plugins`` holds ``(name, root, loaded)`` for every discovered plugin.
     ``failures`` holds ``(plugin_name, reason)`` for each skill or agent
-    resolution or registration failure: a plugin with one is not active, so
-    none of its hooks load. ``discovery_warnings`` and ``discovery_errors``
+    resolution or registration failure of a plugin without hooks: such a
+    plugin is skipped whole (a plugin with hooks raises
+    :class:`PluginLoadFailClosedError` instead). ``discovery_warnings`` and ``discovery_errors``
     come from the plugin manager. ``hook_rules`` are the rules the runtime
     dispatches, and ``hook_warnings`` the parse warnings for skipped entries.
     ``mcp_errors`` holds a ``PluginLoadError`` for each plugin whose MCP
@@ -167,51 +220,100 @@ def register_plugins(agent: Any, *, inline_dirs: Iterable[Path] = ()) -> PluginL
     if hook_failures:
         raise PluginHookConfigError(hook_failures)
 
+    def _has_hooks(plugin: Any) -> bool:
+        return any(r.is_supported for r in parsed_hooks[plugin.name][0])
+
+    # Resolve and check every plugin's skills and agents before anything
+    # registers (#761). Names an accepted plugin will register count as taken
+    # for the plugins after it; a failed plugin takes none.
+    skill_check = getattr(agent.skill_manager, "plugin_skill_errors", None)
+    agent_check = getattr(agent.agent_manager, "plugin_agent_errors", None)
+    taken_skills: set = set()
+    taken_agents: set = set()
     failed_plugins: set = set()
+    plugin_failures: Dict[str, List[str]] = {}
+    resolved: Dict[str, Tuple[List[Any], List[Any]]] = {}
     for plugin in loaded:
-        entries, warnings, errors = resolve_plugin_entries(plugin)
-        if not errors and entries:
-            try:
-                reg_errors = agent.skill_manager.register_plugin_skills(entries)
-                for err in reg_errors:
-                    logger.warning("Plugin skill registration failed: %s", err)
-                    report.failures.append((plugin.name, f"skill registration failed: {err}"))
-                if reg_errors:
-                    failed_plugins.add(plugin.name)
-            except Exception as exc:
-                logger.warning("Plugin skill registration error for '%s': %s", plugin.name, exc)
-                report.failures.append((plugin.name, f"skill registration error: {exc}"))
-                failed_plugins.add(plugin.name)
-        if errors:
+        reasons: List[str] = []
+        entries, _warnings, errors = resolve_plugin_entries(plugin)
+        reasons.extend(f"skill resolution error: {err}" for err in errors)
+        defs, _warnings, errors = resolve_plugin_agents(plugin)
+        reasons.extend(f"agent resolution error: {err}" for err in errors)
+        if not reasons:
+            if entries and callable(skill_check):
+                reasons.extend(
+                    f"skill registration failed: {err}"
+                    for err in skill_check(entries, taken_skills)
+                )
+            if defs and callable(agent_check):
+                reasons.extend(
+                    f"agent registration failed: {err}"
+                    for err in agent_check(defs, taken_agents)
+                )
+        if reasons:
             failed_plugins.add(plugin.name)
-        for err in errors:
-            logger.warning("Plugin skill resolution error: %s", err)
-            report.failures.append((plugin.name, f"skill resolution error: {err}"))
+            plugin_failures[plugin.name] = reasons
+        else:
+            taken_skills.update(e.runtime_name for e in entries)
+            taken_agents.update(d.runtime_name for d in defs)
+            resolved[plugin.name] = (entries, defs)
+
+    def _fail(plugin: Any, reasons: List[str]) -> None:
+        """Record a failed plugin, or end the load if it has hooks."""
+        failed_plugins.add(plugin.name)
+        if _has_hooks(plugin):
+            raise PluginLoadFailClosedError(
+                [(plugin.name, str(plugin.root_path), r) for r in reasons]
+            )
+        for reason in reasons:
+            logger.warning("Plugin '%s' not loaded: %s", plugin.name, reason)
+            report.failures.append((plugin.name, reason))
+
+    fail_closed = [
+        (plugin.name, str(plugin.root_path), reason)
+        for plugin in loaded
+        if plugin.name in plugin_failures and _has_hooks(plugin)
+        for reason in plugin_failures[plugin.name]
+    ]
+    if fail_closed:
+        raise PluginLoadFailClosedError(fail_closed)
+    for plugin in loaded:
+        if plugin.name in plugin_failures:
+            _fail(plugin, plugin_failures[plugin.name])
+
+    # Register. After the check this fails only with a host's own manager; a
+    # plugin that fails here is skipped whole, or ends the load if it has
+    # hooks. Skills of every plugin first, then agents, as before.
+    for plugin in loaded:
+        if plugin.name in failed_plugins:
+            continue
+        entries, _defs = resolved[plugin.name]
+        if not entries:
+            continue
+        try:
+            reg_errors = agent.skill_manager.register_plugin_skills(entries)
+        except Exception as exc:
+            _fail(plugin, [f"skill registration error: {exc}"])
+            continue
+        if reg_errors:
+            _fail(plugin, [f"skill registration failed: {err}" for err in reg_errors])
 
     _agents_added = False
     for plugin in loaded:
         if plugin.name in failed_plugins:
             continue
-        defs, warnings, errors = resolve_plugin_agents(plugin)
-        if not errors and defs:
-            try:
-                reg_errors = agent.agent_manager.register_plugin_agents(defs)
-                for err in reg_errors:
-                    logger.warning("Plugin agent registration failed: %s", err)
-                    report.failures.append((plugin.name, f"agent registration failed: {err}"))
-                if reg_errors:
-                    failed_plugins.add(plugin.name)
-                else:
-                    _agents_added = True
-            except Exception as exc:
-                logger.warning("Plugin agent registration error for '%s': %s", plugin.name, exc)
-                report.failures.append((plugin.name, f"agent registration error: {exc}"))
-                failed_plugins.add(plugin.name)
-        if errors:
-            failed_plugins.add(plugin.name)
-        for err in errors:
-            logger.warning("Plugin agent resolution error: %s", err)
-            report.failures.append((plugin.name, f"agent resolution error: {err}"))
+        _entries, defs = resolved[plugin.name]
+        if not defs:
+            continue
+        try:
+            reg_errors = agent.agent_manager.register_plugin_agents(defs)
+        except Exception as exc:
+            _fail(plugin, [f"agent registration error: {exc}"])
+            continue
+        if reg_errors:
+            _fail(plugin, [f"agent registration failed: {err}" for err in reg_errors])
+        else:
+            _agents_added = True
 
     if _agents_added:
         agent._register_agent_tools()
