@@ -548,6 +548,8 @@ agentao 在一个 turn 的八个位置执行的 shell 命令。这个文件随�
 handler，单独告警，所以一处笔误不会让一份能用的文件整体失效。显式的 `"contract"` 键可覆盖自动识别；取值
 不认识则禁用该文件。
 
+**整个文件失败时停止启动（0.5.28，#760）。** 以下情况导致整个文件失败：声明的 hooks 文件不存在，文件无法读取或不是合法 JSON，顶层不是对象，`"contract"` 不认识，条目与 contract 或彼此之间不一致。内联 `hooks` 对象中的同类错误同样算。任何一种都会在注册任何东西之前结束插件加载，所以插件绝不会在缺少它自带的 hook 时运行。交互式 CLI 不会启动，ACP 会话失败，`agentao run` 以退出码 `1` 结束，错误信息为 `plugin load failed: plugin hooks configuration could not be loaded: …`，并给出插件名、目录和原因。被跳过的**单条规则**仍只是警告：agentao 未实现的事件、`http` / `agent` handler、`Stop` 上的 `prompt`。所以为 Claude Code 编写的 hooks 文件仍能加载。
+
 | 契约 | 形状 | 状态 |
 |---|---|---|
 | `agentao-v1` | 扁平：handler 直接挂在事件数组下 | **冻结。** 行为与 0.4.21 之前完全一致 |

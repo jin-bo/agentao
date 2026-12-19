@@ -627,6 +627,8 @@ with neither key is a malformed handler and is warned about individually, so one
 typo cannot disable a working file. An explicit `"contract"` key overrides the
 detection; an unknown value disables the file.
 
+**A file that fails as a whole stops the start (0.5.28, #760).** These fail the whole file: a declared hooks file that does not exist, a file that cannot be read or is not valid JSON, a top level that is not an object, an unknown `"contract"`, and entries that disagree with the contract or with each other. The same errors in an inline `hooks` object count too. Any of them ends the plugin load before anything is registered, so a plugin never runs without the hooks it ships. The interactive CLI does not start, an ACP session fails, and `agentao run` exits `1` with `plugin load failed: plugin hooks configuration could not be loaded: …`, naming the plugin, its directory and the reason. A skipped **rule** is still only a warning: an event agentao does not implement, an `http` / `agent` handler, `prompt` on `Stop`. So a hooks file written for Claude Code still loads.
+
 | Contract | Shape | Status |
 |---|---|---|
 | `agentao-v1` | flat: handlers directly under the event array | **Frozen.** Behaves exactly as it did before 0.4.21 |

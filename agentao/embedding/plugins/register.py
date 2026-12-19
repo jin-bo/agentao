@@ -6,7 +6,10 @@ the ACP default factory, and hosts that build their own agent
 (``docs/design/acp-plugins.md``).
 
 A plugin is one unit. A skill or agent failure makes the plugin inactive, so
-none of its hooks load. An MCP merge error (a server name already taken) drops
+none of its hooks load. A hooks source that fails as a whole (a declared file
+missing, a file that is not JSON, an unknown contract) raises
+:class:`PluginHookConfigError` before anything is registered (#760): going on
+would run the plugin without hooks its author shipped, a guard among them. An MCP merge error (a server name already taken) drops
 all of that plugin's servers and is recorded in
 :attr:`PluginLoadReport.mcp_errors`; the plugin's other parts still load, as
 they always have.
@@ -24,7 +27,24 @@ from typing import Any, Dict, Iterable, List, Tuple
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["PluginLoadReport", "register_plugins"]
+__all__ = ["PluginHookConfigError", "PluginLoadReport", "register_plugins"]
+
+
+class PluginHookConfigError(RuntimeError):
+    """A plugin's hooks configuration failed to load as a whole (#760).
+
+    Raised by :func:`register_plugins` before it registers anything, so the
+    agent is unchanged. Every surface fails closed on it: the CLI does not
+    start, ACP fails the session, ``agentao run`` exits ``1``. ``failures``
+    holds ``(plugin_name, plugin_root, reason)`` for each failed source.
+    """
+
+    def __init__(self, failures: List[Tuple[str, str, str]]) -> None:
+        self.failures = list(failures)
+        lines = [f"plugin '{name}' ({root}): {reason}" for name, root, reason in self.failures]
+        super().__init__(
+            "plugin hooks configuration could not be loaded: " + "; ".join(lines)
+        )
 
 
 @dataclass
@@ -134,6 +154,19 @@ def register_plugins(agent: Any, *, inline_dirs: Iterable[Path] = ()) -> PluginL
     if not loaded:
         return report
 
+    # Hooks first, once per plugin, before anything registers: a hooks source
+    # that fails as a whole ends the load with the agent unchanged (#760).
+    from ...plugins.hooks import resolve_plugin_hook_rules
+
+    parsed_hooks: Dict[str, Tuple[List[Any], List[Any]]] = {}
+    hook_failures: List[Tuple[str, str, str]] = []
+    for plugin in loaded:
+        rules, warns, failures = resolve_plugin_hook_rules(plugin)
+        parsed_hooks[plugin.name] = (rules, warns)
+        hook_failures.extend((plugin.name, str(plugin.root_path), f) for f in failures)
+    if hook_failures:
+        raise PluginHookConfigError(hook_failures)
+
     failed_plugins: set = set()
     for plugin in loaded:
         entries, warnings, errors = resolve_plugin_entries(plugin)
@@ -187,9 +220,12 @@ def register_plugins(agent: Any, *, inline_dirs: Iterable[Path] = ()) -> PluginL
 
     _register_mcp(agent, active_plugins, report)
 
-    from ...plugins.hooks import resolve_all_hook_rules
-
-    hook_rules, hook_warnings = resolve_all_hook_rules(active_plugins)
+    hook_rules: List[Any] = []
+    hook_warnings: List[Any] = []
+    for plugin in active_plugins:
+        rules, warns = parsed_hooks[plugin.name]
+        hook_rules.extend(rules)
+        hook_warnings.extend(warns)
     for w in hook_warnings:
         logger.warning("Plugin hook warning: %s", w.message)
     agent._plugin_hook_rules = hook_rules

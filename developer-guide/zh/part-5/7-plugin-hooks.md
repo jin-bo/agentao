@@ -364,6 +364,10 @@ Hook 调度也会被 replay 子系统记录。默认捕获 hook 元数据（事�
 - **你自己的 `agent_factory`。** 给 ACP 服务端传入自定义工厂的宿主不会加载插件。如需加载，在工厂中、决定 agent 的项目信任之后调用 `agentao.embedding.plugins.register.register_plugins(agent)`。不要在那里调用 `agent._adopt_session_id`；服务端会在工厂返回后绑定 session id。
 - **插件的 MCP 服务器。** 插件服务器若与已配置的服务器或客户端 `mcpServers` 中的服务器同名，就不会被添加，该插件的其他服务器也不会；插件的 hook 和 skill 仍会加载。插件添加服务器时，会话的全部 MCP 服务器会重启一次。
 
+### 整个 hooks 文件失败
+
+插件的 hooks 配置整体失败时，插件加载在注册任何东西之前就停止。整体失败指：声明的文件不存在，文件不是合法 JSON 或顶层不是对象，`contract` 不认识或与条目不符。CLI 不会启动，ACP 会话失败，`agentao run` 以退出码 `1` 结束（0.5.28，#760）。单条被跳过的规则仍只是警告，所以为 Claude Code 编写的 hooks 仍能加载。详见[配置参考 §11](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#11-插件-hooks--hookshooksjson)。
+
 ### 不执行的 hook 类型
 
 `http` / `agent` 在 `KNOWN_UNSUPPORTED_HOOK_TYPES` 里——解析认识、运行时不跑（详见 §5.7.3）。**给未来留的接口**，今天写了只会拿到一条 warning。
