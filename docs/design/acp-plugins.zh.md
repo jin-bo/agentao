@@ -77,7 +77,7 @@ issue 标题说的是 "hooks"，但第 1 个原因范围更大。`_load_and_regi
 
 宿主注入的 `agent_factory` 保持现状：不加载插件。需要插件的宿主在自己的工厂里、做出信任决定之后调用 `register_plugins(agent)`，但不得在那里调用 `_adopt_session_id`（§3.3）。开发者指南的 ACP 和插件页面给出示例。
 
-### 3.6 关闭插件
+### 3.6 CLI 参数：关闭插件与内联插件
 
 目前用户级插件（`~/.agentao/plugins/`）在 CLI 和 `agentao run` 中运行，在 ACP 下不运行。改动后它们也会在编辑器会话中运行。这正是目的，但也是行为变化：为终端安装的插件现在会在 IDE 会话中执行命令。
 

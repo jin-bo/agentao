@@ -77,7 +77,7 @@ Each error goes in `PluginLoadReport.mcp_errors`, as well as in the log.
 
 A host-injected `agent_factory` keeps today's behaviour: no plugins. A host that wants them calls `register_plugins(agent)` in its factory, after it decides trust. It must not call `_adopt_session_id` there (§3.3). The developer guide's ACP and plugin pages show this.
 
-### 3.6 Opting out
+### 3.6 CLI flags: opting out and inline plugins
 
 Today a user-level plugin (`~/.agentao/plugins/`) runs in the CLI and in `agentao run`, but not under ACP. After this change it runs in editor sessions too. That is the point, but it is a behaviour change: a plugin installed for the terminal now runs commands in IDE sessions.
 
