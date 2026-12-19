@@ -155,7 +155,7 @@ def hooks_report_lines(report: Optional[PluginLoadReport]) -> List[str]:
 
     failed = [(n, r) for n, r, ok in report.plugins if not ok]
     if failed or report.failures:
-        lines += ["", "Plugins not loaded (their hooks are absent):"]
+        lines += ["", "Plugins not loaded:"]
         reasons: dict[str, List[str]] = {}
         for name, reason in report.failures:
             reasons.setdefault(name, []).append(reason)

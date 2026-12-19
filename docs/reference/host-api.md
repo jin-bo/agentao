@@ -254,6 +254,16 @@ once, after construction and before the first turn. It returns a
   or config files, or `extra_mcp_servers=`) is not added, nor are that
   plugin's other servers. With an injected `mcp_manager=`, no plugin server is
   added. Each case is in `mcp_errors`.
+- It raises `PluginFailClosedError` (from the same module) when a plugin
+  would run without hooks it ships: `PluginHookConfigError` for a hooks file
+  that fails as a whole (#760), `PluginLoadFailClosedError` for a skill or
+  agent that does not load in a plugin with hooks (#761). `failures` holds
+  `(plugin_name, plugin_root, reason)`. Discard the agent: when the check
+  before registration finds the failure, nothing was registered, but a
+  registration that fails only afterwards (a skill or agent manager of your
+  own, without `plugin_skill_errors` / `plugin_agent_errors`) leaves the
+  earlier plugins registered. A plugin without hooks that fails the same way
+  is in `failures` and does not load.
 - The ACP server calls it for sessions its default factory builds. A host
   `agent_factory` calls it itself and must not call `_adopt_session_id`: the
   server binds the session id after the factory returns. See

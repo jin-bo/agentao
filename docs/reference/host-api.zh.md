@@ -198,6 +198,13 @@ CLI 会加载的插件，在构造之后、第一轮之前调用一次
 - 插件 MCP 服务器若与 agent 已用的名字同名（其 `mcp_registry=` 或配置文件，或
   `extra_mcp_servers=`），不会被添加，该插件的其他服务器也不会。注入了
   `mcp_manager=` 时，不添加任何插件服务器。每种情况都记入 `mcp_errors`。
+- 当插件会在缺少自带 hook 的情况下运行时，它抛出 `PluginFailClosedError`（同一模块）：
+  hooks 文件整体失败时为 `PluginHookConfigError`（#760），带 hook 的插件中有 skill 或
+  agent 无法加载时为 `PluginLoadFailClosedError`（#761）。`failures` 保存
+  `(plugin_name, plugin_root, reason)`。请丢弃该 agent：注册前的检查发现失败时什么都
+  没有注册，但注册之后才失败时（宿主自己的 skill 或 agent manager，没有
+  `plugin_skill_errors` / `plugin_agent_errors`），前面的插件仍已注册。不带 hook 的插件
+  同样失败时记入 `failures`，不加载。
 - ACP 服务端为默认工厂构造的会话调用它。宿主的 `agent_factory` 需自行调用，且不得
   调用 `_adopt_session_id`：服务端在工厂返回后绑定 session id。见
   [`acp-plugins.md`](../design/acp-plugins.md)。
