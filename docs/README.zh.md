@@ -90,6 +90,7 @@ Schema 快照已 check-in。任何改变 wire form 的 model 变更必须在同�
 | [design/embedding-vs-acp.md](design/embedding-vs-acp.md) | 该用哪一面：in-process 嵌入 vs ACP 服务端 vs ACP 客户端 |
 | [design/metacognitive-boundary.md](design/metacognitive-boundary.md) | 宿主可注入的"自我 vs 项目"边界协议 |
 | [design/stop-hook-turn-tool-calls.md](design/stop-hook-turn-tool-calls.md) | 让 Stop hook 对照本轮工具调用检查最终回答（#737）：hook 台账示例、生成 `prompt_id`、ACP 缺口。提案；第 1 步已合并（#749） |
+| [design/acp-plugins.md](design/acp-plugins.md) | 在 ACP 会话中按会话的项目信任加载插件，所有 hook 使用同一个 session id（#748）。提案 |
 | [design/codex-reverse-review.md](design/codex-reverse-review.md) | Codex 变更的反向评审：采纳 / 已完成 / 暂缓 |
 
 ## 发布与迁移
