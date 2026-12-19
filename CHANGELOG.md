@@ -17,6 +17,14 @@ _Targeting 0.5.28. Add entries under the relevant heading as work lands._
 
 ### Changed
 
+- **A plugin hooks file that fails as a whole now stops the start** (#760). These fail the whole file:
+  - a declared hooks file that does not exist;
+  - a file that cannot be read, is not valid JSON, or whose top level is not an object;
+  - an unknown `contract`, or entries that disagree with the contract or with each other;
+  - the same errors in an inline `hooks` object.
+
+  Before, the parser returned no rules and a warning that only `/plugins hooks` and the log showed. The plugin's skills, agents and MCP servers still loaded, without its hooks, a `PreToolUse` guard among them. Now `register_plugins` parses every plugin's hooks first and raises `PluginHookConfigError` before anything is registered: the interactive CLI does not start, an ACP session fails, and `agentao run` exits `1`. A skipped single rule (an event agentao lacks, an `http` handler) is still only a warning, so hooks files written for Claude Code keep loading. New API: `ClaudeHooksParser.parse_file_checked` / `parse_dict_checked` and `agentao.plugins.hooks.resolve_plugin_hook_rules`, which report whole-file failures separately; `parse_file`, `parse_dict` and `resolve_all_hook_rules` are unchanged.
+
 - **ACP sessions load plugins** (#748, `docs/design/acp-plugins.md`). Sessions that `agentao --acp` builds with its default factory now load plugins as the CLI does: your `~/.agentao/plugins/`, the project's `.agentao/plugins/` when the session trusts the project, and `--plugin-dir` directories. Before, no plugin skill, agent, MCP server or hook loaded under ACP. A plugin installed for the terminal therefore now runs in editor sessions too; use `--no-plugins` to turn this off. Plugins load before `SessionStart` and before a resumed session's skills are re-activated, so a saved active plugin skill comes back. A host that passes its own `agent_factory` still gets no plugins unless it calls `register_plugins`.
 
 - **Plugin MCP server names are checked against the servers the agent actually uses** (#748). A plugin server named like a server from the agent's `mcp_registry=` or from `extra_mcp_servers=` (an ACP client's `mcpServers`) is now rejected with the plugin's other servers, as a clash with a config-file server already was; before, it replaced the client's server. With an injected `mcp_manager=`, no plugin server is added. `/plugins hooks` lists these errors.
