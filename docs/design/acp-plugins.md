@@ -4,7 +4,7 @@ status: proposal
 
 # Plugins in ACP sessions
 
-**Status:** Proposal. Written 2026-12-19, revised the same day after review of #755.
+**Status:** Proposal. Written 2026-12-19, revised the same day after review of #755. Implemented for #748 on `feat/748-acp-plugins`, unreleased; the status moves to `shipped` with the release. The MCP double start (§5) stays open.
 **Audience:** agentao maintainers; ACP client authors; plugin authors whose users run agentao from an editor.
 **Origin:** #748, found while designing #737's Stop-hook check (`stop-hook-turn-tool-calls.md` §2, facts 3–4).
 **Companion:** `acp-plugins.zh.md`.
@@ -51,7 +51,7 @@ In both `session/new` and `session/load`, when the default factory built the age
 
 **Step 3 comes before step 4.** `session_load.py::_instantiate_loaded_session` calls `restore_agent_skills` right after it hydrates history. A saved session can hold an active plugin skill, and that skill is not found unless its plugin is registered. The CLI has the same order: `cli/app.py` loads plugins at startup, before any `/sessions resume`. The load goes inside `_instantiate_loaded_session`, after the session id is bound, so `session/load` and the startup resume (`session/new` → `resume_session_on_new`) share it. Step 3 also comes before step 5, so `SessionStart` sees the rules, and plugin skills and agents are registered before the first turn.
 
-A loading failure is logged and does not fail the session, as in the CLI. The `PluginLoadReport` goes on `AcpSessionState` for diagnosis.
+A failure of one plugin does not fail the session. Discovery errors, a skill or agent that does not resolve or register, an MCP name clash and a bad `hooks.json` are caught inside `register_plugins` and recorded in the report. An exception that escapes the loader is different: it leaves a half-loaded agent, with skills and agents registered but no hook rules installed, so a guard hook would be silently missing. It **fails the session** (fail closed). The handler closes the agent and does not register the session, as the interactive CLI fails to start (`cli/app.py`). `agentao run` catches it and goes on; that gap is separate from this design. The `PluginLoadReport` goes on `AcpSessionState` for diagnosis.
 
 ### 3.3 One session id for every hook
 
@@ -111,7 +111,7 @@ Today a user-level plugin (`~/.agentao/plugins/`) runs in the CLI and in `agenta
 | 6 | Host-injected factory: no plugins, unless it calls `register_plugins`. |
 | 7 | `--no-plugins`: no plugins and no hook rules. |
 | 8 | A plugin MCP server named like an ACP client server: the client's server stays, none of that plugin's servers load, and `report.mcp_errors` holds the collision. |
-| 9 | A failing plugin: the session still starts, and the failure is in the report. |
+| 9 | A plugin whose skill fails to register: the session still starts, the failure is in the report, and none of that plugin's hooks load. An exception that escapes the loader: the session fails, its agent is closed, and no session is registered. |
 | 10 | CLI and `agentao run`: existing plugin tests pass unchanged. Layering rule 1 still passes, and so do `tests/test_cli_bare_install.py` and `tests/test_plugin_boundary_contract.py`. |
 | 11 | End to end: the #749 example plugin under ACP asks once for a correction of an unsupported "all tests passed". |
 | 12 | `session/load`, and a startup resume, of a session saved with an active plugin skill: the skill is active again. |

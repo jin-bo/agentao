@@ -74,7 +74,13 @@ def _ensure_acp_utf8_stdio() -> None:
         raise SystemExit(1)
 
 
-def main(resume: Optional[str] = None, trusted_roots: Tuple[str, ...] = ()) -> None:
+def main(
+    resume: Optional[str] = None,
+    trusted_roots: Tuple[str, ...] = (),
+    *,
+    load_plugins: bool = True,
+    plugin_dirs: Tuple[str, ...] = (),
+) -> None:
     """Start the ACP stdio server.
 
     ``resume`` mirrors the interactive ``--resume`` flag for ACP mode
@@ -89,13 +95,22 @@ def main(resume: Optional[str] = None, trusted_roots: Tuple[str, ...] = ()) -> N
     and every later session on the connection behaves normally. The session
     store is keyed by the client-provided ``cwd``, so resolution is deferred
     to request time rather than performed here.
+
+    ``load_plugins=False`` (``--no-plugins``) and ``plugin_dirs``
+    (``--plugin-dir``) set what the default factory's sessions load
+    (``docs/design/acp-plugins.md`` §3.6).
     """
     _ensure_acp_utf8_stdio()
     resume_directive = (
         ResumeDirective(session_id=resume or None) if resume is not None else None
     )
     # attaches to real sys.stdin / sys.stdout with guards
-    server = AcpServer(resume_directive=resume_directive, trusted_roots=trusted_roots)
+    server = AcpServer(
+        resume_directive=resume_directive,
+        trusted_roots=trusted_roots,
+        load_plugins=load_plugins,
+        plugin_dirs=plugin_dirs,
+    )
     initialize.register(server)
     session_new.register(server)
     session_prompt.register(server)

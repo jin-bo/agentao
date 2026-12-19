@@ -36,6 +36,7 @@ from agentao.permissions import PermissionMode
 
 from .mcp_translate import translate_acp_mcp_servers
 from ._lifecycle import session_start_publisher
+from ._plugins import bind_session_id, load_session_plugins
 from .models import AcpSessionState
 from .protocol import METHOD_SESSION_NEW, SERVER_NOT_INITIALIZED
 from .server import JsonRpcHandlerError
@@ -482,19 +483,12 @@ def handle_session_new(
         )
 
         # Bind the persisted ACP session id onto the agent so harness
-        # event payloads carry ``sessionId`` (instead of the agent's
-        # construction-time UUID4 fallback) and ``agent.events(session_id=
-        # <ACP id>)`` actually delivers events for this session. Set
-        # before any tool can run so no event is emitted under the
-        # placeholder id. Best-effort — older Agentao surfaces without
-        # ``_session_id`` should not block ACP startup.
-        try:
-            agent._session_id = session_id
-        except Exception:
-            logger.exception(
-                "acp: session/new could not bind session id %s to agent",
-                session_id,
-            )
+        # event payloads and every hook payload carry ``sessionId`` (instead
+        # of the agent's construction-time UUID4 fallback) and
+        # ``agent.events(session_id=<ACP id>)`` actually delivers events for
+        # this session. Set before any tool can run so no event is emitted
+        # under the placeholder id (#748, ``_plugins.bind_session_id``).
+        bind_session_id(agent, session_id, context="session/new")
         # Summaries this session writes must carry the ACP id, or a later
         # ``session/load`` of it cannot recognise them as its own. See
         # ``MemoryManager.archive_session``.
@@ -517,12 +511,22 @@ def handle_session_new(
         except Exception:
             logger.exception("acp: session/new replay start failed")
 
+        # Plugins, after the id is bound and before ``SessionStart``, so the
+        # hooks see the session's id and ``SessionStart`` finds their rules
+        # (#748; default factory only).
+        plugin_report = load_session_plugins(
+            server, agent,
+            default_factory=agent_factory is default_agent_factory,
+            context="session/new",
+        )
+
         state = AcpSessionState(
             session_id=session_id,
             agent=agent,
             cwd=cwd,
             client_capabilities=client_capabilities_snapshot,
             cancel_token=None,  # populated per-turn by Issue 06
+            plugin_load_report=plugin_report,
         )
         bind_llm_config(state, llm_config)
 
