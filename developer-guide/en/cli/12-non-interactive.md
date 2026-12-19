@@ -53,6 +53,8 @@ agentao run --prompt "Summarize the current directory" --format json
 
 **Project trust.** A run follows your saved [project trust](/en/cli/10-config-reference#project-trust) decision and never asks. In a project you have not trusted, its MCP servers, plugins, ACP servers and skills are withheld: the run names them on stderr, in `warnings` and in `withheld`, and goes on without them (a `skills:` entry that only the project provides then exits `2` as a missing skill). `--trust-project` trusts the project for this run only and saves nothing. It is a command-line flag only: a spec file, which can live in the repository it would trust, cannot set it.
 
+**Plugins.** A run loads plugins as the interactive CLI does. A plugin that fails on its own (a skill or agent that does not load, an MCP server name that is taken) is skipped, and the run goes on. If the plugin loader itself raises, the run ends before any turn and before `SessionStart`, with exit `1` and a `runtime_error` whose message starts `plugin load failed:` (0.5.28, #757). Going on would leave a half-loaded plugin whose skills run without its hooks.
+
 ### M0 spec shape
 
 ```yaml
