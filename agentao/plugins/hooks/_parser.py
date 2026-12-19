@@ -155,7 +155,10 @@ class ClaudeHooksParser:
         """
         try:
             raw = json_parse.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError) as exc:
+        except (json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
+            # ``UnicodeDecodeError``: a file that is not UTF-8 cannot be read
+            # either, and must name its plugin like any other whole-file
+            # failure (#760), not escape as a bare exception.
             message = f"Could not parse hooks file {path}: {exc}"
             return [], [
                 PluginWarning(plugin_name=plugin_name, message=message, field="hooks")

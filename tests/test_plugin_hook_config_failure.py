@@ -103,6 +103,13 @@ def test_an_unreadable_file_is_a_whole_file_failure(tmp_path):
     assert rules == [] and "Could not parse hooks file" in fatal
 
 
+def test_a_non_utf8_file_is_a_whole_file_failure(tmp_path):
+    path = tmp_path / "hooks.json"
+    path.write_bytes(b"\xff\xfe\x00bad")
+    rules, _warnings, fatal = ClaudeHooksParser().parse_file_checked(path, plugin_name="p")
+    assert rules == [] and "Could not parse hooks file" in fatal
+
+
 def test_skipped_rules_are_not_a_whole_file_failure():
     raw = {"contract": "claude-code@profile-1", "hooks": {
         **GOOD_HOOKS["hooks"],
