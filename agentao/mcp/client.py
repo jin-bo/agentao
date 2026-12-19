@@ -2532,6 +2532,35 @@ class McpClientManager:
         settings = resolve_oauth(client.config)
         assert settings is not None  # checked by _oauth_client
         await _login(server_name, client.config, settings, ui, self._oauth)
+        return await self._reconnect_client(client)
+
+    def reconnect(self, server_name: str) -> ServerStatus:
+        """Reconnect one configured server; return its status afterwards.
+
+        The manual recovery for a server that failed to connect at startup
+        and has since recovered (#667): its client is still here
+        (``_connect_one`` registers it before connecting), so this tears the
+        old connection down and connects again, under the same lock and
+        with the same tool-list bookkeeping as a login's reconnect. A
+        configured server that was never connected gets a client first,
+        as in :meth:`_oauth_client`. An unknown name raises
+        :class:`RuntimeError`. Other servers are untouched. A server that
+        ends in ``NEEDS_AUTH`` wants :meth:`login`, not another reconnect.
+        """
+        return self._run(self._reconnect_async(server_name))
+
+    async def _reconnect_async(self, server_name: str) -> ServerStatus:
+        client = self._clients.get(server_name)
+        if client is None:
+            config = self._configs.get(server_name)
+            if config is None:
+                raise RuntimeError(f"MCP server '{server_name}' not found")
+            client = McpClient(server_name, config, oauth=self._oauth)
+            self._clients[server_name] = client
+        return await self._reconnect_client(client)
+
+    @staticmethod
+    async def _reconnect_client(client: McpClient) -> ServerStatus:
         # Under the reconnect lock, like every other reconnect: a call that
         # saw the record change would otherwise reconnect concurrently.
         async with client._reconnect_lock:
