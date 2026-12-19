@@ -239,6 +239,26 @@ v1 supports calling these methods **between** turns only (not from a concurrent
 task, nor from inside a tool's `execute()` mid-turn — see
 [`runtime-tool-injection.md`](../design/runtime-tool-injection.md) §7).
 
+### Loading plugins (`register_plugins`, 0.5.28)
+
+`Agentao(...)` and `build_from_environment()` load no plugins. To give a built
+agent the plugins the CLI would load, call
+`agentao.embedding.plugins.register.register_plugins(agent, *, inline_dirs=())`
+once, after construction and before the first turn. It returns a
+`PluginLoadReport` (`plugins`, `failures`, `hook_rules`, `hook_warnings`,
+`mcp_errors`, `discovery_warnings`, `discovery_errors`).
+
+- Project plugins load only when `agent.project_trust` trusts the project.
+  `inline_dirs` are the host's own choice and are not gated.
+- A plugin MCP server whose name the agent already uses (its `mcp_registry=`
+  or config files, or `extra_mcp_servers=`) is not added, nor are that
+  plugin's other servers. With an injected `mcp_manager=`, no plugin server is
+  added. Each case is in `mcp_errors`.
+- The ACP server calls it for sessions its default factory builds. A host
+  `agent_factory` calls it itself and must not call `_adopt_session_id`: the
+  server binds the session id after the factory returns. See
+  [`acp-plugins.md`](../design/acp-plugins.md).
+
 ## Streaming text (`Agentao.astream`)
 
 `Agentao.astream(prompt, *, max_iterations=100, images=None, cancellation_token=None)` runs one

@@ -356,6 +356,14 @@ Hook 调度也会被 replay 子系统记录。默认捕获 hook 元数据（事�
 
 这是已知限制的说明，不是修复：子代理的 hook 分发目前没有实现。
 
+### ACP 下的插件 {#plugins-under-acp}
+
+`agentao --acp` 的会话与 CLI 和 `agentao run` 一样加载插件（0.5.28，#748）。每次 `session/new` 和 `session/load` 都加载你自己的插件、会话信任该项目时的项目插件，以及 `--acp --plugin-dir` 指定的目录。`--acp --no-plugins` 关闭加载。每个 hook payload 都带 ACP session id，包括 `PreToolUse` 和 `PostToolUse`。
+
+- **跨会话共享的状态。** `${CLAUDE_PLUGIN_DATA}` 按插件区分，不按会话区分，而编辑器可能同时运行多个会话。保存状态的 hook 必须按 `session_id` 区分，[示例 5](#check-claims) 就是这样做的。
+- **你自己的 `agent_factory`。** 给 ACP 服务端传入自定义工厂的宿主不会加载插件。如需加载，在工厂中、决定 agent 的项目信任之后调用 `agentao.embedding.plugins.register.register_plugins(agent)`。不要在那里调用 `agent._adopt_session_id`；服务端会在工厂返回后绑定 session id。
+- **插件的 MCP 服务器。** 插件服务器若与已配置的服务器或客户端 `mcpServers` 中的服务器同名，就不会被添加，该插件的其他服务器也不会；插件的 hook 和 skill 仍会加载。插件添加服务器时，会话的全部 MCP 服务器会重启一次。
+
 ### 不执行的 hook 类型
 
 `http` / `agent` 在 `KNOWN_UNSUPPORTED_HOOK_TYPES` 里——解析认识、运行时不跑（详见 §5.7.3）。**给未来留的接口**，今天写了只会拿到一条 warning。
@@ -512,7 +520,7 @@ uv run agentao --plugin-dir "$PWD/examples/check-claims"
 - 脚本在 `$CLAUDE_PLUGIN_DATA/turns` 下以 `session_id` 的哈希值命名文件。目录创建权限为 `0700`，文件为 `0600`。每次调用追加一行 JSON，不保存原始参数、输出或错误文本。
 - 脚本在放行 Stop 或收到 `SessionEnd` 时删除台账。收到 `SessionStart` 时清理超过 24 小时的旧文件。每个会话同时只运行一轮。示例依赖 hook 顺序，无需 `prompt_id`。
 - 示例只识别少量中英文说法和简单的 pytest、Python 命令。它可能漏掉改写、误判引文，或拿无关的执行记录作证，也无法核实断言数量。可按需要调整 `command_kind` 和 `needs_correction`。
-- 被拒绝的调用、回合取消和子 agent 的工具调用都可能不留记录。profile 省略了 `turn_end_reason`。默认 ACP 服务端不加载此插件，请使用交互式 CLI 或 `agentao run`。
+- 被拒绝的调用、回合取消和子 agent 的工具调用都可能不留记录。profile 省略了 `turn_end_reason`。在 ACP 下，安装该插件或使用 `agentao --acp --plugin-dir examples/check-claims`（[ACP 下的插件](#plugins-under-acp)）。
 
 ---
 

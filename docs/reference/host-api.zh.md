@@ -185,6 +185,23 @@ ACP 的 `tool_call_update`）报告一次进度。1800 秒这个上限是暂定�
 剩下的每个"问"都由 transport 回答，而 `NullTransport` 一律回答"是"——见
 [开发者指南 5.4 · PermissionMode：四种预设](../../developer-guide/zh/part-5/4-permissions.md)（`NullTransport` 下仍会拦住调用的情况）。
 
+### 加载插件（`register_plugins`，0.5.28）
+
+`Agentao(...)` 和 `build_from_environment()` 不加载插件。要让已构造的 agent 加载
+CLI 会加载的插件，在构造之后、第一轮之前调用一次
+`agentao.embedding.plugins.register.register_plugins(agent, *, inline_dirs=())`。
+它返回 `PluginLoadReport`（`plugins`、`failures`、`hook_rules`、`hook_warnings`、
+`mcp_errors`、`discovery_warnings`、`discovery_errors`）。
+
+- 仅当 `agent.project_trust` 信任项目时才加载项目插件。`inline_dirs` 是宿主自己的
+  选择，不受信任约束。
+- 插件 MCP 服务器若与 agent 已用的名字同名（其 `mcp_registry=` 或配置文件，或
+  `extra_mcp_servers=`），不会被添加，该插件的其他服务器也不会。注入了
+  `mcp_manager=` 时，不添加任何插件服务器。每种情况都记入 `mcp_errors`。
+- ACP 服务端为默认工厂构造的会话调用它。宿主的 `agent_factory` 需自行调用，且不得
+  调用 `_adopt_session_id`：服务端在工厂返回后绑定 session id。见
+  [`acp-plugins.md`](../design/acp-plugins.md)。
+
 ## 流式文本（`Agentao.astream`）
 
 `Agentao.astream(prompt, *, max_iterations=100, images=None, cancellation_token=None)` 运行一轮，

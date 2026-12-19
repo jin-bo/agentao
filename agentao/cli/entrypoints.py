@@ -233,6 +233,12 @@ def entrypoint():
             "agentao: --stdio requires --acp (no other transport mode uses stdio)\n"
         )
         sys.exit(2)
+    if getattr(args, "no_plugins", False):
+        sys.stderr.write(
+            "agentao: --no-plugins requires --acp (other modes load the plugins "
+            "you installed; remove one to stop it)\n"
+        )
+        sys.exit(2)
     if getattr(args, "trust_project_roots", None):
         sys.stderr.write(
             "agentao: --trust-project PATH requires --acp; `agentao run --trust-project` "

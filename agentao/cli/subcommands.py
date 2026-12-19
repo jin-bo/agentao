@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from ._globals import console, logger, _plugin_inline_dirs
 
 if TYPE_CHECKING:
-    from .session_diagnostics import PluginLoadReport
+    from ..embedding.plugins.register import PluginLoadReport
 
 
 # ------------------------------------------------------------------
@@ -324,115 +324,13 @@ def _load_and_register_plugins(agent) -> PluginLoadReport:
 
     Returns what it did, for ``/plugins hooks`` (#668): the failures below are
     otherwise only logged, and running discovery again later can disagree
-    with what this session loaded.
+    with what this session loaded. The loader is
+    :func:`agentao.embedding.plugins.register.register_plugins`, shared with
+    ACP; this adds the CLI's ``--plugin-dir`` directories.
     """
-    from .session_diagnostics import PluginLoadReport
-    from ..embedding.plugins.diagnostics import build_diagnostics
-    from ..embedding.plugins.manager import PluginManager
-    from ..embedding.plugins.mcp import merge_plugin_mcp_servers
-    from ..embedding.plugins.resolvers.agents import resolve_plugin_agents
-    from ..embedding.plugins.resolvers.skills import resolve_plugin_entries
+    from ..embedding.plugins.register import register_plugins
 
-    mgr = PluginManager(inline_dirs=_plugin_inline_dirs or None, project_trust=agent.project_trust)
-    loaded = mgr.load_plugins()
-    report = PluginLoadReport(
-        discovery_warnings=list(mgr.get_warnings()),
-        discovery_errors=list(mgr.get_errors()),
-    )
-    if not loaded:
-        return report
-
-    failed_plugins: set = set()
-    for plugin in loaded:
-        entries, warnings, errors = resolve_plugin_entries(plugin)
-        if not errors and entries:
-            try:
-                reg_errors = agent.skill_manager.register_plugin_skills(entries)
-                for err in reg_errors:
-                    logger.warning("Plugin skill registration failed: %s", err)
-                    report.failures.append((plugin.name, f"skill registration failed: {err}"))
-                if reg_errors:
-                    failed_plugins.add(plugin.name)
-            except Exception as exc:
-                logger.warning("Plugin skill registration error for '%s': %s", plugin.name, exc)
-                report.failures.append((plugin.name, f"skill registration error: {exc}"))
-                failed_plugins.add(plugin.name)
-        if errors:
-            failed_plugins.add(plugin.name)
-        for err in errors:
-            logger.warning("Plugin skill resolution error: %s", err)
-            report.failures.append((plugin.name, f"skill resolution error: {err}"))
-
-    _agents_added = False
-    for plugin in loaded:
-        if plugin.name in failed_plugins:
-            continue
-        defs, warnings, errors = resolve_plugin_agents(plugin)
-        if not errors and defs:
-            try:
-                reg_errors = agent.agent_manager.register_plugin_agents(defs)
-                for err in reg_errors:
-                    logger.warning("Plugin agent registration failed: %s", err)
-                    report.failures.append((plugin.name, f"agent registration failed: {err}"))
-                if reg_errors:
-                    failed_plugins.add(plugin.name)
-                else:
-                    _agents_added = True
-            except Exception as exc:
-                logger.warning("Plugin agent registration error for '%s': %s", plugin.name, exc)
-                report.failures.append((plugin.name, f"agent registration error: {exc}"))
-                failed_plugins.add(plugin.name)
-        if errors:
-            failed_plugins.add(plugin.name)
-        for err in errors:
-            logger.warning("Plugin agent resolution error: %s", err)
-            report.failures.append((plugin.name, f"agent resolution error: {err}"))
-
-    if _agents_added:
-        agent._register_agent_tools()
-
-    active_plugins = [p for p in loaded if p.name not in failed_plugins]
-
-    from ..mcp.config import load_mcp_config
-    from ..paths import user_root
-    trust = agent.project_trust
-    base_mcp = load_mcp_config(
-        project_root=trust.project_root,
-        user_root=user_root(),
-        project_trust=trust,
-    )
-    merge_result = merge_plugin_mcp_servers(base_mcp, active_plugins)
-    for err in merge_result.errors:
-        logger.warning("Plugin MCP merge error: %s", err)
-
-    plugin_servers = {k: v for k, v in merge_result.servers.items() if k not in base_mcp}
-    if plugin_servers:
-        agent._extra_mcp_servers.update(plugin_servers)
-        agent._reinit_mcp()
-
-    from ..plugins.hooks import (
-        ClaudeHookPayloadAdapter,
-        PluginHookDispatcher,
-        resolve_all_hook_rules,
-    )
-    hook_rules, hook_warnings = resolve_all_hook_rules(active_plugins)
-    for w in hook_warnings:
-        logger.warning("Plugin hook warning: %s", w.message)
-    agent._plugin_hook_rules = hook_rules
-    agent._loaded_plugins = list(active_plugins)
-    agent.tool_runner._plugin_hook_rules = hook_rules
-    agent.tool_runner._working_directory = agent.working_directory
-
-    report.plugins = [
-        (p.name, str(p.root_path), p.name not in failed_plugins) for p in loaded
-    ]
-    report.hook_rules = list(hook_rules)
-    report.hook_warnings = list(hook_warnings)
-
-    diag = build_diagnostics(loaded, mgr.get_warnings(), mgr.get_errors())
-    if diag.plugin_count:
-        logger.info("Plugins: %s", diag.summary())
-    return report
+    return register_plugins(agent, inline_dirs=list(_plugin_inline_dirs))
 
 
 def handle_plugins_command(cli, args: str) -> None:

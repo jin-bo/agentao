@@ -109,6 +109,7 @@ from agentao.embedding.sessions import (
 from agentao.runtime.model import purge_thinking_artifacts
 
 from ._lifecycle import session_start_publisher
+from ._plugins import bind_session_id, load_session_plugins
 from .mcp_translate import translate_acp_mcp_servers
 from .models import AcpSessionState, ResumeDirective
 from .protocol import (
@@ -371,14 +372,8 @@ def _instantiate_loaded_session(
         # harness lifecycle events carry the same id the host loaded
         # against. Done before history hydration so any event the
         # transport eventually re-emits is correlated correctly.
-        try:
-            agent._session_id = session_id
-        except Exception:
-            logger.exception(
-                "acp: %s could not bind session id %s to agent",
-                origin,
-                session_id,
-            )
+        # The tool hooks' copy too (#748, ``_plugins.bind_session_id``).
+        bind_session_id(agent, session_id, context=origin)
         # The memory session too: summaries are written and excluded from the
         # cross-session tail by this id, so a loaded session keyed by the
         # manager's construction-time random id would read its own summaries
@@ -391,6 +386,15 @@ def _instantiate_loaded_session(
                 origin,
                 session_id,
             )
+
+        # Plugins before history and ``restore_agent_skills`` below: a saved
+        # session can hold an active plugin skill, which is not found unless
+        # its plugin is registered (#748; default factory only).
+        plugin_report = load_session_plugins(
+            server, agent,
+            default_factory=agent_factory is default_agent_factory,
+            context=origin,
+        )
 
         # Hydrate runtime BEFORE replay so subsequent prompts see the
         # full historical context. We assign through the public
@@ -466,6 +470,7 @@ def _instantiate_loaded_session(
             cwd=cwd,
             client_capabilities=client_capabilities_snapshot,
             cancel_token=None,
+            plugin_load_report=plugin_report,
         )
         bind_llm_config(state, llm_config)
         try:

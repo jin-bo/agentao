@@ -287,11 +287,15 @@ agentao --acp --stdio
 agentao --acp --resume               # 第一个 session/new 恢复最近会话
 agentao --acp --resume <SESSION_ID>  # 第一个 session/new 恢复指定会话
 agentao --acp --stdio --trust-project ~/src/repo   # 信任这个项目根下的会话（可重复）
+agentao --acp --plugin-dir ./my-plugin             # 在每个会话中额外加载这个插件（可重复）
+agentao --acp --no-plugins                         # 所有会话都不加载插件
 ```
 
 这会把 Agentao 作为 ACP stdio JSON-RPC server 启动，供 IDE、宿主进程或其他 agent 调用。`--stdio` 当前只在 `--acp` 下有效。加上 `--resume` 会装载一个一次性指令，由第一个 `session/new` 消费来注入并重放持久化会话（任何未命中都降级为全新会话）。见 [3.2 Agentao 作为 ACP Server → 启动时恢复会话](/zh/part-3/2-agentao-as-server#启动时恢复会话)。
 
 每个会话按其 `cwd` 所在项目根取得[项目信任](/zh/cli/10-config-reference#project-trust)决定。`--trust-project PATH` 在本服务器进程内只信任恰好这个根目录，不保存任何内容；其他项目里的会话（包括嵌套在其中、带自己 `.git` 的项目）按已保存的决定执行。客户端不能授予信任，它自己的 `mcpServers` 不受约束。`PATH` 必须是目录，且该参数需要 `--acp`。
+
+**插件。** 每个会话像 CLI 一样加载插件：`~/.agentao/plugins/` 中你自己的插件；项目的 `.agentao/plugins/`，仅当会话信任该项目时；以及每个 `--plugin-dir` 目录（这是你自己的选择，不受项目信任约束）。插件在 `SessionStart` 触发之前、在恢复会话重新激活 skill 之前加载，每个 hook 都拿到 ACP session id。未加载的项目插件只记日志，不向客户端发通知。`--no-plugins` 不加载任何插件；它需要 `--acp`，且不能与 `--plugin-dir` 同用。使用你自己的 `agent_factory` 构造的服务端不加载插件，除非该工厂调用 `register_plugins`（[5.7 · ACP 下的插件](/zh/part-5/7-plugin-hooks#plugins-under-acp)）。
 
 ## `--plugin-dir` — 临时加载插件
 
@@ -300,7 +304,7 @@ agentao --plugin-dir ./my-plugin
 agentao plugin --plugin-dir ./my-plugin list
 ```
 
-`--plugin-dir` 可重复。适合本地开发插件时不安装包，直接指向目录。
+`--plugin-dir` 可重复。适合本地开发插件时不安装包，直接指向目录。与 `--acp` 同用时，它在每个 ACP 会话中加载该插件（见上文），且每个目录都必须存在。
 
 ## `agentao skill ...`
 

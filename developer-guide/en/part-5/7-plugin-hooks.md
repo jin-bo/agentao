@@ -366,6 +366,14 @@ This has a security consequence. If a `PreToolUse` hook is the **only** thing th
 
 This is a known limit, not a fix: sub-agent hook dispatch is not implemented.
 
+### Plugins under ACP {#plugins-under-acp}
+
+`agentao --acp` sessions load plugins the same way as the CLI and `agentao run` (0.5.28, #748). Each `session/new` and `session/load` loads your plugins, the project's plugins when that session trusts the project, and any `--acp --plugin-dir` directory. `--acp --no-plugins` turns this off. Every hook payload carries the ACP session id, including `PreToolUse` and `PostToolUse`.
+
+- **State shared across sessions.** `${CLAUDE_PLUGIN_DATA}` is per plugin, not per session, and an editor can run several sessions at once. A hook that keeps state must key it by `session_id`, as [recipe 5](#check-claims) does.
+- **Your own `agent_factory`.** A host that gives the ACP server its own factory gets no plugins. To load them, call `agentao.embedding.plugins.register.register_plugins(agent)` in the factory, after you decide the agent's project trust. Do not call `agent._adopt_session_id` there; the server binds the session id after the factory returns.
+- **Plugin MCP servers.** A plugin server whose name is taken by a configured server or by one of the client's `mcpServers` is not added, nor are the plugin's other servers; the plugin's hooks and skills still load. When a plugin adds a server, the session's MCP servers all restart once.
+
 ### Hook types that don't run
 
 `http` / `agent` are listed under `KNOWN_UNSUPPORTED_HOOK_TYPES` — recognised at parse time, not executed at runtime (details in §5.7.3). They're **placeholders for the future**; writing one today only gets you a warning.
@@ -522,7 +530,7 @@ When `stop_hook_active` is true, the script lets the turn finish even if the mod
 - The script hashes `session_id` for the filename under `$CLAUDE_PLUGIN_DATA/turns`. It creates the directory with mode `0700` and files with `0600`. It appends one JSON line per call. It never copies raw arguments, output or errors into the log.
 - The script deletes the log when it allows Stop or receives `SessionEnd`. At `SessionStart` it removes logs older than 24 hours. Use one active turn per session. The example relies on hook order and needs no `prompt_id`.
 - The detector recognizes a few English and Chinese phrases and simple pytest and Python commands. It can miss paraphrases, flag quotations or mistake an unrelated run for evidence. It cannot verify assertion counts. Adapt `command_kind` and `needs_correction` to your workload.
-- Denied calls, turn cancellations and sub-agent calls can leave no evidence. The profile omits `turn_end_reason`. The default ACP server does not load this plugin. Use the interactive CLI or `agentao run`.
+- Denied calls, turn cancellations and sub-agent calls can leave no evidence. The profile omits `turn_end_reason`. Under ACP, install the plugin or pass `agentao --acp --plugin-dir examples/check-claims` ([Plugins under ACP](#plugins-under-acp)).
 
 ---
 

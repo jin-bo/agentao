@@ -287,11 +287,15 @@ agentao --acp --stdio
 agentao --acp --resume               # resume the latest session on first session/new
 agentao --acp --resume <SESSION_ID>  # resume a specific session on first session/new
 agentao --acp --stdio --trust-project ~/src/repo   # trust this project root for its sessions (repeatable)
+agentao --acp --plugin-dir ./my-plugin             # also load this plugin in every session (repeatable)
+agentao --acp --no-plugins                         # load no plugins in any session
 ```
 
 This starts Agentao as an ACP stdio JSON-RPC server for IDEs, host processes, or other agents. `--stdio` is currently meaningful only with `--acp`. Adding `--resume` arms a one-shot directive that the first `session/new` consumes to hydrate + replay a persisted session (any miss degrades to a fresh session). See [3.2 Agentao as an ACP Server → Resume a session on startup](/en/part-3/2-agentao-as-server#resume-a-session-on-startup).
 
 Each session takes its [project trust](/en/cli/10-config-reference#project-trust) decision from the project root of its `cwd`. `--trust-project PATH` trusts exactly that root for this server process, saving nothing; a session in any other project, including one nested inside it with its own `.git`, follows the saved decision. The client cannot grant trust, and its own `mcpServers` are not gated. `PATH` must be a directory, and the flag requires `--acp`.
+
+**Plugins.** Each session loads plugins as the CLI does: your plugins in `~/.agentao/plugins/`, the project's `.agentao/plugins/` only when the session trusts the project, and every `--plugin-dir` directory (yours, so project trust does not gate it). They load before `SessionStart` fires and before a resumed session's skills are re-activated, and every hook gets the ACP session id. A withheld project plugin is only logged; no notice goes to the client. `--no-plugins` loads none; it requires `--acp` and cannot be combined with `--plugin-dir`. A server built with your own `agent_factory` loads no plugins unless the factory calls `register_plugins` ([5.7 · Plugins under ACP](/en/part-5/7-plugin-hooks#plugins-under-acp)).
 
 ## `--plugin-dir` — load plugins temporarily
 
@@ -300,7 +304,7 @@ agentao --plugin-dir ./my-plugin
 agentao plugin --plugin-dir ./my-plugin list
 ```
 
-`--plugin-dir` is repeatable. Use it while developing a plugin locally without packaging or installing it.
+`--plugin-dir` is repeatable. Use it while developing a plugin locally without packaging or installing it. With `--acp`, it loads the plugin in every ACP session (above), and each directory must exist.
 
 ## `agentao skill ...`
 

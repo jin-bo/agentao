@@ -12,10 +12,11 @@ shown, and every free-text reason goes through ``security.secret_scan.redact``.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, List, Mapping, Optional, Tuple
 
+from ..embedding.plugins.register import PluginLoadReport  # re-export: moved here from this module (#748)
 from ..security.secret_scan import redact
 
 # ---------------------------------------------------------------------------
@@ -112,26 +113,6 @@ def permission_source_lines(
 # ---------------------------------------------------------------------------
 
 
-@dataclass
-class PluginLoadReport:
-    """What ``_load_and_register_plugins`` did at startup.
-
-    ``plugins`` holds ``(name, root, loaded)`` for every discovered plugin.
-    ``failures`` holds ``(plugin_name, reason)`` for each skill or agent
-    resolution or registration failure: a plugin with one is not active, so
-    none of its hooks load. ``discovery_warnings`` and ``discovery_errors``
-    come from the plugin manager. ``hook_rules`` are the rules the runtime
-    dispatches, and ``hook_warnings`` the parse warnings for skipped entries.
-    """
-
-    plugins: List[Tuple[str, str, bool]] = field(default_factory=list)
-    failures: List[Tuple[str, str]] = field(default_factory=list)
-    discovery_warnings: List[Any] = field(default_factory=list)
-    discovery_errors: List[Any] = field(default_factory=list)
-    hook_rules: List[Any] = field(default_factory=list)
-    hook_warnings: List[Any] = field(default_factory=list)
-
-
 def _matcher_text(rule: Any) -> str:
     pattern = getattr(rule, "matcher_pattern", None)
     if pattern is not None:
@@ -186,6 +167,11 @@ def hooks_report_lines(report: Optional[PluginLoadReport]) -> List[str]:
             lines.append(f"  - {name}")
             for reason in rs:
                 lines.append(f"      {redact(reason)}")
+
+    mcp_errors = list(getattr(report, "mcp_errors", None) or [])
+    if mcp_errors:
+        lines += ["", "Plugin MCP servers not added:"]
+        lines += [f"  - {redact(str(e))}" for e in mcp_errors]
 
     if report.discovery_errors:
         lines += ["", "Plugin discovery errors:"]

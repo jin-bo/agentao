@@ -4,7 +4,7 @@ status: proposal
 
 # Plugins in ACP sessions
 
-**Status:** Proposal. Written 2026-12-19, revised the same day after review of #755.
+**Status:** Proposal. Written 2026-12-19, revised the same day after review of #755. Implemented for #748 on `feat/748-acp-plugins`, unreleased; the status moves to `shipped` with the release. The MCP double start (§5) stays open.
 **Audience:** agentao maintainers; ACP client authors; plugin authors whose users run agentao from an editor.
 **Origin:** #748, found while designing #737's Stop-hook check (`stop-hook-turn-tool-calls.md` §2, facts 3–4).
 **Companion:** `acp-plugins.zh.md`.

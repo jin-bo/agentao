@@ -4,7 +4,7 @@ status: proposal
 
 # ACP 会话中的插件
 
-**状态：** 提案。撰写于 2026-12-19，同日根据 #755 的评审修订。
+**状态：** 提案。撰写于 2026-12-19，同日根据 #755 的评审修订。已在 `feat/748-acp-plugins` 上为 #748 实现，尚未发布；随版本发布改为 `shipped`。MCP 两次启动（§5）仍待处理。
 **读者：** agentao 维护者；ACP 客户端作者；用户会在编辑器里运行 agentao 的插件作者。
 **起因：** #748，在为 #737 设计 Stop hook 检查时发现（`stop-hook-turn-tool-calls.md` §2 第 3、4 点）。
 **英文版：** `acp-plugins.md`。

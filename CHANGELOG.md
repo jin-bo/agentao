@@ -11,9 +11,19 @@ _Targeting 0.5.28. Add entries under the relevant heading as work lands._
 
 ### Added
 
+- **`agentao --acp --plugin-dir DIR` and `agentao --acp --no-plugins`** (#748). `--plugin-dir` loads that plugin in every ACP session; before, `--acp` dropped the flag without a word. `--no-plugins` loads no plugins in ACP sessions. It requires `--acp` and cannot be combined with `--plugin-dir`; both mistakes exit `2`, as does a `--plugin-dir` that is not a directory.
+
+- **`agentao.embedding.plugins.register.register_plugins(agent, *, inline_dirs=())`** (#748). The plugin loader of the CLI and `agentao run` is now public, so a host that builds its own agent can load the same plugins. It returns a `PluginLoadReport`, which moved to the same module (still importable from `agentao.cli.session_diagnostics`) and gained `mcp_errors`. See `docs/reference/host-api.md`.
+
 ### Changed
 
+- **ACP sessions load plugins** (#748, `docs/design/acp-plugins.md`). Sessions that `agentao --acp` builds with its default factory now load plugins as the CLI does: your `~/.agentao/plugins/`, the project's `.agentao/plugins/` when the session trusts the project, and `--plugin-dir` directories. Before, no plugin skill, agent, MCP server or hook loaded under ACP. A plugin installed for the terminal therefore now runs in editor sessions too; use `--no-plugins` to turn this off. Plugins load before `SessionStart` and before a resumed session's skills are re-activated, so a saved active plugin skill comes back. A host that passes its own `agent_factory` still gets no plugins unless it calls `register_plugins`.
+
+- **Plugin MCP server names are checked against the servers the agent actually uses** (#748). A plugin server named like a server from the agent's `mcp_registry=` or from `extra_mcp_servers=` (an ACP client's `mcpServers`) is now rejected with the plugin's other servers, as a clash with a config-file server already was; before, it replaced the client's server. With an injected `mcp_manager=`, no plugin server is added. `/plugins hooks` lists these errors.
+
 ### Fixed
+
+- **Tool hooks under ACP get the session id** (#748). ACP set the agent's session id but not the copy that `PreToolUse`, `PostToolUse` and `PostToolUseFailure` payloads read, so those hooks got `session_id: null` while `Stop` got the ACP id. A host factory's agent with `_adopt_session_id` now has it bound through that method; a duck-typed agent keeps the old best-effort assignment.
 
 - **The system prompt now tells the agent when it can report that a check ran or passed** (#737). Reliability rule 6 keeps "Never imply a check that you did not run" and adds that the agent can say it ran a check only if a tool ran that specific check in the session. A tool call for a different task does not count. The agent can report success only if the tool result shows that the check passed. If the agent writes a check but does not run it, the prompt tells it to label the check "Not run".
 

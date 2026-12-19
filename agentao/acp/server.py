@@ -53,7 +53,7 @@ import traceback
 import uuid
 from pathlib import Path
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import Any, Callable, Dict, IO, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, IO, List, Mapping, Optional, Sequence, Tuple
 
 from .models import (
     AcpConnectionState,
@@ -193,6 +193,8 @@ class AcpServer:
         resume_directive: Optional[ResumeDirective] = None,
         launch_env: Optional[Mapping[str, str]] = None,
         trusted_roots: Sequence[Any] = (),
+        load_plugins: bool = True,
+        plugin_dirs: Sequence[Any] = (),
     ) -> None:
         # Capture the *real* stdout BEFORE any swap so responses keep flowing.
         self._in: IO[str] = stdin if stdin is not None else sys.stdin
@@ -229,6 +231,14 @@ class AcpServer:
         if any(k is None for k in keys):
             raise ValueError(f"--trust-project: a path cannot be resolved: {list(trusted_roots)}")
         self.trusted_root_keys: frozenset = frozenset(k for k in keys if k is not None)
+
+        # Plugins in the default factory's sessions (#748,
+        # docs/design/acp-plugins.md §3.6). ``load_plugins=False`` is
+        # ``--no-plugins``; ``plugin_dirs`` are ``--plugin-dir`` directories,
+        # loaded in every session and not gated by project trust. A
+        # host-injected ``agent_factory`` ignores both.
+        self.load_plugins: bool = bool(load_plugins)
+        self.plugin_dirs: Tuple[Path, ...] = tuple(Path(d) for d in plugin_dirs)
 
         # The environment the server was launched with, snapshotted once. The
         # default session path resolves each session's LLM configuration from
