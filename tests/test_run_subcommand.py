@@ -1622,6 +1622,128 @@ def test_an_exception_during_setup_after_a_signal_reports_the_interruption(
     assert json.loads(capsys.readouterr().out)["error"]["type"] == "interrupted"
 
 
+def _plugin_load_breaks(monkeypatch, message="plugin loader broke", before=None):
+    def _load(agent):
+        if before is not None:
+            before()
+        raise RuntimeError(message)
+    monkeypatch.setattr("agentao.cli.subcommands._load_and_register_plugins", _load)
+
+
+def _record_session_start(monkeypatch) -> List[str]:
+    fired: List[str] = []
+
+    def _session_start(agent, sid, *, source="startup"):
+        fired.append(sid)
+        return []
+    monkeypatch.setattr("agentao.cli.session.dispatch_plugin_session_start", _session_start)
+    return fired
+
+
+def test_a_plugin_load_that_raises_ends_the_run(monkeypatch, stub_pipeline, capsys):
+    """#757: fail closed. A half-loaded agent would run plugin skills without their hooks."""
+    captured, _ = stub_pipeline
+    _no_stdin(monkeypatch)
+    from agentao.cli import run
+
+    _plugin_load_breaks(monkeypatch)
+    fired = _record_session_start(monkeypatch)
+
+    rc = run._execute_with_args(_build_args(prompt="hi", output_format="json"))
+
+    assert rc == run.EXIT_RUNTIME_ERROR
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["status"] == "error"
+    assert doc["error"] == {"type": "runtime_error", "message": "plugin load failed: plugin loader broke"}
+    assert captured.get("closed") is True
+    assert "chat_prompt" not in captured
+    assert fired == []  # no SessionStart
+
+
+def test_a_plugin_load_that_raises_is_reported_on_stderr_in_text_mode(
+    monkeypatch, stub_pipeline, capsys,
+):
+    captured, _ = stub_pipeline
+    _no_stdin(monkeypatch)
+    from agentao.cli import run
+
+    _plugin_load_breaks(monkeypatch)
+
+    rc = run._execute_with_args(_build_args(prompt="hi", output_format="text"))
+
+    out = capsys.readouterr()
+    assert rc == run.EXIT_RUNTIME_ERROR
+    assert "plugin load failed: plugin loader broke" in out.err
+    assert "stub final text" not in out.out
+    assert captured.get("closed") is True
+
+
+def test_a_report_with_plugin_failures_still_runs(monkeypatch, stub_pipeline, capsys):
+    """A plugin's own failure is in the loader's report; it does not end the run."""
+    captured, _ = stub_pipeline
+    _no_stdin(monkeypatch)
+    from agentao.cli import run
+    from agentao.embedding.plugins.register import PluginLoadReport
+
+    report = PluginLoadReport(failures=[("bad", "skill registration failed: name taken")])
+    monkeypatch.setattr("agentao.cli.subcommands._load_and_register_plugins", lambda agent: report)
+
+    rc = run._execute_with_args(_build_args(prompt="hi", output_format="json"))
+
+    assert rc == run.EXIT_OK
+    assert json.loads(capsys.readouterr().out)["status"] == "ok"
+    assert captured["chat_prompt"] == "hi"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="os.kill(SIGTERM) terminates on Windows")
+def test_a_plugin_load_that_raises_after_a_signal_reports_the_interruption(
+    monkeypatch, stub_pipeline, capsys,
+):
+    captured, _ = stub_pipeline
+    _no_stdin(monkeypatch)
+    from agentao.cli import run
+
+    _plugin_load_breaks(monkeypatch, before=lambda: _deliver("SIGTERM"))
+
+    rc = run._execute_with_args(_build_args(prompt="hi", output_format="json"))
+
+    assert rc == run.EXIT_TERMINATED
+    assert json.loads(capsys.readouterr().out)["error"]["type"] == "interrupted"
+    assert captured.get("closed") is True
+
+
+@pytest.mark.usefixtures("isolated_home", "isolated_skill_dirs")
+@pytest.mark.skipif(sys.platform == "win32", reason="the test plugin's hooks run python3 directly")
+def test_a_real_half_loaded_plugin_ends_the_run(monkeypatch, tmp_path, capsys):
+    """The real loader: a plugin skill registers, then the MCP rebuild raises
+    before any hook rule is installed. The run must not go on."""
+    from agentao.agent import Agentao
+    from agentao.cli import run
+    from tests.test_acp_plugins import LLM_ENV, _log, _plugin, _user_plugins
+
+    _no_stdin(monkeypatch)
+    for name, value in LLM_ENV.items():
+        monkeypatch.setenv(name, value)
+    _plugin(_user_plugins(), "guard", events=("PreToolUse", "SessionStart"), skill="guarded-skill",
+            mcp={"own": {"command": "plugin-own"}})
+    closed: List[Any] = []
+    real_close = Agentao.close
+    monkeypatch.setattr(Agentao, "close", lambda self: (closed.append(self), real_close(self))[1])
+
+    def _reinit_breaks(self):
+        raise RuntimeError("MCP rebuild broke")
+    monkeypatch.setattr(Agentao, "_reinit_mcp", _reinit_breaks)
+    monkeypatch.setattr(Agentao, "chat", lambda self, *a, **kw: pytest.fail("a turn ran"))
+
+    rc = run._execute_with_args(_build_args(prompt="hi", output_format="json"))
+
+    assert rc == run.EXIT_RUNTIME_ERROR
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error == {"type": "runtime_error", "message": "plugin load failed: MCP rebuild broke"}
+    assert len(closed) == 1
+    assert _log(_user_plugins(), "guard") == []  # no SessionStart
+
+
 def test_a_permission_cancel_is_not_read_as_a_signal():
     from agentao.cancellation import CancellationToken
     from agentao.cli import run

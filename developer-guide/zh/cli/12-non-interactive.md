@@ -53,6 +53,8 @@ agentao run --prompt "总结当前目录" --format json
 
 **项目信任。** 运行按你已保存的[项目信任](/zh/cli/10-config-reference#project-trust)决定执行，从不询问。在你尚未信任的项目里，它的 MCP 服务器、插件、ACP 服务器和 skill 被暂缓：运行会在 stderr、`warnings` 和 `withheld` 中列出它们，然后在没有它们的情况下继续（只由项目提供的 `skills:` 条目因此会作为缺失的 skill 以 `2` 退出）。`--trust-project` 只对本次运行信任项目，不保存任何内容。它只能在命令行上给出：spec 文件可能就放在它要信任的仓库里，所以不能设置它。
 
+**插件。** 运行像交互式 CLI 一样加载插件。单个插件自身的失败（skill 或 agent 无法加载、MCP 服务器名称已被占用）会被跳过，运行继续。如果插件加载器本身抛出异常，运行在任何回合和 `SessionStart` 之前结束，退出码为 `1`，错误类型为 `runtime_error`，message 以 `plugin load failed:` 开头（0.5.28，#757）。继续运行会留下只加载了一半的插件，它的 skill 会在没有 hook 的情况下运行。
+
 ### M0 spec 结构
 
 ```yaml

@@ -23,6 +23,8 @@ _Targeting 0.5.28. Add entries under the relevant heading as work lands._
 
 ### Fixed
 
+- **`agentao run` ends when the plugin loader raises** (#757). It caught the exception, added `plugin load: …` to `warnings` and ran the turn. The loader registers skills and agents before it installs hook rules, so the run could use a plugin's skills with none of its hooks, a `PreToolUse` guard among them. The run now ends before any turn and before `SessionStart`, with exit `1` and a `runtime_error` whose message starts `plugin load failed:`, as the interactive CLI fails to start and ACP fails the session. A plugin's own failure (a skill or agent that does not load, an MCP name clash) is still skipped, and the run goes on.
+
 - **Tool hooks under ACP get the session id** (#748). ACP set the agent's session id but not the copy that `PreToolUse`, `PostToolUse` and `PostToolUseFailure` payloads read, so those hooks got `session_id: null` while `Stop` got the ACP id. A host factory's agent with `_adopt_session_id` now has it bound through that method; a duck-typed agent keeps the old best-effort assignment.
 
 - **The system prompt now tells the agent when it can report that a check ran or passed** (#737). Reliability rule 6 keeps "Never imply a check that you did not run" and adds that the agent can say it ran a check only if a tool ran that specific check in the session. A tool call for a different task does not count. The agent can report success only if the tool result shows that the check passed. If the agent writes a check but does not run it, the prompt tells it to label the check "Not run".
