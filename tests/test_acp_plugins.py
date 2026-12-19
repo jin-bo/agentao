@@ -389,18 +389,35 @@ def test_the_collision_base_is_the_registrys_servers(tmp_path):
 # ── 9, 12–13: failures, restore, id binding ────────────────────────────────
 
 
-def test_a_failing_plugin_does_not_fail_the_session(tmp_path, no_mcp, monkeypatch):
+@pytest.mark.parametrize("path", ["session/new", "session/load"])
+def test_an_exception_escaping_the_loader_fails_the_session(tmp_path, no_mcp, monkeypatch, path):
+    """Fail closed: a half-loaded agent would run plugin skills without their hooks."""
+    from agentao.agent import Agentao
+
     root = _project(tmp_path, trusted=True)
-    _plugin(_user_plugins(), "user-hooks")
+    _plugin(_user_plugins(), "user-hooks", skill="guarded-skill")
+    save_session(messages=[{"role": "user", "content": "old"}], model="m", active_skills=[],
+                 session_id="s-fail", project_root=root)
+    closed: List[Any] = []
+    real_close = Agentao.close
+    monkeypatch.setattr(Agentao, "close", lambda self: (closed.append(self), real_close(self))[1])
+
+    def reinit_breaks(self):
+        raise RuntimeError("MCP rebuild broke")
+    monkeypatch.setattr(Agentao, "_reinit_mcp", reinit_breaks)
+    _plugin(_user_plugins(), "mcp-plugin", mcp={"own": {"command": "plugin-own"}})
     server = _server()
 
-    def boom(agent, **kw):
-        raise RuntimeError("loader broke")
-    monkeypatch.setattr("agentao.embedding.plugins.register.register_plugins", boom)
+    with pytest.raises(RuntimeError, match="MCP rebuild broke"):
+        if path == "session/new":
+            _new(server, root)
+        else:
+            session_load.handle_session_load(
+                server, {"sessionId": "s-fail", "cwd": str(root), "mcpServers": []})
 
-    sid = _new(server, root)
-
-    assert _state(server, sid).plugin_load_report is None
+    assert not server.sessions._sessions
+    assert len(closed) == 1
+    assert _log(_user_plugins(), "user-hooks") == []  # no SessionStart ran
 
 
 def test_a_skill_failure_is_in_the_report(tmp_path, no_mcp, monkeypatch):

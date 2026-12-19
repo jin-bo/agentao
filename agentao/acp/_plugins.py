@@ -57,18 +57,22 @@ def load_session_plugins(
     decides for itself, and calls ``register_plugins`` if it wants plugins.
     ``agentao --acp --no-plugins`` turns it off, and ``--plugin-dir`` adds
     inline plugin directories. Project plugins follow the session's trust
-    decision (``agent.project_trust``). A failure is logged and does not fail
-    the session, as in the CLI.
+    decision (``agent.project_trust``).
+
+    A failure of one plugin (discovery, a skill or agent that does not
+    resolve or register, an MCP name clash, a bad ``hooks.json``) is caught
+    inside ``register_plugins`` and recorded in the report; the session
+    starts. An exception that escapes the loader is unexpected and leaves a
+    half-loaded agent (skills and agents registered, hook rules not yet
+    installed, so a guard hook would be silently missing). It propagates and
+    fails the session, which closes the agent, as the interactive CLI fails
+    to start.
     """
     if not default_factory or not getattr(server, "load_plugins", True):
         return None
     from agentao.embedding.plugins.register import register_plugins
 
-    try:
-        report = register_plugins(agent, inline_dirs=getattr(server, "plugin_dirs", ()))
-    except Exception:
-        logger.exception("acp: %s could not load plugins", context)
-        return None
+    report = register_plugins(agent, inline_dirs=getattr(server, "plugin_dirs", ()))
     # Withheld project plugins are a discovery warning. Under ACP they are
     # only logged: no ``session/update`` notice (design §7).
     for w in report.discovery_warnings:

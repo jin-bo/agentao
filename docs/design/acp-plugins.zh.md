@@ -51,7 +51,7 @@ issue 标题说的是 "hooks"，但第 1 个原因范围更大。`_load_and_regi
 
 **第 3 步在第 4 步之前。** `session_load.py::_instantiate_loaded_session` 灌入历史后紧接着调用 `restore_agent_skills`。保存的会话可能有已激活的插件 skill，插件没注册就找不到它。CLI 的顺序相同：`cli/app.py` 在启动时加载插件，早于任何 `/sessions resume`。加载放在 `_instantiate_loaded_session` 里、绑定 session id 之后，这样 `session/load` 和启动时恢复（`session/new` → `resume_session_on_new`）共用同一处。第 3 步也在第 5 步之前，所以 `SessionStart` 能看到规则，插件的 skill 和 agent 在第一轮之前注册。
 
-加载失败只记日志，不让会话失败，与 CLI 一致。`PluginLoadReport` 保存在 `AcpSessionState` 上，供诊断使用。
+单个插件的失败不让会话失败。发现错误、无法解析或注册的 skill 或 agent、MCP 同名冲突和损坏的 `hooks.json` 都在 `register_plugins` 内部捕获并写入报告。逃出加载器的异常则不同：它留下一个只加载了一半的 agent，skill 和 agent 已注册而 hook 规则尚未安装，起防护作用的 hook 会悄无声息地缺失。这种异常**让会话失败**（fail closed）：处理函数关闭 agent，不注册会话，与交互式 CLI 无法启动一致（`cli/app.py`）。`agentao run` 会捕获它并继续运行；这个缺口不在本设计范围内。`PluginLoadReport` 保存在 `AcpSessionState` 上，供诊断使用。
 
 ### 3.3 所有 hook 使用同一个 session id
 
@@ -111,7 +111,7 @@ issue 标题说的是 "hooks"，但第 1 个原因范围更大。`_load_and_regi
 | 6 | 宿主注入的工厂：不加载插件，除非它调用 `register_plugins`。 |
 | 7 | `--no-plugins`：没有插件，也没有 hook 规则。 |
 | 8 | 与 ACP 客户端服务器同名的插件 MCP 服务器：保留客户端的服务器，该插件的服务器一个都不加载，`report.mcp_errors` 中有这条冲突。 |
-| 9 | 加载失败的插件：会话仍然启动，失败写入报告。 |
+| 9 | skill 注册失败的插件：会话仍然启动，失败写入报告，该插件的 hook 一个都不加载。逃出加载器的异常：会话失败，agent 被关闭，不注册任何会话。 |
 | 10 | CLI 与 `agentao run`：现有插件测试不加修改即通过。分层规则 1 仍然通过，`tests/test_cli_bare_install.py` 和 `tests/test_plugin_boundary_contract.py` 也通过。 |
 | 11 | 端到端：ACP 下的 #749 示例插件对一条没有依据的"所有测试都通过了"要求更正一次。 |
 | 12 | `session/load` 以及启动时恢复一个保存时有已激活插件 skill 的会话：该 skill 再次激活。 |

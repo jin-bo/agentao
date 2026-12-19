@@ -266,8 +266,8 @@ class AcpSessionState:
     notify_user: Optional[Callable[[str], None]] = None
     #: What the default factory's plugin load did
     #: (:class:`agentao.embedding.plugins.register.PluginLoadReport`), for
-    #: diagnosis. ``None`` for a host-injected ``agent_factory``, under
-    #: ``--no-plugins``, or when the load failed (#748).
+    #: diagnosis. ``None`` for a host-injected ``agent_factory`` and under
+    #: ``--no-plugins`` (#748).
     plugin_load_report: Optional[Any] = None
     closed: bool = False
 
