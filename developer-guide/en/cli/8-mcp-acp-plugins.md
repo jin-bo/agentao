@@ -71,6 +71,7 @@ Env vars in the config use `$VAR_NAME` and are expanded at load time from your s
 > /mcp login remote                     # authorize an OAuth server in the browser
 > /mcp login remote --no-browser        # print the URL, paste the redirect back
 > /mcp logout remote                    # delete its stored credential
+> /mcp reconnect github                 # reconnect one server (e.g. it failed at startup and has since recovered)
 ```
 
 `/mcp list` output:

@@ -1,4 +1,4 @@
-"""``/mcp`` — list / add / remove MCP servers, and log in to or out of OAuth ones."""
+"""``/mcp`` — list / add / remove / reconnect MCP servers, log in/out of OAuth ones."""
 
 from __future__ import annotations
 
@@ -134,6 +134,9 @@ def handle_mcp_command(cli: AgentaoCLI, args: str) -> None:
     elif sub in ("login", "logout"):
         _login_or_logout(cli, sub, sub_args)
 
+    elif sub == "reconnect":
+        _reconnect(cli, sub_args)
+
     elif sub == "resources":
         _list_resources(cli, sub_args.strip())
 
@@ -146,7 +149,7 @@ def handle_mcp_command(cli: AgentaoCLI, args: str) -> None:
         console.print(unknown_subcommand(sub))
         console.print(
             "[info]Available: /mcp list, /mcp verbose, /mcp add, /mcp remove, /mcp login, "
-            "/mcp logout, /mcp resources[/info]\n"
+            "/mcp logout, /mcp reconnect, /mcp resources[/info]\n"
         )
 
 
@@ -232,28 +235,89 @@ def _login_or_logout(cli: AgentaoCLI, sub: str, sub_args: str) -> None:
         console.print()
         return
     outcome = login(manager, name, open_browser=open_browser, write=_say)
-    if outcome is LoginOutcome.CONNECTED and not _has_registered_tools(cli, name):
-        client = manager.get_client(name)
-        lists_none = False
-        if client is not None and client.refresh_tools_requested is True:
-            # The reconnect marked its tools stale; load them now rather than
-            # at the next request, so ``/mcp list`` and ``/tools`` show them
-            # (docs/design/mcp-tool-list-changed.md D13).
-            from ...tooling.mcp_tools import refresh_mcp_tools
+    if outcome is LoginOutcome.CONNECTED:
+        _load_tools_after_connect(cli, name)
+    console.print()
 
-            try:
-                refresh_mcp_tools(cli.agent)
-                lists_none = client.tools == []
-            except Exception:
-                # As in the chat loop: a failed refresh is logged, and the
-                # restart notice below still tells the user what to do.
-                _logger.warning("MCP tool refresh after login failed", exc_info=True)
-        # A refreshed server that lists no tools has none to load: a restart
-        # would not change that.
-        if not lists_none and not _has_registered_tools(cli, name):
-            # D8: without "refresh_tools": true, tools are registered once,
-            # at startup; this server had none then.
-            console.print(f"[info]Restart agentao to load the tools of '{escape(name)}'.[/info]")
+
+def _load_tools_after_connect(cli: AgentaoCLI, name: str) -> None:
+    """Load a just-connected server's tools, or say a restart is needed.
+
+    Shared by ``/mcp login`` and ``/mcp reconnect``: a server with no tools
+    registered (it failed, or needed login, at startup) gets them now when
+    it opted into ``"refresh_tools": true``; otherwise D8 applies and only
+    a restart registers them.
+    """
+    if _has_registered_tools(cli, name):
+        return
+    manager = cli.agent.mcp_manager
+    client = manager.get_client(name) if manager is not None else None
+    lists_none = False
+    if client is not None and client.refresh_tools_requested is True:
+        # The reconnect marked its tools stale; load them now rather than
+        # at the next request, so ``/mcp list`` and ``/tools`` show them
+        # (docs/design/mcp-tool-list-changed.md D13).
+        from ...tooling.mcp_tools import refresh_mcp_tools
+
+        try:
+            refresh_mcp_tools(cli.agent)
+            lists_none = client.tools == []
+        except Exception:
+            # As in the chat loop: a failed refresh is logged, and the
+            # restart notice below still tells the user what to do.
+            _logger.warning("MCP tool refresh after connect failed", exc_info=True)
+    # A refreshed server that lists no tools has none to load: a restart
+    # would not change that.
+    if not lists_none and not _has_registered_tools(cli, name):
+        # D8: without "refresh_tools": true, tools are registered once,
+        # at startup; this server had none then.
+        console.print(f"[info]Restart agentao to load the tools of '{escape(name)}'.[/info]")
+
+
+def _reconnect(cli: AgentaoCLI, sub_args: str) -> None:
+    """``/mcp reconnect <name>`` — reconnect one server (#667)."""
+    from ...mcp.client import ServerStatus
+    from ...security.secret_scan import redact
+
+    names = sub_args.split() if sub_args else []
+    if len(names) != 1:
+        console.print("\n[error]Usage: /mcp reconnect <name>[/error]\n")
+        return
+    name = names[0]
+    manager = cli.agent.mcp_manager
+    if manager is None or not manager.server_configs:
+        console.print("\n[warning]No MCP servers configured.[/warning]\n")
+        return
+    if name not in manager.server_configs:
+        known = ", ".join(sorted(manager.server_configs))
+        console.print(
+            f"\n[error]MCP server '{escape(name)}' not found "
+            f"(configured: {escape(known)}).[/error]\n"
+        )
+        return
+    console.print()
+    try:
+        status = manager.reconnect(name)
+    except KeyboardInterrupt:
+        console.print(f"[warning]Reconnect of '{escape(name)}' cancelled.[/warning]\n")
+        return
+    except Exception as e:  # reported, not raised into the REPL
+        _say(f"Reconnect of '{name}' failed: {type(e).__name__}: {redact(str(e))}")
+        console.print()
+        return
+    client = manager.get_client(name)
+    if status is ServerStatus.CONNECTED:
+        tools = len(client.tools) if client is not None else 0
+        _say(f"Reconnected to '{name}' — connected, {tools} tool(s).")
+        _load_tools_after_connect(cli, name)
+    elif status is ServerStatus.NEEDS_AUTH:
+        _say(f"'{name}' needs authorization — run /mcp login {name}.")
+    else:
+        error = getattr(client, "error_message", None) if client is not None else None
+        _say(
+            f"Reconnect of '{name}' failed — '{status.value}'"
+            + (f": {redact(error)}" if error else ".")
+        )
     console.print()
 
 
