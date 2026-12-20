@@ -670,11 +670,24 @@ _HARDLINE_PATTERNS: List[Tuple[str, str]] = [
     # idiomatic find-driven recursive delete. Same destructive-path
     # gate as ``-delete``; the rm wrapper inside ``-exec`` is what
     # actually runs against each visited path.
+    #
+    # Two arms, like the ``rm`` entry (#769). The first keeps the old
+    # rule: any path in ``_HARDLINE_RM_PATHS``, including a subpath, with
+    # a force flag. The second needs no force and no recursive flag (find
+    # itself walks the tree; with ``stdin=DEVNULL`` rm does not stop at a
+    # write-protected file) but only a whole-tree root:
+    # ``find ~ -exec rm {} +`` and ``find / -exec rm -r {} \;`` are DENY,
+    # while ``find ~/proj -name '*.pyc' -exec rm {} +`` keeps its old
+    # decision.
     (
         _CMDPOS + _HARDLINE_BIN_PATH + r"find\b"
-        r"(?=[^\n;&|]*\s" + _HARDLINE_RM_PATHS + r")"
         r"(?=[^\n;&|]*-exec(?:dir)?\s+(?:[\w/]*/)?rm\b)"
-        r"(?=[^\n;&|]*" + _RM_FORCE + r"\b)",
+        r"(?:"
+        r"(?=[^\n;&|]*\s" + _HARDLINE_RM_PATHS + r")"
+        r"(?=[^\n;&|]*" + _RM_FORCE + r"\b)"
+        r"|"
+        r"(?=[^\n;&|]*\s" + _HARDLINE_RM_WHOLE_TREE + r")"
+        r")",
         "find -exec rm on root/system path",
     ),
 ]
