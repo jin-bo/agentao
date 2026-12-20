@@ -8,7 +8,9 @@ One layered fixture, built on disk before a real ``AgentaoCLI`` starts:
 - a project ``permissions.json`` exists, which the built-in loader does not use,
 - plugin ``good`` loads one ``PreToolUse`` hook and one ``SessionStart`` hook,
   and one entry under an unsupported event is skipped,
-- plugin ``broken`` fails skill resolution, so its ``SessionEnd`` hook is absent.
+- plugin ``broken`` fails skill resolution. Its only hook entry is one agentao
+  skips, so it has no hooks and is skipped whole (a plugin with hooks would
+  fail the start, #761).
 
 Then the files change on disk, and both views must still describe the startup
 state. Neither view may dispatch a hook.
@@ -62,7 +64,7 @@ def _layout(tmp_path: Path, *, mode="read-only") -> SimpleNamespace:
     broken = plugins / "broken"
     _write(broken / "plugin.json", {"name": "broken", "commands": {"x": {"description": "d"}}})
     _write(broken / "hooks" / "hooks.json", {"hooks": {
-        "SessionEnd": [{"hooks": [{"type": "command", "command": "echo end"}]}],
+        "Notification": [{"hooks": [{"type": "command", "command": "echo end"}]}],
     }})
     return SimpleNamespace(
         user_rules=user_rules, project_rules=project_rules, settings=settings,
@@ -118,7 +120,7 @@ def test_layered_startup_state_is_reported(tmp_path, printed):
     assert "PreToolUse  matcher=write_file  type=command  plugin=good" in hooks
     assert "SessionStart  matcher=*  type=command  plugin=good" in hooks
     assert "Unsupported hook event 'NotARealEvent'" in hooks
-    assert "Plugins not loaded (their hooks are absent):" in hooks
+    assert "Plugins not loaded:" in hooks
     assert "broken (" in hooks
     assert "Command 'x' has neither 'source' nor 'content'" in hooks
     # The broken plugin's hook is absent from what the runtime dispatches.

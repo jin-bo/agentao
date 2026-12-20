@@ -172,7 +172,7 @@ agent = Agentao(working_directory=Path("/data/tenant-a"), sandbox_policy=policy)
 在 macOS 上用之前，先手动确认一遍：
 
 1. 建 `~/.agentao/sandbox.json`：`{"enabled": true, "default_profile": "workspace-write-no-network"}`。
-2. 运行 `uv run agentao`，`/sandbox status` 应显示 `enabled` 和对应 profile。
+2. 运行 `uv run --extra cli agentao`，`/sandbox status` 应显示 `enabled` 和对应 profile。
 3. 让 Agent 执行 `echo hello > /tmp/ok.txt`：成功。
 4. 让它执行 `echo bad > ~/sandbox-test.txt`：失败，报 `Operation not permitted`。
 5. 让它执行 `curl https://example.com`：失败，通常报 `Could not resolve host`。
@@ -184,7 +184,7 @@ agent = Agentao(working_directory=Path("/data/tenant-a"), sandbox_policy=policy)
 /usr/bin/sandbox-exec -D _RW1="$PWD" -f ~/.agentao/sandbox-profiles/my-strict.sb /bin/bash -c 'touch build/x && echo ok'
 ```
 
-在 Linux / Windows 上，`uv run agentao` 应正常启动，shell 命令不经包装直接执行。
+在 Linux / Windows 上，`uv run --extra cli agentao` 应正常启动，shell 命令不经包装直接执行。
 
 ## Fail-closed 语义
 

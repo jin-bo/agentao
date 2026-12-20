@@ -502,14 +502,14 @@ Hooks loaded at startup: 2 rule(s)
 Hook parser warnings at startup (skipped entries and notes):
   - [audit] (hooks) Unsupported hook event 'NotARealEvent' — skipped
 
-Plugins not loaded (their hooks are absent):
+Plugins not loaded:
   - broken (/repo/.agentao/plugins/local/broken)
       skill resolution error: [broken] Command 'x' has neither 'source' nor 'content'
 ```
 
 - 每条 hook 显示事件、matcher、类型，以及插件名和根目录。命令、参数、prompt 和 URL 一律不显示。原因文本经过密钥脱敏。
 - *Hook parser warnings* 列出解析器拒收的 hook 条目（不支持的事件或 hook 类型、格式错误的条目），以及它对保留条目的提示（使用默认超时、matcher 按字面文本比较）。
-- *Plugins not loaded* 列出技能或子 Agent 解析、注册失败的插件，它们的 hook 都不会加载。其后是插件发现阶段的错误和警告。
+- *Plugins not loaded* 列出不带 hook、而技能或子 Agent 解析、注册失败的插件。这类插件整体不加载：技能、子 Agent、MCP 服务器和 hook 都没有。**带** hook 的插件同样失败时不会出现在这里，而是会话直接无法启动（0.5.28，#761）。其后是插件发现阶段的错误和警告。
 - 打开这个视图不会触发 hook，也不读文件。磁盘上的改动要重启后才显示。
 
 ### 什么时候用

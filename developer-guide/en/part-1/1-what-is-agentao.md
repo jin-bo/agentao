@@ -33,7 +33,7 @@ agentao --acp --stdio
 
 ## From CLI to embeddable runtime
 
-Agentao started as a command-line tool — `uv run agentao` opens a terminal REPL. But the CLI is just one skin. Since v0.2.10 the core runtime is decoupled with two stable embedding surfaces:
+Agentao started as a command-line tool — `uv run --extra cli agentao` opens a terminal REPL. But the CLI is just one skin. Since v0.2.10 the core runtime is decoupled with two stable embedding surfaces:
 
 - **Python in-process SDK** — `from agentao import Agentao` gives you a live agent instance
 - **ACP protocol server** — `agentao --acp --stdio` speaks JSON-RPC any language can drive

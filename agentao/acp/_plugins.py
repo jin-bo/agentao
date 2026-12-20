@@ -59,14 +59,14 @@ def load_session_plugins(
     inline plugin directories. Project plugins follow the session's trust
     decision (``agent.project_trust``).
 
-    A failure of one plugin (discovery, a skill or agent that does not
-    resolve or register, an MCP name clash, a bad ``hooks.json``) is caught
-    inside ``register_plugins`` and recorded in the report; the session
-    starts. An exception that escapes the loader is unexpected and leaves a
-    half-loaded agent (skills and agents registered, hook rules not yet
-    installed, so a guard hook would be silently missing). It propagates and
-    fails the session, which closes the agent, as the interactive CLI fails
-    to start.
+    A failure of one plugin that cannot cost a hook (discovery, an MCP name
+    clash, a skill or agent that does not load in a plugin without hooks) is
+    recorded in the report; the session starts. A hooks file that fails as a
+    whole (#760), or a skill or agent that does not load in a plugin with
+    hooks (#761), raises ``PluginFailClosedError``: going on would run the
+    plugin without its hooks, a guard among them. That error, and any other
+    exception that escapes the loader, propagates and fails the session,
+    which closes the agent, as the interactive CLI fails to start.
     """
     if not default_factory or not getattr(server, "load_plugins", True):
         return None

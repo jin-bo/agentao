@@ -33,7 +33,7 @@ agentao --acp --stdio
 
 ## 从 CLI 到可嵌入运行时
 
-Agentao 起步于一个命令行工具——`uv run agentao` 启动终端 REPL。但 CLI 只是它的一个外壳。自 v0.2.10 起核心运行时被解耦，对外暴露两个稳定嵌入面：
+Agentao 起步于一个命令行工具——`uv run --extra cli agentao` 启动终端 REPL。但 CLI 只是它的一个外壳。自 v0.2.10 起核心运行时被解耦，对外暴露两个稳定嵌入面：
 
 - **Python 进程内 SDK** — `from agentao import Agentao` 拿到一个 Agent 实例直接驱动
 - **ACP 协议服务器** — `agentao --acp --stdio`，任意语言通过 JSON-RPC 驱动

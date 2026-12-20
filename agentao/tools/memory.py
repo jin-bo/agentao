@@ -30,7 +30,15 @@ class SaveMemoryTool(Tool):
             "Do not save details that apply only to this session. Do not save general "
             "project context. If you are not sure that a fact is worth saving, ask the "
             "user in your reply text. Use a descriptive snake_case key, for example "
-            "'user_preferred_language'."
+            "'user_preferred_language'.\n\n"
+            "Pass scope explicitly: 'project' for facts about this project, 'user' "
+            "only for facts that hold in every project. The result states the scope "
+            "the fact was saved in and the store that holds it. When you tell the "
+            "user where a memory is stored, use only that result. The result "
+            "also says whether this save created the entry or replaced one, and "
+            "gives a replaced entry's previous value. A new entry appears in your "
+            "saved memories right after the save. Do not report it as one that "
+            "existed before."
         )
 
     @property
@@ -57,7 +65,11 @@ class SaveMemoryTool(Tool):
                 "scope": {
                     "type": "string",
                     "enum": ["user", "project"],
-                    "description": "Optional: 'user' for cross-project facts, 'project' for project-specific. Auto-inferred if omitted.",
+                    "description": (
+                        "'user' for facts that hold in every project, 'project' for "
+                        "facts about this project. Pass it explicitly: if omitted, it "
+                        "is inferred from the key and tags, and the result says so."
+                    ),
                 },
                 "type": {
                     "type": "string",

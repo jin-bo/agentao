@@ -24,46 +24,66 @@ from ._parser import ClaudeHooksParser
 from ._payload import ClaudeHookPayloadAdapter
 
 
+def resolve_plugin_hook_rules(
+    plugin: LoadedPlugin,
+) -> tuple[list[ParsedHookRule], list[PluginWarning], list[str]]:
+    """Parse one plugin's hook specs. Returns ``(rules, warnings, failures)``.
+
+    ``failures`` holds one reason per hooks source that failed **as a whole**
+    (#760): a declared file that does not exist, a file that cannot be read or
+    is not JSON, a top level that is not an object, an unknown contract or one
+    that disagrees with the entries. Each reason is also among the warnings. A
+    skipped rule is a warning only, so a hooks file written for Claude Code
+    with events agentao lacks still loads.
+    """
+    parser = ClaudeHooksParser()
+    rules: list[ParsedHookRule] = []
+    warnings: list[PluginWarning] = []
+    failures: list[str] = []
+    for spec in plugin.hook_specs:
+        if isinstance(spec, str):
+            # File path reference.
+            hook_path = (plugin.root_path / spec).resolve()
+            if hook_path.is_file():
+                got, warns, fatal = parser.parse_file_checked(
+                    hook_path,
+                    plugin_name=plugin.name,
+                    plugin_root=str(plugin.root_path),
+                )
+            else:
+                fatal = f"Hooks file not found: {hook_path}"
+                got, warns = [], [
+                    PluginWarning(plugin_name=plugin.name, message=fatal, field="hooks")
+                ]
+        elif isinstance(spec, dict):
+            # Inline hooks dict.
+            got, warns, fatal = parser.parse_dict_checked(
+                spec, plugin_name=plugin.name, plugin_root=str(plugin.root_path),
+            )
+        else:
+            continue
+        rules.extend(got)
+        warnings.extend(warns)
+        if fatal is not None:
+            failures.append(fatal)
+    return rules, warnings, failures
+
+
 def resolve_all_hook_rules(
     plugins: list[LoadedPlugin],
 ) -> tuple[list[ParsedHookRule], list[PluginWarning]]:
     """Collect and parse hook rules from all loaded plugins.
 
-    Returns ``(rules, warnings)``.
+    Returns ``(rules, warnings)``. A whole-file failure is a warning here; the
+    plugin loader (``embedding/plugins/register.py``) uses
+    :func:`resolve_plugin_hook_rules` and refuses it.
     """
-    parser = ClaudeHooksParser()
     all_rules: list[ParsedHookRule] = []
     all_warnings: list[PluginWarning] = []
-
     for plugin in plugins:
-        for spec in plugin.hook_specs:
-            if isinstance(spec, str):
-                # File path reference.
-                hook_path = (plugin.root_path / spec).resolve()
-                if hook_path.is_file():
-                    rules, warns = parser.parse_file(
-                        hook_path,
-                        plugin_name=plugin.name,
-                        plugin_root=str(plugin.root_path),
-                    )
-                    all_rules.extend(rules)
-                    all_warnings.extend(warns)
-                else:
-                    all_warnings.append(
-                        PluginWarning(
-                            plugin_name=plugin.name,
-                            message=f"Hooks file not found: {hook_path}",
-                            field="hooks",
-                        )
-                    )
-            elif isinstance(spec, dict):
-                # Inline hooks dict.
-                rules, warns = parser.parse_dict(
-                    spec, plugin_name=plugin.name, plugin_root=str(plugin.root_path),
-                )
-                all_rules.extend(rules)
-                all_warnings.extend(warns)
-
+        rules, warnings, _failures = resolve_plugin_hook_rules(plugin)
+        all_rules.extend(rules)
+        all_warnings.extend(warnings)
     return all_rules, all_warnings
 
 

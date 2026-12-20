@@ -548,6 +548,10 @@ agentao 在一个 turn 的八个位置执行的 shell 命令。这个文件随�
 handler，单独告警，所以一处笔误不会让一份能用的文件整体失效。显式的 `"contract"` 键可覆盖自动识别；取值
 不认识则禁用该文件。
 
+**整个文件失败时停止启动（0.5.28，#760）。** 以下情况导致整个文件失败：声明的 hooks 文件不存在，文件无法读取或不是合法 JSON，顶层不是对象，`"contract"` 不认识，条目与 contract 或彼此之间不一致。内联 `hooks` 对象中的同类错误同样算。任何一种都会在注册任何东西之前结束插件加载，所以插件绝不会在缺少它自带的 hook 时运行。交互式 CLI 不会启动，ACP 会话失败，`agentao run` 以退出码 `1` 结束，错误信息为 `plugin load failed: plugin hooks configuration could not be loaded: …`，并给出插件名、目录和原因。被跳过的**单条规则**仍只是警告：agentao 未实现的事件、`http` / `agent` handler、`Stop` 上的 `prompt`。所以为 Claude Code 编写的 hooks 文件仍能加载。
+
+**带 hook 的插件要么整体加载，要么停止启动（0.5.28，#761）。** 加载器在注册任何东西之前，先解析并检查所有插件的 skill 和 agent。如果一个带有至少一条 agentao 会执行的 hook 规则的插件中，有 skill 或 agent 无法加载（command 映射条目既无 `source` 也无 `content`，或 `source` 不存在；插件内两个 skill、command 或 agent 同名；名字已被占用；使用了保留的 `mcp:` 前缀），启动按上文方式停止，错误信息为 `plugin load failed: a plugin with hooks could not be loaded: …`。不带这类规则的插件出现同样失败时，失败写入日志并在 `/plugins hooks` 中显示，该插件的任何部分都不加载：没有 skill、agent、MCP 服务器或 hook。其他插件照常加载。agentao 跳过的规则不算 hook。不覆盖的情况：发现阶段被丢弃的插件（`plugin.json` 损坏）根本不会读取其 hooks；MCP 服务器同名冲突只丢弃该插件的服务器。
+
 | 契约 | 形状 | 状态 |
 |---|---|---|
 | `agentao-v1` | 扁平：handler 直接挂在事件数组下 | **冻结。** 行为与 0.4.21 之前完全一致 |

@@ -374,6 +374,10 @@ This is a known limit, not a fix: sub-agent hook dispatch is not implemented.
 - **Your own `agent_factory`.** A host that gives the ACP server its own factory gets no plugins. To load them, call `agentao.embedding.plugins.register.register_plugins(agent)` in the factory, after you decide the agent's project trust. Do not call `agent._adopt_session_id` there; the server binds the session id after the factory returns.
 - **Plugin MCP servers.** A plugin server whose name is taken by a configured server or by one of the client's `mcpServers` is not added, nor are the plugin's other servers; the plugin's hooks and skills still load. When a plugin adds a server, the session's MCP servers all restart once.
 
+### A hooks file that fails as a whole
+
+If a plugin's hooks configuration fails as a whole, the plugin load stops before anything is registered. A whole-file failure is a declared file that is missing, a file that is not valid JSON or whose top level is not an object, or an unknown or mismatched `contract`. The CLI does not start, the ACP session fails, and `agentao run` exits `1` (0.5.28, #760). A single skipped rule is still a warning, so hooks written for Claude Code keep loading. A plugin with hooks also stops the start when one of its skills or agents does not load (#761); a plugin without hooks that fails this way is skipped whole and the session goes on. Details: [configuration reference §11](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#11-plugin-hooks--hookshooksjson).
+
 ### Hook types that don't run
 
 `http` / `agent` are listed under `KNOWN_UNSUPPORTED_HOOK_TYPES` — recognised at parse time, not executed at runtime (details in §5.7.3). They're **placeholders for the future**; writing one today only gets you a warning.
@@ -489,10 +493,10 @@ From the repository root on a POSIX system with Python 3.10+ on `PATH` as `pytho
 
 ```bash
 uv run python -m pytest -q tests/test_check_claims_example.py
-uv run agentao --plugin-dir "$PWD/examples/check-claims"
+uv run --extra cli agentao --plugin-dir "$PWD/examples/check-claims"
 ```
 
-For a configured model, you can also use `uv run agentao --plugin-dir "$PWD/examples/check-claims" run --prompt "Report which checks you ran."` Review the plugin before loading it. Each handler runs a local command.
+For a configured model, you can also use `uv run --extra cli agentao --plugin-dir "$PWD/examples/check-claims" run --prompt "Report which checks you ran."` Review the plugin before loading it. Each handler runs a local command.
 
 #### How the hooks share evidence
 
