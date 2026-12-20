@@ -188,3 +188,104 @@ class TestHostOverrides:
             "k", "v", None, scope="project",  # type: ignore[arg-type]
         )
         assert result.startswith("Saved memory: k")
+
+
+class TestCreatedOrReplaced:
+    """The result says whether the save created the entry or replaced one (#738).
+
+    A save refreshes ``<memory-stable>`` within the turn, so the model saw its
+    own new entry there and told the user the preference had already existed.
+    """
+
+    def test_first_save_says_it_created_the_entry(self, tmp_path):
+        result = _manager(tmp_path).save_from_tool(
+            "booklet_page_number_position", "upper corner", [], scope="project",
+        )
+        assert "This created a new entry" in result
+        assert "that listing is this save, not an earlier one" in result
+        assert "replaced" not in result
+
+    def test_second_save_with_a_new_value_gives_the_previous_value(self, tmp_path):
+        manager = _manager(tmp_path)
+        manager.save_from_tool("booklet_page_number_position", "upper corner", [], scope="project")
+        result = manager.save_from_tool(
+            "booklet_page_number_position", "lower corner", [], scope="project",
+        )
+        assert "This replaced an existing entry" in result
+        assert 'Its previous value was: "upper corner"' in result
+        assert "created a new entry" not in result
+        # The new value is still not echoed.
+        assert "lower corner" not in result
+
+    def test_same_value_says_nothing_changed(self, tmp_path):
+        manager = _manager(tmp_path)
+        manager.save_from_tool("k", "v1", [], scope="project")
+        result = manager.save_from_tool("k", "v1", [], scope="project")
+        assert "already held this exact value" in result
+
+    def test_an_entry_in_the_other_scope_is_not_the_one_replaced(self, tmp_path):
+        manager = _manager(tmp_path)
+        manager.save_from_tool("k", "v1", [], scope="user")
+        result = manager.save_from_tool("k", "v2", [], scope="project")
+        assert "This created a new entry" in result
+
+    def test_a_deleted_entry_is_not_the_one_replaced(self, tmp_path):
+        manager = _manager(tmp_path)
+        manager.save_from_tool("k", "v1", [], scope="project")
+        entry = manager.get_all_entries(scope="project")[0]
+        manager.delete(entry.id)
+        result = manager.save_from_tool("k", "v2", [], scope="project")
+        assert "This created a new entry" in result
+
+    def test_downgraded_save_looks_in_the_project_store(self, tmp_path):
+        manager = _manager(tmp_path, user=False)
+        manager.save_from_tool("editor", "uses vim", [], scope="user")
+        result = manager.save_from_tool("editor", "uses emacs", [], scope="user")
+        assert 'Its previous value was: "uses vim"' in result
+
+    def test_a_long_previous_value_is_cut(self, tmp_path):
+        manager = _manager(tmp_path)
+        manager.save_from_tool("k", "x" * 1000, [], scope="project")
+        result = manager.save_from_tool("k", "short", [], scope="project")
+        assert "x" * 240 + "…" in result
+        assert "x" * 241 not in result
+
+    def test_a_failed_lookup_says_neither(self, tmp_path):
+        class NoLookup:
+            def __init__(self) -> None:
+                self.rows: dict = {}
+
+            def get_memory_by_scope_key(self, scope, key):
+                raise RuntimeError("lookup down")
+
+            def upsert_memory(self, record):
+                return record
+
+        class Manager(MemoryManager):
+            def upsert(self, request):
+                # The base upsert reads the store too; a host that does not
+                # still gets a result, just without the created/replaced note.
+                return MemoryRecord(
+                    id="1", scope="project", type="project_fact",
+                    key_normalized="k", title="k", content="v",
+                )
+
+        manager = Manager(project_store=NoLookup())  # type: ignore[arg-type]
+        result = manager.save_from_tool("k", "v", [], scope="project")
+        assert result.startswith("Saved memory: k")
+        assert "created a new entry" not in result
+        assert "replaced" not in result
+
+    def test_a_host_redirect_says_neither(self, tmp_path):
+        class ProjectOnly(MemoryManager):
+            def upsert(self, request):
+                request.scope = "project"
+                return super().upsert(request)
+
+        manager = ProjectOnly(
+            project_store=SQLiteMemoryStore.open(tmp_path / "p.db"),
+            user_store=SQLiteMemoryStore.open(tmp_path / "u.db"),
+        )
+        result = manager.save_from_tool("editor", "uses vim", [], scope="user")
+        assert "created a new entry" not in result
+        assert "replaced" not in result
