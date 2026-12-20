@@ -246,10 +246,11 @@ def _load_tools_after_connect(cli: AgentaoCLI, name: str) -> None:
     Shared by ``/mcp login`` and ``/mcp reconnect``: a server with no tools
     registered (it failed, or needed login, at startup) gets them now when
     it opted into ``"refresh_tools": true``; otherwise D8 applies and only
-    a restart registers them.
+    a restart registers them. A server that already has tools registered
+    still refreshes them when it opted in, so a reconnect to a server that
+    restarted with a different tool set shows the new set immediately
+    instead of at the next model request.
     """
-    if _has_registered_tools(cli, name):
-        return
     manager = cli.agent.mcp_manager
     client = manager.get_client(name) if manager is not None else None
     lists_none = False

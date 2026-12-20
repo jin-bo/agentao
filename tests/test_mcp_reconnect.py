@@ -97,6 +97,28 @@ def test_reconnect_after_startup_failure_loads_tools_with_refresh_tools(tmp_path
         agent.close()
 
 
+def test_reconnect_refreshes_registered_tools_with_refresh_tools(tmp_path):
+    import json
+
+    config, marks = changing_tools_server(
+        tmp_path / "a", [tool("alpha")], refresh_tools=True
+    )
+    agent = make_dummy_agent(tmp_path, extra_mcp_servers={"a": config})
+    try:
+        assert _mcp_names(agent, "a") == ["mcp_a_alpha", "mcp_a_change"]
+        # Server restarted with a different tool set.
+        (marks / "tools.json").write_text(
+            json.dumps([tool("change"), tool("delta")])
+        )
+        out = _run(_cli(agent), "reconnect a")
+        assert "connected" in out
+        assert "Restart agentao" not in out
+        # Registry holds the new set right away, not at next request.
+        assert _mcp_names(agent, "a") == ["mcp_a_change", "mcp_a_delta"]
+    finally:
+        agent.close()
+
+
 def test_reconnect_without_refresh_tools_asks_for_a_restart(tmp_path):
     config_a, marks_a = _gated_server(tmp_path / "a", [tool("alpha")])
     agent = make_dummy_agent(tmp_path, extra_mcp_servers={"a": config_a})
@@ -139,6 +161,9 @@ def test_manager_reconnect_connects_a_configured_server_never_connected(tmp_path
         assert manager.get_client("a") is None
         assert manager.reconnect("a") is ServerStatus.CONNECTED
         assert [t.name for t in manager.get_client("a").tools] == ["change", "alpha"]
+        # A client created by reconnect() is stale after its first connect,
+        # so refresh_mcp_tools() registers its tools for such a host.
+        assert manager.get_client("a").tools_stale is True
     finally:
         manager.disconnect_all()
 

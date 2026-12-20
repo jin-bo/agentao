@@ -2557,6 +2557,13 @@ class McpClientManager:
                 raise RuntimeError(f"MCP server '{server_name}' not found")
             client = McpClient(server_name, config, oauth=self._oauth)
             self._clients[server_name] = client
+            status = await self._reconnect_client(client)
+            if status is ServerStatus.CONNECTED:
+                # First connect of a fresh client does not mark tools
+                # stale; do it here so refresh_mcp_tools() registers
+                # them for a host that never ran connect_all().
+                client._tools_stale = True
+            return status
         return await self._reconnect_client(client)
 
     @staticmethod
