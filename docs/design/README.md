@@ -52,6 +52,7 @@ When a doc's status changes, update the frontmatter in both twins and move its l
 - [host-fs-policy](host-fs-policy.md) · `proposal` — a path-domain write boundary over the single filesystem chokepoint, shell included.
 - [host-dx-primitives](host-dx-primitives.md) · `proposal` — a typed `tool_from_function` adapter for hosts; not approved.
 - [stop-hook-turn-tool-calls](stop-hook-turn-tool-calls.md) · `proposal` — let a Stop hook check "ran" / "passed" claims against the turn's tool calls (#737); the plugin recipe merged (#749), minted `prompt_id` and ACP hooks (#748) open.
+- [file-based-memory](file-based-memory.md) · `proposal` — retire `save_memory` for one Markdown memory file per scope under `~/.agentao/memory/`, written with `write_file` / `replace`; #751 fix in 0.5.x, switch in 0.6.0.
 - [acp-plugins](acp-plugins.md) · `proposal` — load whole plugins in ACP sessions under the session's project trust, and give tool hooks the ACP session id (#748; implemented, unreleased).
 - [project-trust-gate](project-trust-gate.md) · `partial` 0.5.27 — untrusted by default: project MCP servers, plugins, ACP servers, skills and `.env` wait for the user's trust in the project directory, recorded on their side; every project setting moves there too; instructions still load (T5 open). Compared with Pi Project Trust in §9.
 - [llm-api-adapters](llm-api-adapters.md) · `partial` 0.5.3 — wire adapters under `LLMClient`; Anthropic Messages and OpenAI Responses shipped, native Gemini not authorized.
