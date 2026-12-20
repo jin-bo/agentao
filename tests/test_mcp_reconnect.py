@@ -154,16 +154,26 @@ def test_manager_reconnect_unknown_server_is_an_error(tmp_path):
         manager.disconnect_all()
 
 
-def test_manager_reconnect_connects_a_configured_server_never_connected(tmp_path):
-    config, _marks = changing_tools_server(tmp_path / "a", [tool("alpha")])
+@pytest.mark.parametrize(
+    ("config_overrides", "expected_stale"),
+    [
+        ({"refresh_tools": True}, True),
+        ({}, False),
+    ],
+)
+def test_manager_reconnect_connects_a_configured_server_never_connected(
+    tmp_path, config_overrides, expected_stale
+):
+    config, _marks = changing_tools_server(
+        tmp_path / "a", [tool("alpha")], **config_overrides
+    )
     manager = McpClientManager({"a": config})
     try:
         assert manager.get_client("a") is None
         assert manager.reconnect("a") is ServerStatus.CONNECTED
         assert [t.name for t in manager.get_client("a").tools] == ["change", "alpha"]
-        # A client created by reconnect() is stale after its first connect,
-        # so refresh_mcp_tools() registers its tools for such a host.
-        assert manager.get_client("a").tools_stale is True
+        # Only servers that opted into refresh are marked stale.
+        assert manager.get_client("a").tools_stale is expected_stale
     finally:
         manager.disconnect_all()
 
