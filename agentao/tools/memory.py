@@ -34,7 +34,11 @@ class SaveMemoryTool(Tool):
             "Pass scope explicitly: 'project' for facts about this project, 'user' "
             "only for facts that hold in every project. The result states the scope "
             "the fact was saved in and the store that holds it. When you tell the "
-            "user where a memory is stored, use only that result."
+            "user where a memory is stored, use only that result. The result "
+            "also says whether this save created the entry or replaced one, and "
+            "gives a replaced entry's previous value. A new entry appears in your "
+            "saved memories right after the save. Do not report it as one that "
+            "existed before."
         )
 
     @property

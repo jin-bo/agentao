@@ -9,11 +9,12 @@ callers. The manager itself is storage-agnostic: it never imports
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Optional, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Optional, Tuple, TypeVar
 
 from .guards import MemoryGuard, SensitiveMemoryError
 from .models import (
@@ -33,6 +34,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
+
+# How much of a replaced entry's value a save_memory result quotes (#738);
+# the same cut the <memory-stable> block makes.
+_PREVIOUS_VALUE_MAX_CHARS = 240
 
 
 def _now() -> str:
@@ -80,6 +85,12 @@ class MemoryManager:
         # ``MemoryRetriever`` recalling a stale index, so the bump takes a lock.
         self._write_version: int = 0
         self._write_version_lock = threading.Lock()
+        # Held across save_from_tool's prior-entry lookup and its upsert, so
+        # two threads saving one key (a parent and a background sub-agent)
+        # cannot both read "no entry" and both report a new one (#738).
+        # Re-entrant: a host ``upsert`` override may call back into the
+        # manager. It does not order writers in other processes.
+        self._save_lock = threading.RLock()
         # Stores whose ``change_version()`` failure has been warned about once.
         self._change_version_warned: set = set()
         # One notice per store that could not be read (or was never opened),
@@ -342,17 +353,25 @@ class MemoryManager:
         store keeps it, so the model can report the location instead of
         guessing it (#751). It also says when the scope was inferred rather
         than passed, and when a ``user`` scope was downgraded to ``project``.
+
+        It also says whether the save created the entry or replaced one, and
+        gives a replaced entry's previous value (#738). A save refreshes the
+        ``<memory-stable>`` block within the same turn, so without this the
+        model read its own new entry there as an older one and told the user
+        the preference had already existed.
         """
         try:
-            saved = self.upsert(
-                SaveMemoryRequest(
-                    key=key,
-                    value=value,
-                    tags=tags or [],
-                    scope=scope,
-                    type=type,
+            with self._save_lock:
+                prior = self._lookup_prior_entry(key, tags or [], scope)
+                saved = self.upsert(
+                    SaveMemoryRequest(
+                        key=key,
+                        value=value,
+                        tags=tags or [],
+                        scope=scope,
+                        type=type,
+                    )
                 )
-            )
             inferred = scope not in ("user", "project")
             # Recomputed here rather than returned by ``upsert``, so a host
             # subclass that overrides ``upsert`` still sees every tool save.
@@ -380,11 +399,67 @@ class MemoryManager:
                     f" User scope {asked}, but this agent has no user memory "
                     "store, so the entry was saved in project scope."
                 )
+            result += self._prior_entry_note(prior, saved)
             return result
         except SensitiveMemoryError as e:
             return str(e)
         except Exception as e:
             return f"Error saving memory: {e}"
+
+    def _lookup_prior_entry(
+        self, key: str, tags: List[str], scope: Optional[str],
+    ) -> Optional[Tuple[str, str, Optional[MemoryRecord]]]:
+        """The live entry a save of ``key`` would replace, read before the save.
+
+        Returns ``(scope, key_normalized, record_or_None)``, or ``None`` when
+        the lookup cannot be made; the result then says nothing about
+        whether an entry existed. The scope is predicted the way ``upsert``
+        picks it, downgrade included; ``_prior_entry_note`` drops the answer
+        when the saved record landed elsewhere (a host ``upsert`` override).
+        """
+        try:
+            normalized = self.guard.normalize_key(key)
+            predicted = self.guard.classify_scope(normalized, tags, scope)
+            if predicted == "user" and self.user_store is None:
+                predicted = "project"
+            store = self._store_for_scope(predicted)
+            record = store.get_memory_by_scope_key(predicted, normalized)
+        except Exception:
+            logger.debug("save_memory prior-entry lookup failed", exc_info=True)
+            return None
+        if record is not None and not isinstance(record, MemoryRecord):
+            return None
+        return predicted, normalized, record
+
+    @staticmethod
+    def _prior_entry_note(
+        prior: Optional[Tuple[str, str, Optional[MemoryRecord]]],
+        saved: MemoryRecord,
+    ) -> str:
+        """Say whether ``saved`` is a new entry or replaced ``prior`` (#738)."""
+        if prior is None:
+            return ""
+        scope, normalized, record = prior
+        if saved.scope != scope or saved.key_normalized != normalized:
+            return ""
+        if record is None:
+            return (
+                " This created a new entry: no entry with this key existed in "
+                "this scope before. From now on your saved memories list it; "
+                "that listing is this save, not an earlier one."
+            )
+        if record.content == saved.content:
+            return (
+                " An entry with this key already held this exact value, so "
+                "the value did not change."
+            )
+        previous = record.content
+        if len(previous) > _PREVIOUS_VALUE_MAX_CHARS:
+            previous = previous[:_PREVIOUS_VALUE_MAX_CHARS] + "…"
+        return (
+            " This replaced an existing entry with this key. Its previous "
+            f"value was: {json.dumps(previous, ensure_ascii=False)}"
+        )
 
     @staticmethod
     def _store_location(store: Any) -> str:

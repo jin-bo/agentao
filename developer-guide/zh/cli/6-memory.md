@@ -182,6 +182,7 @@ LLM 只有**一个**记忆相关工具：`save_memory(key, value, tags?, scope?,
 - **作用域：** 显式传入的 `scope` 优先，工具描述也要求 agent 显式传入。不传时，key 以 `user_` 开头，或 tags 含 `user`、`preference`、`profile`、`personal` 之一，条目存进用户库；其余存进项目库。
 - **结果会说明条目存到了哪里：** `Saved memory: <key> (scope: <scope>; store: <数据库文件>).`。agent 没传 scope 时，会加上 ", inferred from the key and tags"；存储在内存中时，写明 "not persisted"；因为没有用户库而把 `user` 条目存进项目库时，也会说明。问 agent 某条记忆存在哪里，它就按这一行回答。
 - **同一个 key 存新值：** 再存一次同一个 key 会原地更新。让 agent "更新"某条记忆，它就会覆盖旧值。
+- **结果会说明条目是不是新的：** 末尾是三种说明之一："This created a new entry"（新建）、"already held this exact value"（旧条目的值与本次相同）、"This replaced an existing entry" 加上旧值（最多 240 字符）。新条目在同一轮里就会出现在 agent 看到的已存记忆中，所以 agent 依据这句说明报告发生了什么，而不是依据那份列表。
 - **会被拒绝的写入：** 超过 4000 字符的内容，以及看起来像凭据的内容（API key、私钥、`password=`）。
 
 召回是自动的：每轮 retriever 把所有已存记忆按当前消息评分，把 top-K 注入 `<memory-context>`。Agent 没有"召回工具"，它只是读已经摆在它眼前的内容。
