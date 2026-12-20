@@ -184,6 +184,7 @@ The LLM has exactly **one** memory tool: `save_memory(key, value, tags?, scope?,
 - **Same key, new value:** saving a key again updates the entry in place. Ask the agent to "update" a memory and it overwrites the old value.
 - **The result says whether the entry is new:** it ends with "This created a new entry", "already held this exact value", or "This replaced an existing entry" with the previous value (at most 240 characters). A new entry shows up in the agent's saved memories in the same turn, so the agent reports what happened from this note rather than from that listing.
 - **Refused writes:** content over 4,000 characters, and content that looks like a credential (API keys, private keys, `password=`).
+- **Asked to forget something:** the tool description and the system prompt tell the agent that it cannot delete memories and that it must not read or change `memory.db` through the shell or any other tool. The agent says it cannot delete the entry, follows any instruction you gave for that case, and points you to `/memory delete <title-or-key>`. A client connected over ACP has no `/memory` command today.
 
 The recall side is automatic: every turn, the retriever scores all stored memories against the current message and injects the top-K into `<memory-context>`. The agent doesn't call a recall tool — it just reads what's been put in front of it.
 

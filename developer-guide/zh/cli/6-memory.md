@@ -184,6 +184,7 @@ LLM 只有**一个**记忆相关工具：`save_memory(key, value, tags?, scope?,
 - **同一个 key 存新值：** 再存一次同一个 key 会原地更新。让 agent "更新"某条记忆，它就会覆盖旧值。
 - **结果会说明条目是不是新的：** 末尾是三种说明之一："This created a new entry"（新建）、"already held this exact value"（旧条目的值与本次相同）、"This replaced an existing entry" 加上旧值（最多 240 字符）。新条目在同一轮里就会出现在 agent 看到的已存记忆中，所以 agent 依据这句说明报告发生了什么，而不是依据那份列表。
 - **会被拒绝的写入：** 超过 4000 字符的内容，以及看起来像凭据的内容（API key、私钥、`password=`）。
+- **要求 agent 忘掉某条记忆时：** 工具描述和系统提示词告诉 agent，它不能删除记忆，也不能通过 shell 或其他工具读写 `memory.db`。agent 会说明自己删不了，照你为这种情况给的指示处理，并提示你使用 `/memory delete <标题或 key>`。目前通过 ACP 接入的客户端没有 `/memory` 命令。
 
 召回是自动的：每轮 retriever 把所有已存记忆按当前消息评分，把 top-K 注入 `<memory-context>`。Agent 没有"召回工具"，它只是读已经摆在它眼前的内容。
 

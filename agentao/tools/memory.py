@@ -38,7 +38,15 @@ class SaveMemoryTool(Tool):
             "also says whether this save created the entry or replaced one, and "
             "gives a replaced entry's previous value. A new entry appears in your "
             "saved memories right after the save. Do not report it as one that "
-            "existed before."
+            "existed before.\n\n"
+            "This tool can only save. You cannot list, search or delete memories, "
+            "and this is intentional: only the user can remove a memory, with "
+            "`/memory delete <title-or-key>` in the agentao CLI. Do not read or "
+            "change the memory database (`memory.db`) through the shell or any "
+            "other tool. When the user asks you to remove or forget a memory, "
+            "leave the stored records as they are, say that you cannot delete "
+            "memories, and follow any instruction the user gave for that case. "
+            "To check a memory, use only your saved memories in this prompt."
         )
 
     @property
