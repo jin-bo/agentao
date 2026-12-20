@@ -71,6 +71,7 @@
 > /mcp login remote                     # 在浏览器里授权一个 OAuth server
 > /mcp login remote --no-browser        # 只打印 URL，再把跳转地址粘贴回来
 > /mcp logout remote                    # 删除它保存的凭据
+> /mcp reconnect github                 # 重连单个服务器（例如启动时连接失败、之后已恢复）
 ```
 
 `/mcp list` 输出：

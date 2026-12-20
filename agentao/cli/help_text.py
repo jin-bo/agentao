@@ -97,6 +97,7 @@ All commands start with `/`:
   - `/mcp remove <name>` - Remove an MCP server
   - `/mcp login <name> [--no-browser]` - Authorize an OAuth MCP server in the browser (or paste the redirect URL with `--no-browser`); `agentao mcp login <name>` does the same from a shell
   - `/mcp logout <name>` - Delete an MCP server's stored OAuth credential
+  - `/mcp reconnect <name>` - Reconnect one MCP server (e.g. it failed at startup and has since recovered); with `"refresh_tools": true` its tools load in this session, otherwise restart to load them
   - `/mcp resources [server]` - List the resources and resource templates MCP servers expose (no model turn)
 - `/sandbox [subcommand]` - Control macOS sandbox-exec for shell commands (macOS only)
   - `/sandbox` or `/sandbox status` - Show current sandbox state

@@ -11,6 +11,8 @@ _Targeting 0.5.28. Add entries under the relevant heading as work lands._
 
 ### Added
 
+- **`/mcp reconnect <name>`** (#667). Reconnects one configured MCP server by hand — the recovery for a server that failed to connect at startup and has since recovered. Other servers are untouched. With `"refresh_tools": true` its tools load in the same session (tool filters still apply); without it, the command reports the connection and a restart loads the tools, as after `/mcp login`. A server that needs authorization points at `/mcp login <name>`; a failure prints a redacted diagnostic. `McpClientManager.reconnect(name)` is the same operation for hosts.
+
 - **`agentao --acp --plugin-dir DIR` and `agentao --acp --no-plugins`** (#748). `--plugin-dir` loads that plugin in every ACP session; before, `--acp` dropped the flag without a word. `--no-plugins` loads no plugins in ACP sessions. It requires `--acp` and cannot be combined with `--plugin-dir`; both mistakes exit `2`, as does a `--plugin-dir` that is not a directory.
 
 - **`agentao.embedding.plugins.register.register_plugins(agent, *, inline_dirs=())`** (#748). The plugin loader of the CLI and `agentao run` is now public, so a host that builds its own agent can load the same plugins. It returns a `PluginLoadReport`, which moved to the same module (still importable from `agentao.cli.session_diagnostics`) and gained `mcp_errors`. See `docs/reference/host-api.md`.
