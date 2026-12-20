@@ -158,16 +158,15 @@ pip install 'agentao[full]'
 ```bash
 git clone https://github.com/jin-bo/agentao
 cd agentao
-uv sync
 cp .env.example .env
 
 # 从源码跑 CLI
-uv run agentao
+uv run --extra cli agentao
 # 或
 ./run.sh
 
-# 测试
-uv run python -m pytest tests/
+# 测试（与 CI 相同的 extras）
+uv run --extra cli --extra web --extra i18n --extra playwright python -m pytest tests/
 ```
 
 入口：

@@ -493,10 +493,10 @@ From the repository root on a POSIX system with Python 3.10+ on `PATH` as `pytho
 
 ```bash
 uv run python -m pytest -q tests/test_check_claims_example.py
-uv run agentao --plugin-dir "$PWD/examples/check-claims"
+uv run --extra cli agentao --plugin-dir "$PWD/examples/check-claims"
 ```
 
-For a configured model, you can also use `uv run agentao --plugin-dir "$PWD/examples/check-claims" run --prompt "Report which checks you ran."` Review the plugin before loading it. Each handler runs a local command.
+For a configured model, you can also use `uv run --extra cli agentao --plugin-dir "$PWD/examples/check-claims" run --prompt "Report which checks you ran."` Review the plugin before loading it. Each handler runs a local command.
 
 #### How the hooks share evidence
 

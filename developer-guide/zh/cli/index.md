@@ -5,12 +5,11 @@ Agentao 自带一个终端优先的交互界面 — 在你的 shell 里 `agentao
 ## 60 秒装好
 
 ```bash
-# 克隆或安装
-uv sync                  # 安装项目依赖
+# 在源码仓库中
 cp .env.example .env     # 把 OPENAI_API_KEY 填进去
 
 # 启动 agent
-uv run agentao
+uv run --extra cli agentao
 # 或：./run.sh
 ```
 

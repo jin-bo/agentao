@@ -483,10 +483,10 @@ Agent 用 `find` 找了文件，随后却说“所有测试都通过了”。插
 
 ```bash
 uv run python -m pytest -q tests/test_check_claims_example.py
-uv run agentao --plugin-dir "$PWD/examples/check-claims"
+uv run --extra cli agentao --plugin-dir "$PWD/examples/check-claims"
 ```
 
-已配置模型时，也可以执行 `uv run agentao --plugin-dir "$PWD/examples/check-claims" run --prompt "说明本轮执行了哪些检查。"`。每个 hook 都会执行本地命令，加载前请先检查插件代码。
+已配置模型时，也可以执行 `uv run --extra cli agentao --plugin-dir "$PWD/examples/check-claims" run --prompt "说明本轮执行了哪些检查。"`。每个 hook 都会执行本地命令，加载前请先检查插件代码。
 
 #### 各个 hook 怎样共享记录
 

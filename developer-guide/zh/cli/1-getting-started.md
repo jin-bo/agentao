@@ -5,7 +5,7 @@
 ## 启动
 
 ```bash
-uv run agentao
+uv run --extra cli agentao
 # 或
 ./run.sh
 ```

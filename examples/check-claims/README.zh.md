@@ -15,7 +15,7 @@ uv run python -m pytest -q tests/test_check_claims_example.py
 加载前请先检查[脚本](check_claims.py)和 [hook 配置](hooks/hooks.json)。配置好模型后，运行以下命令即可为本次 CLI 会话启用插件。
 
 ```sh
-uv run agentao --plugin-dir "$PWD/examples/check-claims"
+uv run --extra cli agentao --plugin-dir "$PWD/examples/check-claims"
 ```
 
 脚本将简短记录保存在 `$CLAUDE_PLUGIN_DATA/turns` 下。放行 Stop 或会话结束时，脚本删除本轮台账。会话启动时会清理超过 24 小时的旧文件。
