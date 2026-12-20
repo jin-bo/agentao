@@ -58,6 +58,7 @@ def _record(tmp_path, scenario, variant):
     ("B", True, E.OLD_CLOSE),
     ("C", True, E.C_CLOSE),
     ("D", True, E.D_CLOSE),
+    ("E", True, E.E_CLOSE),
 ])
 def test_each_variant_writes_its_deny_text(tmp_path, variant, scoped, close):
     row = E.run_once(variant, "compare", 1, tmp_path, llm=_fake_llm(_reply("stop here")))
