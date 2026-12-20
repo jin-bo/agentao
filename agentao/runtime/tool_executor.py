@@ -36,6 +36,7 @@ from ..cancellation import (
     bind_cancellation_token,
     cancelled_result_header,
 )
+from ..permissions_hardline import REASON_HARDLINE
 from ..sandbox import SandboxMisconfiguredError, SandboxPolicy
 from ..tools.base import AsyncToolBase
 from ..transport import AgentEvent, EventType
@@ -90,6 +91,28 @@ _UNTRUSTED_READ_ONLY_MARK = (
     'server with "trust": true in mcp.json, and trust also lets that '
     "server's tools not marked destructive run without confirmation. "
 )
+
+def _deny_applies_to_arguments(detail: Any) -> bool:
+    """Whether a permission DENY depends on this call's arguments (#745).
+
+    A model told "'run_shell_command' is not permitted" read it as a ban on
+    the whole tool and stopped using commands the rules allow (8 of 10 runs
+    in the #745 eval). A hardline refusal always matches arguments; a rule
+    does when it has a non-empty ``args`` or ``domain``. Anything else, or no
+    detail, keeps the tool-wide wording. Only this yes/no reaches the model,
+    never the rule: a preset or user rule is a regex the model cannot use,
+    and showing it would expose the rules to probing.
+    """
+    if detail is None:
+        return False
+    reason = getattr(detail, "reason", None)
+    if isinstance(reason, str) and reason.startswith(f"{REASON_HARDLINE}:"):
+        return True
+    rule = getattr(detail, "matched_rule", None)
+    if not isinstance(rule, dict):
+        return False
+    return bool(rule.get("args")) or bool(rule.get("domain"))
+
 
 # Close for a call that needed approval when no one could give it (#565). It
 # bars the same call and leaves the model the tools the rules already allow.
@@ -435,6 +458,14 @@ class ToolExecutor:
                     parts.append(f"Hook reason: {hook_detail}")
                 result_text = " ".join(parts)
                 summary = "denied by pre-tool-use hook"
+            elif _deny_applies_to_arguments(detail):
+                result_text = (
+                    f"Tool execution denied: this call to '{fn}' is not "
+                    f"permitted by the current permission rules. The rule "
+                    f"applies to the arguments of this call, not to all calls "
+                    f"of '{fn}'. " + _DO_NOT_RETRY_CLOSE
+                )
+                summary = "denied by permission engine"
             else:
                 result_text = (
                     f"Tool execution denied: '{fn}' is not permitted "
