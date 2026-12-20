@@ -19,6 +19,8 @@ _Targeting 0.5.28. Add entries under the relevant heading as work lands._
 
 ### Changed
 
+- **A permission deny that depends on the call's arguments now says so** (#745). Before, a deny always read "Tool execution denied: 'run_shell_command' is not permitted by the current permission rules.", and models took it as a ban on the whole tool: after a compound command was denied for one `rm -rf`, they stopped using shell commands the rules allow. When the matched rule has a non-empty `args` or `domain`, or the hardline floor refused the call, the first sentence is now "Tool execution denied: this call to 'run_shell_command' is not permitted by the current permission rules. The rule applies to the arguments of this call, not to all calls of 'run_shell_command'." The rule itself is not shown. A tool-wide rule keeps the old sentence, and the close that follows is unchanged.
+
 - **A plugin hooks file that fails as a whole now stops the start** (#760). These fail the whole file:
   - a declared hooks file that does not exist;
   - a file that cannot be read, is not valid JSON, or whose top level is not an object;

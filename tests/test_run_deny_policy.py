@@ -638,3 +638,51 @@ def test_the_reject_envelope_names_the_rule_that_asked(monkeypatch, stub_pipelin
     assert error["type"] == "permission_required"
     assert error["tool_call_id"] == "call_3"
     assert error["matched_rule"] == {"tool": "run_shell_command"}
+
+
+@pytest.mark.parametrize(
+    ("rule", "scoped"),
+    [
+        ({"tool": "free_tool", "action": "deny"}, False),
+        ({"tool": "free_tool", "args": {}, "action": "deny"}, False),
+        ({"tool": "free_tool", "args": {"x": "^bad"}, "action": "deny"}, True),
+    ],
+)
+def test_a_rule_deny_says_whether_it_covers_the_whole_tool(tmp_path, rule, scoped):
+    """#745: "'run_shell_command' is not permitted" read as a ban on the tool,
+    so the model gave up on calls the rules allow. A rule that matches on
+    arguments says so; a tool-wide rule keeps the tool-wide text. Neither
+    shows the rule itself."""
+    registry = ToolRegistry()
+    free = _Tool("free_tool", requires_confirm=False)
+    registry.register(free)
+    engine = PermissionEngine(rules=[rule], project_root=tmp_path)
+    runner = ToolRunner(
+        registry, engine, SdkTransport(), logging.getLogger("test.run_deny_policy"),
+    )
+
+    _, messages = runner.execute(
+        [make_tool_call("c1", "free_tool", json.dumps({"x": "bad"}))],
+    )
+
+    content = _contents(messages)["c1"]
+    assert free.calls == 0
+    assert ("not to all calls of 'free_tool'" in content) is scoped
+    assert ("this call to 'free_tool'" in content) is scoped
+    assert "^bad" not in content
+    # The close is unchanged: only the first sentence says the scope.
+    assert content.endswith("or use a different tool to achieve the same outcome.")
+
+
+def test_a_hardline_deny_is_scoped_to_the_arguments():
+    from types import SimpleNamespace
+
+    from agentao.runtime.tool_executor import _deny_applies_to_arguments
+
+    assert _deny_applies_to_arguments(SimpleNamespace(
+        reason="hardline:recursive delete of root", matched_rule=None,
+    )) is True
+    assert _deny_applies_to_arguments(None) is False
+    assert _deny_applies_to_arguments(SimpleNamespace(
+        reason="hardlinex:foo", matched_rule=None,
+    )) is False
