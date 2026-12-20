@@ -148,6 +148,15 @@ class TestToolSchema:
         assert "Pass scope explicitly" in tool.description
         assert "use only that result" in tool.description
 
+    def test_description_says_the_agent_cannot_delete(self, tmp_path):
+        # #739: with no delete tool, an agent soft-deleted a row in memory.db
+        # through the shell. The description must say deletion is the user's.
+        tool = SaveMemoryTool(memory_manager=_manager(tmp_path))
+        assert "cannot list, search or delete memories" in tool.description
+        assert "/memory delete <title-or-key>" in tool.description
+        assert "Do not read or change the memory database" in tool.description
+        assert "leave the stored records as they are" in tool.description
+
     def test_tool_result_carries_the_location(self, tmp_path):
         tool = SaveMemoryTool(memory_manager=_manager(tmp_path))
         result = tool.execute(key="test_runner", value="use pytest", scope="project")
