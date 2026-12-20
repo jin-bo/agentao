@@ -1973,3 +1973,38 @@ def test_hardline_recursive_delete_below_a_whole_tree_is_not_floored(tmp_path, c
     e = PermissionEngine(project_root=tmp_path)
     e.set_mode(PermissionMode.FULL_ACCESS)
     assert e.decide("run_shell_command", {"command": command}) == PermissionDecision.ALLOW
+
+
+# #769: ``find`` walks the tree itself, so ``-exec rm`` needs neither -r nor
+# -f to empty it, and with ``stdin=DEVNULL`` rm does not stop at a
+# write-protected file. On a whole-tree root the floor needs no force.
+@pytest.mark.parametrize("command", [
+    "find ~ -exec rm -r {} +",
+    "find ~ -exec rm {} +",
+    "find / -exec rm -r {} \\;",
+    "find /home/user -execdir rm {} +",
+    "find $HOME -type f -exec rm {} +",
+    "find /etc -exec /bin/rm {} +",
+    "find /Users/me -exec rm {} +",
+    # The old force arm still covers subpaths.
+    "find ~/proj -exec rm -rf {} +",
+])
+def test_hardline_find_exec_rm_on_a_whole_tree_needs_no_force(tmp_path, command):
+    e = PermissionEngine(project_root=tmp_path)
+    e.set_mode(PermissionMode.FULL_ACCESS)
+    assert e.decide("run_shell_command", {"command": command}) == PermissionDecision.DENY
+
+
+@pytest.mark.parametrize("command", [
+    "find /home/user/proj -name '*.pyc' -exec rm {} +",
+    "find ~/proj -exec rm -r {} +",
+    "find ~/proj -name __pycache__ -exec rm -r {} +",
+    "find /var/folders/xx -exec rm {} +",
+    "find build -exec rm -r {} +",
+    "find . -name x -exec rm {} + ; cd ~",
+    "find ~ -exec ls {} +",
+])
+def test_hardline_find_exec_rm_below_a_whole_tree_is_not_floored(tmp_path, command):
+    e = PermissionEngine(project_root=tmp_path)
+    e.set_mode(PermissionMode.FULL_ACCESS)
+    assert e.decide("run_shell_command", {"command": command}) == PermissionDecision.ALLOW
