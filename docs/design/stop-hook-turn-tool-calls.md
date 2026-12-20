@@ -1,10 +1,11 @@
 ---
-status: proposal
+status: partial
+shipped_in: "0.5.28"
 ---
 
 # Letting a Stop hook see the turn's tool calls
 
-**Status:** Proposal. Written 2026-12-18, revised after review the same day. Step 1 (the recipe and example plugin) merged in #749, unreleased; steps 2 and 3 are open.
+**Status:** Partial. Written 2026-12-18, revised after review the same day. Step 1 (the recipe and example plugin, #749) and the ACP gap that step 3 names (#748) shipped in 0.5.28; step 2 (`prompt_id`) is open.
 **Audience:** agentao maintainers; plugin authors who want to check a final answer against what the agent did.
 **Origin:** #737 (the agent said six assertions passed, but no tool executed code). The prompt half of #737 is PR #746.
 **Companion:** `stop-hook-turn-tool-calls.zh.md`.
