@@ -12,7 +12,7 @@ This file keeps the **rules and invariants that are easy to break**. The reasons
 uv sync                    # Install dependencies
 uv add package-name        # Add a new dependency
 uv run python script.py    # Run Python scripts
-uv run agentao             # Run the CLI
+uv run --extra cli agentao # Run the CLI (the CLI needs the `cli` extra)
 ```
 
 - Core dependencies are in `[project.dependencies]`. UI, fetch and tokenization dependencies are opt-in extras. Both wire SDKs (`openai`, `anthropic`) are core, imported lazily.
@@ -23,10 +23,10 @@ uv run agentao             # Run the CLI
 
 ```bash
 ./run.sh                              # Quick start (interactive)
-uv run agentao                        # Interactive CLI
-uv run python -m agentao              # Same, via module entrypoint
-uv run agentao run --prompt "..."     # Non-interactive automation (M0)
-uv run agentao --acp --stdio          # ACP server (Issue 12)
+uv run --extra cli agentao            # Interactive CLI
+uv run --extra cli python -m agentao  # Same, via module entrypoint
+uv run --extra cli agentao run --prompt "..."  # Non-interactive automation (M0)
+uv run agentao --acp --stdio          # ACP server (Issue 12); --acp / --login need no `cli` extra
 ```
 
 `agentao run` is the canonical non-interactive surface. Its exit codes are `0` ok, `1` runtime, `2` invalid usage, `3` permission/interaction, `4` max iterations, `130` interrupted (SIGINT), `143` terminated (SIGTERM). See `agentao/cli/run.py` and `docs/reference/configuration.md`. `agentao -p "..."` is a thin shim over `agentao run`.

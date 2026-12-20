@@ -15,7 +15,7 @@ uv run python -m pytest -q tests/test_check_claims_example.py
 Review [the script](check_claims.py) and [its hooks](hooks/hooks.json) before loading it. To enable it for one CLI session with your configured model, run
 
 ```sh
-uv run agentao --plugin-dir "$PWD/examples/check-claims"
+uv run --extra cli agentao --plugin-dir "$PWD/examples/check-claims"
 ```
 
 The script stores short records under `$CLAUDE_PLUGIN_DATA/turns`. It deletes the log when it allows Stop or the session ends. Session startup removes logs older than 24 hours.

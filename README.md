@@ -168,8 +168,8 @@ uv run --extra cli agentao
 # or
 ./run.sh
 
-# Tests
-uv run --extra cli python -m pytest tests/
+# Tests (the same extras as CI)
+uv run --extra cli --extra web --extra i18n --extra playwright python -m pytest tests/
 ```
 
 Contributor entry points:

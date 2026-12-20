@@ -172,7 +172,7 @@ Keep the `(import "system.sb")` line and the process rules. Without them, the sh
 Check a profile on macOS before you rely on it:
 
 1. Create `~/.agentao/sandbox.json` with `{"enabled": true, "default_profile": "workspace-write-no-network"}`.
-2. Run `uv run agentao` and check that `/sandbox status` shows `enabled` and the profile.
+2. Run `uv run --extra cli agentao` and check that `/sandbox status` shows `enabled` and the profile.
 3. Ask the agent to run `echo hello > /tmp/ok.txt`. It succeeds.
 4. Ask it to run `echo bad > ~/sandbox-test.txt`. It fails with `Operation not permitted`.
 5. Ask it to run `curl https://example.com`. It fails, usually with `Could not resolve host`.
@@ -184,7 +184,7 @@ To test a profile without the agent, run `sandbox-exec` directly:
 /usr/bin/sandbox-exec -D _RW1="$PWD" -f ~/.agentao/sandbox-profiles/my-strict.sb /bin/bash -c 'touch build/x && echo ok'
 ```
 
-On Linux and Windows, `uv run agentao` must start without errors, and shell commands run unwrapped.
+On Linux and Windows, `uv run --extra cli agentao` must start without errors, and shell commands run unwrapped.
 
 ## Fail-closed semantics
 
