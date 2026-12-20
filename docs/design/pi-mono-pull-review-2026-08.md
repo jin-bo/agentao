@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # pi-mono Pull Review (v0.80.6 → v0.83.0)
 
 **Status:** Decision record. Drafted 2026-08-02 after surveying 434 commits / 730 files in `../pi-mono` (`34582ef34..aa0ec808b`, the delta since the 2026-07-10 pull) and fact-checking every candidate against agentao's current tree.

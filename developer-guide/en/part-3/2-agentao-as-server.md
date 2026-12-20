@@ -60,7 +60,7 @@ Each `session/new` and `session/load` resolves the LLM settings afresh. Three la
 | Layer | Source |
 |-------|--------|
 | 1 | The server's **launch environment** (the client's `env` block) |
-| 2 | The session's project **`<cwd>/.env`**. It is read, never written, and never searched for above `cwd` |
+| 2 | The session's project **`.env`**, at the project root resolved from `cwd`, **only when the session trusts the project** (`--trust-project PATH`, or your saved trust record). It is read, never written, and never searched for above that root |
 | 3 | The **login file** `~/.agentao/llm.json` |
 
 Rules:

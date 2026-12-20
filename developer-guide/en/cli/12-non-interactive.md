@@ -51,6 +51,10 @@ agentao run --prompt "Summarize the current directory" --format json
 
 `--spec` and piped stdin are mutually exclusive — passing both exits `2`.
 
+**Project trust.** A run follows your saved [project trust](/en/cli/10-config-reference#project-trust) decision and never asks. In a project you have not trusted, its MCP servers, plugins, ACP servers and skills are withheld: the run names them on stderr, in `warnings` and in `withheld`, and goes on without them (a `skills:` entry that only the project provides then exits `2` as a missing skill). `--trust-project` trusts the project for this run only and saves nothing. It is a command-line flag only: a spec file, which can live in the repository it would trust, cannot set it.
+
+**Plugins.** A run loads plugins as the interactive CLI does. A plugin without hooks that fails on its own (a skill or agent that does not load) is skipped whole, and the run goes on; an MCP server name that is taken drops only that plugin's servers. A plugin with hooks whose skill or agent does not load (#761), or whose hooks file fails as a whole (#760), stops the run the same way as a loader error. If the plugin loader raises, the run ends before any turn and before `SessionStart`, with exit `1` and a `runtime_error` whose message starts `plugin load failed:` (0.5.28, #757). Going on would leave a half-loaded plugin whose skills run without its hooks.
+
 ### M0 spec shape
 
 ```yaml
@@ -218,9 +222,12 @@ agentao run --spec .agentao/runs/review-changes.yaml
   "tool_calls": 7,
   "thinking": "high",
   "denials": [],
-  "warnings": []
+  "warnings": [],
+  "withheld": {}
 }
 ```
+
+`withheld` (0.5.27) lists, by kind (`mcp_servers`, `plugins`, `acp_servers`, `skills`, `skill_settings`), the names of the project resources the run did not load because the project is not trusted. It is `{}` when the project is trusted or provides nothing gated. It never changes `status` or the exit code.
 
 `usage` is what the run's LLM requests reported, summed: the agent's own calls, its compaction summaries, and — since 0.5.1 — every **foreground sub-agent** it delegated to (before that a sub-agent's requests were counted nowhere, so a delegating run under-reported). **`usage` is a snapshot, read when the envelope is written**, and nothing revises it afterwards. Since 0.5.6 `agentao run` offers no background sub-agents at all (its factory passes `bg_store=None`, so `run_in_background` is not in the schema): the process exits when the turn ends, and a background worker is a daemon thread that would have been cut off with it. Every sub-agent a run delegates to is therefore a foreground one, finished and counted before the envelope is written. A host that needs a per-sub-agent figure reads `SubagentLifecycleEvent.usage` instead. `prompt_tokens` includes cached input, which providers bill at a different rate; `cache_read_tokens` and `cache_creation_tokens` (0.5.1) say how much of it that was — they are parts **of** `prompt_tokens`, not additions to it, and are not in `total_tokens` a second time. `reasoning_tokens` (0.5.15) is likewise a part **of** `completion_tokens`: the output the model spent thinking, which a thinking-mode provider bills as output but does not show. Chat Completions (`completion_tokens_details.reasoning_tokens`) and `openai-responses` (`output_tokens_details.reasoning_tokens`) state it. On `anthropic-messages` it is 0, because `output_tokens` includes thinking with no separate count. Agentao reports these quantities and applies no prices. A request that failed mid-stream is counted for what the server had **reported** by then (0.5.2): on the `anthropic-messages` wire that is the whole input, stated in the stream's first event; on Chat Completions usage arrives only in the last chunk, so a stream that dies before it adds nothing. A failed attempt and the retry after it are two requests and both count. Reported is not billed — treat `usage` as usage, not as an invoice.
 
@@ -281,9 +288,16 @@ Combined with `--acp`, `--resume` resumes on the **first `session/new`** instead
 agentao --acp --stdio
 agentao --acp --resume               # resume the latest session on first session/new
 agentao --acp --resume <SESSION_ID>  # resume a specific session on first session/new
+agentao --acp --stdio --trust-project ~/src/repo   # trust this project root for its sessions (repeatable)
+agentao --acp --plugin-dir ./my-plugin             # also load this plugin in every session (repeatable)
+agentao --acp --no-plugins                         # load no plugins in any session
 ```
 
 This starts Agentao as an ACP stdio JSON-RPC server for IDEs, host processes, or other agents. `--stdio` is currently meaningful only with `--acp`. Adding `--resume` arms a one-shot directive that the first `session/new` consumes to hydrate + replay a persisted session (any miss degrades to a fresh session). See [3.2 Agentao as an ACP Server → Resume a session on startup](/en/part-3/2-agentao-as-server#resume-a-session-on-startup).
+
+Each session takes its [project trust](/en/cli/10-config-reference#project-trust) decision from the project root of its `cwd`. `--trust-project PATH` trusts exactly that root for this server process, saving nothing; a session in any other project, including one nested inside it with its own `.git`, follows the saved decision. The client cannot grant trust, and its own `mcpServers` are not gated. `PATH` must be a directory, and the flag requires `--acp`.
+
+**Plugins.** Each session loads plugins as the CLI does: your plugins in `~/.agentao/plugins/`, the project's `.agentao/plugins/` only when the session trusts the project, and every `--plugin-dir` directory (yours, so project trust does not gate it). They load before `SessionStart` fires and before a resumed session's skills are re-activated, and every hook gets the ACP session id. A withheld project plugin is only logged; no notice goes to the client. `--no-plugins` loads none; it requires `--acp` and cannot be combined with `--plugin-dir`. A server built with your own `agent_factory` loads no plugins unless the factory calls `register_plugins` ([5.7 · Plugins under ACP](/en/part-5/7-plugin-hooks#plugins-under-acp)).
 
 ## `--plugin-dir` — load plugins temporarily
 
@@ -292,7 +306,7 @@ agentao --plugin-dir ./my-plugin
 agentao plugin --plugin-dir ./my-plugin list
 ```
 
-`--plugin-dir` is repeatable. Use it while developing a plugin locally without packaging or installing it.
+`--plugin-dir` is repeatable. Use it while developing a plugin locally without packaging or installing it. With `--acp`, it loads the plugin in every ACP session (above), and each directory must exist.
 
 ## `agentao skill ...`
 
@@ -325,7 +339,7 @@ agentao doctor
 agentao doctor --json
 ```
 
-Aggregates every health signal the harness already produces — `.env` provider check (API-key *presence*, never the value), `settings.json`, permissions, MCP, replay config, ACP schema export, project + user memory stores, plugin diagnostics, and optional-dep probes — into one report. `--json` is the contract surface for CI / hosts; the human-readable default is for terminal use.
+Aggregates every health signal the harness already produces — `.env` provider check (API-key *presence*, never the value), your project settings (`~/.agentao/project_settings.json`; a project `.agentao/settings.json` is named as ignored), permissions, MCP, replay config, ACP schema export, project + user memory stores, plugin diagnostics, and optional-dep probes — into one report. `--json` is the contract surface for CI / hosts; the human-readable default is for terminal use.
 
 Output contract:
 
@@ -342,7 +356,7 @@ agentao config validate
 agentao config validate --json
 ```
 
-A narrower companion to `doctor` that *only* validates user-editable config — `settings.json`, `.env` provider variables, `permissions.json`, `mcp.json`, the `replay` block in `settings.json`, and the memory-store probe. Plugin discovery is intentionally excluded (use `doctor` or `plugin list`).
+A narrower companion to `doctor` that *only* validates user-editable config — your project settings (`~/.agentao/project_settings.json`), `.env` provider variables, `permissions.json`, `mcp.json`, the `replay` block of those settings, and the memory-store probe. Plugin discovery is intentionally excluded (use `doctor` or `plugin list`).
 
 Validation surfaces problems the runtime would otherwise swallow silently:
 

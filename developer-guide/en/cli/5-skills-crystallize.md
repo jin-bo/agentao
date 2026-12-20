@@ -62,7 +62,7 @@ Type to filter by name or description, use ↑/↓ to move, Space or Enter to to
 | `/skills manage` | Open the checkbox picker. Off a terminal it says so and prints the list |
 | `/skills activate <name>` | Force-activate. The body is added to the conversation once. Run it again on an active skill to load an edited version. |
 | `/skills deactivate <name>` | Remove from active set. A notice tells the model to stop following it. |
-| `/skills disable <name>` | **Persistent** — saved to `skills_config.json`. Skill won't load even after restart. |
+| `/skills disable <name>` | **Persistent** — saved to `skills_config.json`. Skill won't load even after restart. In an untrusted project the file is not used: the disable holds for this session only ([project trust](/en/cli/10-config-reference#project-trust)). |
 | `/skills enable <name>` | Reverse `/skills disable`. Skill is loadable again. |
 | `/skills reload` | Re-scan all three skill directories. Use after editing a `SKILL.md` or adding a new skill folder. |
 

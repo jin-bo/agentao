@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.5.18"
+---
+
 # MCP 技能正文写入持久历史（#552：MCP 非工具路径，及压缩后的回退）— 设计
 
 > English: [mcp-skill-body-in-history.md](mcp-skill-body-in-history.md)

@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.22"
+---
+
 # PowerShell support: the lightweight design
 
 **Status:** implemented, **shipped in 0.4.22** · **Date:** 2026-09-06

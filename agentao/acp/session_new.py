@@ -36,6 +36,7 @@ from agentao.permissions import PermissionMode
 
 from .mcp_translate import translate_acp_mcp_servers
 from ._lifecycle import session_start_publisher
+from ._plugins import bind_session_id, load_session_plugins
 from .models import AcpSessionState
 from .protocol import METHOD_SESSION_NEW, SERVER_NOT_INITIALIZED
 from .server import JsonRpcHandlerError
@@ -114,6 +115,7 @@ def default_agent_factory(
     mcp_servers: Optional[Dict[str, Dict[str, Any]]] = None,
     model: Optional[str] = None,
     llm_config: Optional["ResolvedLLMConfig"] = None,
+    project_trust: Any = None,
 ) -> "Agentao":
     """Default factory — constructs a real :class:`Agentao` runtime bound
     to the session's working directory (Issue 05) and any session-scoped
@@ -163,6 +165,8 @@ def default_agent_factory(
     }
     if model:  # empty string / None → use default discovered by factory
         overrides["model"] = model
+    if project_trust is not None:
+        overrides["project_trust"] = project_trust
 
     resolved_llm = llm_config.llm_kwargs() if llm_config is not None else None
     return build_from_environment(
@@ -171,7 +175,8 @@ def default_agent_factory(
 
 
 def default_factory_llm_config(
-    server: "AcpServer", cwd: Path, agent_factory: AgentFactory
+    server: "AcpServer", cwd: Path, agent_factory: AgentFactory,
+    project_trust: Optional[Any] = None,
 ) -> Optional["ResolvedLLMConfig"]:
     """Resolve a session's LLM configuration when the default factory builds it.
 
@@ -181,6 +186,10 @@ def default_factory_llm_config(
     there instead of reconnecting. Raises ``auth_required`` when nothing is
     configured (:func:`agentao.acp.llm_auth.resolve_session_llm`).
 
+    The project ``.env`` is a layer only when ``project_trust`` (the session's
+    decision, :func:`session_project_trust`) trusts the project; ``None``
+    takes it here.
+
     Returns ``None`` for a host-injected ``agent_factory``: that host owns its
     credentials, and this server neither checks nor replaces them.
     """
@@ -188,7 +197,32 @@ def default_factory_llm_config(
         return None
     from .llm_auth import resolve_session_llm
 
-    return resolve_session_llm(server, cwd)
+    if project_trust is None:
+        project_trust = session_project_trust(server, cwd, agent_factory)
+    return resolve_session_llm(server, cwd, project_trust=project_trust)
+
+
+def session_project_trust(
+    server: "AcpServer", cwd: Path, agent_factory: AgentFactory,
+) -> Optional[Any]:
+    """The session's trust decision when the default factory builds it (§5.4).
+
+    The project root is resolved from the session's ``cwd``; it is trusted
+    for this session only when the operator named exactly that root with
+    ``--trust-project PATH``, else the user's record decides. Nothing the
+    client sends can change it. ``None`` for a host-injected factory, which
+    decides for itself.
+    """
+    if agent_factory is not default_agent_factory:
+        return None
+    from ..trust import decide, project_key, resolve_project_root
+
+    root = resolve_project_root(cwd)
+    granted = getattr(server, "trusted_root_keys", frozenset())
+    key = project_key(root)
+    if key is not None and key in granted:
+        return decide(root, mode="trusted")
+    return decide(root)
 
 
 def bind_llm_config(state: AcpSessionState, llm_config: Optional["ResolvedLLMConfig"]) -> None:
@@ -368,7 +402,10 @@ def handle_session_new(
 
     # Before the resume directive is consumed: an ``auth_required`` here must
     # leave it pending, so the retry after a login still resumes.
-    llm_config = default_factory_llm_config(server, cwd, agent_factory)
+    # One trust decision for the session, before its project ``.env`` is read
+    # for the LLM settings (design §5.4, §6.3).
+    project_trust = session_project_trust(server, cwd, agent_factory)
+    llm_config = default_factory_llm_config(server, cwd, agent_factory, project_trust)
 
     # Startup-resume seam: if the server was launched with ``--resume`` and
     # the one-shot directive is still pending, the *first* session/new
@@ -387,6 +424,7 @@ def handle_session_new(
             directive=directive,
             agent_factory=agent_factory,
             llm_config=llm_config,
+            project_trust=project_trust,
         )
         if resumed is not None:
             return resumed
@@ -430,6 +468,8 @@ def handle_session_new(
     factory_kwargs: Dict[str, Any] = {}
     if llm_config is not None:
         factory_kwargs["llm_config"] = llm_config
+    if project_trust is not None:
+        factory_kwargs["project_trust"] = project_trust
 
     agent = None
     try:
@@ -443,19 +483,12 @@ def handle_session_new(
         )
 
         # Bind the persisted ACP session id onto the agent so harness
-        # event payloads carry ``sessionId`` (instead of the agent's
-        # construction-time UUID4 fallback) and ``agent.events(session_id=
-        # <ACP id>)`` actually delivers events for this session. Set
-        # before any tool can run so no event is emitted under the
-        # placeholder id. Best-effort — older Agentao surfaces without
-        # ``_session_id`` should not block ACP startup.
-        try:
-            agent._session_id = session_id
-        except Exception:
-            logger.exception(
-                "acp: session/new could not bind session id %s to agent",
-                session_id,
-            )
+        # event payloads and every hook payload carry ``sessionId`` (instead
+        # of the agent's construction-time UUID4 fallback) and
+        # ``agent.events(session_id=<ACP id>)`` actually delivers events for
+        # this session. Set before any tool can run so no event is emitted
+        # under the placeholder id (#748, ``_plugins.bind_session_id``).
+        bind_session_id(agent, session_id, context="session/new")
         # Summaries this session writes must carry the ACP id, or a later
         # ``session/load`` of it cannot recognise them as its own. See
         # ``MemoryManager.archive_session``.
@@ -468,7 +501,7 @@ def handle_session_new(
             )
 
         # Begin a replay instance for this ACP session when recording is
-        # enabled in ``<cwd>/.agentao/settings.json``. Creating the
+        # enabled in the settings for ``<cwd>`` (``~/.agentao/project_settings.json``). Creating the
         # recorder at session birth (rather than first prompt) means the
         # on-disk file matches the logical session lifecycle.
         try:
@@ -478,12 +511,22 @@ def handle_session_new(
         except Exception:
             logger.exception("acp: session/new replay start failed")
 
+        # Plugins, after the id is bound and before ``SessionStart``, so the
+        # hooks see the session's id and ``SessionStart`` finds their rules
+        # (#748; default factory only).
+        plugin_report = load_session_plugins(
+            server, agent,
+            default_factory=agent_factory is default_agent_factory,
+            context="session/new",
+        )
+
         state = AcpSessionState(
             session_id=session_id,
             agent=agent,
             cwd=cwd,
             client_capabilities=client_capabilities_snapshot,
             cancel_token=None,  # populated per-turn by Issue 06
+            plugin_load_report=plugin_report,
         )
         bind_llm_config(state, llm_config)
 

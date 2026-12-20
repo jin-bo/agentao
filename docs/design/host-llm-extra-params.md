@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.10"
+---
+
 # Host LLM request passthrough: `extra_body` (v1)
 
 **Status:** **Implemented (v1), shipped in 0.4.10.** Surfaced by the goose 2026-06-13 pull reverse-review (finding "B"): the LLM request kwargs are a closed set, so a host cannot reach `reasoning_effort` / `top_p` / `seed` / `response_format` or any provider-specific field. Landed in `agentao/llm/client.py` (field + `_build_request_kwargs` + overlap warn), `agentao/llm/_logging.py` (redacted logging), `agentao/agent.py` (constructor wiring + guard + `_llm_config` snapshot), `agentao/agents/tools/_wrapper.py` (sub-agent inheritance, §4.2), `agentao/embedding/factory.py` (`LLM_EXTRA_BODY` env), `docs/reference/configuration.md`, and `tests/test_llm_client_extra_body.py`.

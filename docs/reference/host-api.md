@@ -239,6 +239,36 @@ v1 supports calling these methods **between** turns only (not from a concurrent
 task, nor from inside a tool's `execute()` mid-turn — see
 [`runtime-tool-injection.md`](../design/runtime-tool-injection.md) §7).
 
+### Loading plugins (`register_plugins`, 0.5.28)
+
+`Agentao(...)` and `build_from_environment()` load no plugins. To give a built
+agent the plugins the CLI would load, call
+`agentao.embedding.plugins.register.register_plugins(agent, *, inline_dirs=())`
+once, after construction and before the first turn. It returns a
+`PluginLoadReport` (`plugins`, `failures`, `hook_rules`, `hook_warnings`,
+`mcp_errors`, `discovery_warnings`, `discovery_errors`).
+
+- Project plugins load only when `agent.project_trust` trusts the project.
+  `inline_dirs` are the host's own choice and are not gated.
+- A plugin MCP server whose name the agent already uses (its `mcp_registry=`
+  or config files, or `extra_mcp_servers=`) is not added, nor are that
+  plugin's other servers. With an injected `mcp_manager=`, no plugin server is
+  added. Each case is in `mcp_errors`.
+- It raises `PluginFailClosedError` (from the same module) when a plugin
+  would run without hooks it ships: `PluginHookConfigError` for a hooks file
+  that fails as a whole (#760), `PluginLoadFailClosedError` for a skill or
+  agent that does not load in a plugin with hooks (#761). `failures` holds
+  `(plugin_name, plugin_root, reason)`. Discard the agent: when the check
+  before registration finds the failure, nothing was registered, but a
+  registration that fails only afterwards (a skill or agent manager of your
+  own, without `plugin_skill_errors` / `plugin_agent_errors`) leaves the
+  earlier plugins registered. A plugin without hooks that fails the same way
+  is in `failures` and does not load.
+- The ACP server calls it for sessions its default factory builds. A host
+  `agent_factory` calls it itself and must not call `_adopt_session_id`: the
+  server binds the session id after the factory returns. See
+  [`acp-plugins.md`](../design/acp-plugins.md).
+
 ## Streaming text (`Agentao.astream`)
 
 `Agentao.astream(prompt, *, max_iterations=100, images=None, cancellation_token=None)` runs one
@@ -592,7 +622,8 @@ carries none, so its lines fall outside every turn).
 `start_replay()` records only when replay is enabled. A bare `Agentao(...)` starts with
 replay off, so its `start_replay()` returns `None`: pass
 `replay_config=ReplayConfig(enabled=True)` (from `agentao.replay`) at
-construction, or set `replay.enabled` in `.agentao/settings.json` and
+construction, or set `replay.enabled` in this project's settings in
+`~/.agentao/project_settings.json` and
 call `agent.reload_replay_config()` first. `build_from_environment()`
 reads that file for you.
 

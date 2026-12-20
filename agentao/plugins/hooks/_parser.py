@@ -137,17 +137,33 @@ class ClaudeHooksParser:
         self, path: Path, *, plugin_name: str = "", plugin_root: str | None = None,
     ) -> tuple[list[ParsedHookRule], list[PluginWarning]]:
         """Parse a hooks JSON file and return ``(rules, warnings)``."""
+        rules, warnings, _fatal = self.parse_file_checked(
+            path, plugin_name=plugin_name, plugin_root=plugin_root,
+        )
+        return rules, warnings
+
+    def parse_file_checked(
+        self, path: Path, *, plugin_name: str = "", plugin_root: str | None = None,
+    ) -> tuple[list[ParsedHookRule], list[PluginWarning], str | None]:
+        """Like :meth:`parse_file`, plus the reason the **whole file** failed.
+
+        The third value is ``None`` unless no rule of the file can load: it
+        cannot be read, is not JSON, its top level is not an object, or its
+        contract is unknown or disagrees with its entries (#760). The reason is
+        also among the warnings, as before. A skipped *rule* is not a whole-file
+        failure.
+        """
         try:
             raw = json_parse.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError) as exc:
+        except (json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
+            # ``UnicodeDecodeError``: a file that is not UTF-8 cannot be read
+            # either, and must name its plugin like any other whole-file
+            # failure (#760), not escape as a bare exception.
+            message = f"Could not parse hooks file {path}: {exc}"
             return [], [
-                PluginWarning(
-                    plugin_name=plugin_name,
-                    message=f"Could not parse hooks file {path}: {exc}",
-                    field="hooks",
-                )
-            ]
-        return self.parse_dict(raw, plugin_name=plugin_name, plugin_root=plugin_root)
+                PluginWarning(plugin_name=plugin_name, message=message, field="hooks")
+            ], message
+        return self.parse_dict_checked(raw, plugin_name=plugin_name, plugin_root=plugin_root)
 
     # ------------------------------------------------------------------
     def parse_dict(
@@ -162,6 +178,20 @@ class ClaudeHooksParser:
         Accepts the ``{"hooks": {...}}`` wrapper or a bare events dict, in
         either contract's shape.
         """
+        rules, warnings, _fatal = self.parse_dict_checked(
+            raw, plugin_name=plugin_name, plugin_root=plugin_root,
+        )
+        return rules, warnings
+
+    def parse_dict_checked(
+        self,
+        raw: dict[str, Any],
+        *,
+        plugin_name: str = "",
+        plugin_root: str | None = None,
+    ) -> tuple[list[ParsedHookRule], list[PluginWarning], str | None]:
+        """Like :meth:`parse_dict`, plus the reason the whole dict failed, or
+        ``None`` (see :meth:`parse_file_checked`)."""
         warnings: list[PluginWarning] = []
 
         def warn(message: str) -> None:
@@ -173,7 +203,7 @@ class ClaudeHooksParser:
         hooks_dict = raw.get("hooks", raw) if isinstance(raw, dict) else raw
         if not isinstance(hooks_dict, dict):
             warn("hooks must be a JSON object")
-            return [], warnings
+            return [], warnings, warnings[-1].message
 
         # ``contract`` is metadata only in the wrapper form. In the bare form the
         # key is an event name, and falls through to the "unsupported event"
@@ -183,7 +213,9 @@ class ClaudeHooksParser:
 
         contract, fatal = self._resolve_contract(declared, hooks_dict, warn)
         if fatal:
-            return [], warnings
+            # ``_resolve_contract`` warns once, with the reason, before it
+            # reports ``fatal``.
+            return [], warnings, warnings[-1].message
 
         rules: list[ParsedHookRule] = []
         for event_name, hook_list in hooks_dict.items():
@@ -204,7 +236,7 @@ class ClaudeHooksParser:
                     rules.extend(self._parse_group(
                         entry, event_name, plugin_name, plugin_root, warn,
                     ))
-        return rules, warnings
+        return rules, warnings, None
 
     # ------------------------------------------------------------------
     def _resolve_contract(self, declared, hooks_dict, warn) -> tuple[str, bool]:

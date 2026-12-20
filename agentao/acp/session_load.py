@@ -109,6 +109,7 @@ from agentao.embedding.sessions import (
 from agentao.runtime.model import purge_thinking_artifacts
 
 from ._lifecycle import session_start_publisher
+from ._plugins import bind_session_id, load_session_plugins
 from .mcp_translate import translate_acp_mcp_servers
 from .models import AcpSessionState, ResumeDirective
 from .protocol import (
@@ -126,6 +127,7 @@ from .session_new import (
     bind_llm_config,
     default_agent_factory,
     default_factory_llm_config,
+    session_project_trust,
 )
 from .session_set_config_option import config_options_for_session
 from .transport import ACPTransport
@@ -223,7 +225,8 @@ def handle_session_load(
     # The same per-session LLM resolution as ``session/new``: re-read now, so a
     # login completed while this server runs is seen, and ``auth_required``
     # when nothing is configured.
-    llm_config = default_factory_llm_config(server, cwd, agent_factory)
+    project_trust = session_project_trust(server, cwd, agent_factory)
+    llm_config = default_factory_llm_config(server, cwd, agent_factory, project_trust)
 
     # 4) Pull the persisted history off disk. ``OSError`` covers the missing
     #    /unreadable file, ``ValueError`` the corrupt or not-an-object one —
@@ -259,6 +262,7 @@ def handle_session_load(
         agent_factory=agent_factory,
         origin="session/load",
         llm_config=llm_config,
+        project_trust=project_trust,
     )
 
     # 9) ACP spec returns an (otherwise) empty result for session/load. We
@@ -283,6 +287,7 @@ def _instantiate_loaded_session(
     agent_factory: AgentFactory,
     origin: str,
     llm_config: Optional["ResolvedLLMConfig"] = None,
+    project_trust: Optional[Any] = None,
 ) -> AcpSessionState:
     """Build, replay, and register a session from persisted history.
 
@@ -346,6 +351,10 @@ def _instantiate_loaded_session(
     factory_kwargs: Dict[str, Any] = {}
     if llm_config is not None:
         factory_kwargs["llm_config"] = llm_config
+    if project_trust is None:  # the one its LLM settings were resolved by, when given
+        project_trust = session_project_trust(server, cwd, agent_factory)
+    if project_trust is not None:
+        factory_kwargs["project_trust"] = project_trust
 
     agent = None
     try:
@@ -363,14 +372,8 @@ def _instantiate_loaded_session(
         # harness lifecycle events carry the same id the host loaded
         # against. Done before history hydration so any event the
         # transport eventually re-emits is correlated correctly.
-        try:
-            agent._session_id = session_id
-        except Exception:
-            logger.exception(
-                "acp: %s could not bind session id %s to agent",
-                origin,
-                session_id,
-            )
+        # The tool hooks' copy too (#748, ``_plugins.bind_session_id``).
+        bind_session_id(agent, session_id, context=origin)
         # The memory session too: summaries are written and excluded from the
         # cross-session tail by this id, so a loaded session keyed by the
         # manager's construction-time random id would read its own summaries
@@ -383,6 +386,15 @@ def _instantiate_loaded_session(
                 origin,
                 session_id,
             )
+
+        # Plugins before history and ``restore_agent_skills`` below: a saved
+        # session can hold an active plugin skill, which is not found unless
+        # its plugin is registered (#748; default factory only).
+        plugin_report = load_session_plugins(
+            server, agent,
+            default_factory=agent_factory is default_agent_factory,
+            context=origin,
+        )
 
         # Hydrate runtime BEFORE replay so subsequent prompts see the
         # full historical context. We assign through the public
@@ -458,6 +470,7 @@ def _instantiate_loaded_session(
             cwd=cwd,
             client_capabilities=client_capabilities_snapshot,
             cancel_token=None,
+            plugin_load_report=plugin_report,
         )
         bind_llm_config(state, llm_config)
         try:
@@ -514,6 +527,7 @@ def resume_session_on_new(
     directive: ResumeDirective,
     agent_factory: AgentFactory,
     llm_config: Optional["ResolvedLLMConfig"] = None,
+    project_trust: Optional[Any] = None,
 ) -> Optional[Dict[str, Any]]:
     """Resume a persisted session in place of a fresh ``session/new``.
 
@@ -580,6 +594,7 @@ def resume_session_on_new(
         agent_factory=agent_factory,
         origin="resume",
         llm_config=llm_config,
+        project_trust=project_trust,
     )
 
     # Advertise the permission presets as ACP session modes, exactly as a

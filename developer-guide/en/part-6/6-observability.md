@@ -77,7 +77,7 @@ Each model call writes one request block and one response block. Both carry the 
 17:18:52.031     Content (53 chars):
       print('hi')
       KEY=[REDACTED:openai_api_key]
-17:18:52.031 Tools (14 available, unchanged)        ← names listed only when the set changes
+17:18:52.031 Tools (14 available, unchanged)        ← names and digest listed only when a definition changes
 17:18:53.874 ================================================================================
 17:18:53.874 [req_2] LLM RESPONSE
 17:18:53.874 ================================================================================
@@ -89,13 +89,13 @@ Token Usage:
 17:18:53.874   Completion Tokens: 6
 17:18:53.874   Total Tokens: 1406
 17:18:53.874   Cache Read Tokens: 1152
-17:18:53.874   Cache Creation Tokens: 0
+17:18:53.874   Cache Creation Tokens: not reported
 17:18:53.874   Reasoning Tokens: 0
 17:18:53.874 Assistant Response (13 chars):
   It prints hi.
 ```
 
-`Duration` is the time of the attempt that produced the response, from send to its last chunk. A retried call's earlier attempts are not in it: each failed attempt's line (`retryable error`, `API call failed`, `mid-stream failure`) ends its own time with `after N ms`. The two cache counts are parts of `Prompt Tokens`, not additions to it. `Reasoning Tokens` is likewise a part of `Completion Tokens`, and always 0 on `anthropic-messages`. All three are 0 when the provider states none. The wait for the first piece of reasoning or text is not in the log. It is on the `llm_call_completed` replay event (`first_reasoning_ms`, `first_token_ms`).
+`Duration` is the time of the attempt that produced the response, from send to its last chunk. A retried call's earlier attempts are not in it: each failed attempt's line (`retryable error`, `API call failed`, `mid-stream failure`) ends its own time with `after N ms`. The two cache counts are parts of `Prompt Tokens`, not additions to it. `Reasoning Tokens` is likewise a part of `Completion Tokens`, always 0 on `anthropic-messages`, and 0 when the provider states none. A cache count is stated or `not reported`: `Cache Read Tokens: 0` says the request read no cached tokens, and `Cache Creation Tokens: 0` that it wrote none; a read of 8000 with a write of 0 is a hit that added nothing. `Model` is the model the provider named; when it named none, the line shows the configured model marked `(fallback)`. The tools line compares the whole tool definitions, not only the names: a renamed parameter or a changed description reads `Tools (N available, changed, <digest>): <names>`, and so does a list that went empty, as `Tools (0 available, changed, …)`. The digest is the `tools_schema_hash` of the `llm_call_started` replay event. Since 0.5.26. The wait for the first piece of reasoning or text is not in the log. It is on the `llm_call_completed` replay event (`first_reasoning_ms`, `first_token_ms`).
 
 The logging is incremental. A request logs the messages that are new, or that changed since that client's last request. A changed message is logged again, marked `(rewritten)`: a compaction can change a message in place, for example a clipped tool result that names its saved copy. When history got shorter, the header says `history shortened from N`. The trailing reminder that is sent with each request but not kept in history is logged each time. Each summarizer call is logged whole and does not touch the turn's record, so it does not make the next request log the whole history again. To rebuild a full conversation, read the blocks in order from the first request. Inline images are summarized by size and never dumped as base64. The layout is in [`llm/_logging.py`](https://github.com/jin-bo/agentao/blob/main/agentao/llm/_logging.py).
 
@@ -110,7 +110,7 @@ grep -nE '\[req_[0-9]+\] LLM (REQUEST|RESPONSE)' agentao.log
 # Print one call, from its request up to the next request
 sed -n '/\[req_5\] LLM REQUEST/,/\[req_6\] LLM REQUEST/p' agentao.log
 
-# Find the requests that read nothing from the prompt cache
+# Find the requests that read nothing from the prompt cache (stated 0, not "not reported")
 grep -n 'Cache Read Tokens: 0$' agentao.log
 
 # Sum the tokens (add the rotated files for a longer window)
@@ -280,7 +280,7 @@ Agentao can record each session's runtime timeline as append-only JSONL under `.
 /replay on
 ```
 
-This writes `.agentao/settings.json`:
+This saves the setting for this project in `~/.agentao/project_settings.json` (the project's `settings` object is shown):
 
 ```json
 {
@@ -291,7 +291,7 @@ This writes `.agentao/settings.json`:
 }
 ```
 
-Recording is off by default. A toggle takes effect on the next session and leaves the file being written alone. Existing replay files remain readable after `/replay off`. A broken `settings.json` falls back to the defaults and never blocks startup.
+Recording is off by default. A toggle takes effect on the next session and leaves the file being written alone. Existing replay files remain readable after `/replay off`. A broken `~/.agentao/project_settings.json` falls back to the defaults and never blocks startup. A project's own `.agentao/settings.json` is not read.
 
 `replay.max_instances` caps the number of files under `.agentao/replays/` (default 20). It does not touch `.agentao/sessions/`. The oldest files are pruned when an instance starts and when it ends. A value that is not a count (`true`, `"abc"`, `0`) is ignored and 20 is used, and `agentao doctor` reports an error. A number written as a string (`"50"`) or with a fraction (`2.9` becomes 2) still applies, and doctor warns. The rules are in [`check_max_instances`](https://github.com/jin-bo/agentao/blob/main/agentao/replay/config.py).
 
@@ -305,7 +305,7 @@ Replay enables:
 
 ```bash
 /replay list            # list replay instances (also the default of bare /replay)
-/replay on | /replay off  # toggle recording (persists to .agentao/settings.json)
+/replay on | /replay off  # toggle recording (saved in ~/.agentao/project_settings.json)
 /replay show <id>       # grouped render
 /replay show <id> --raw
 /replay show <id> --turn <turn_id>
@@ -315,6 +315,8 @@ Replay enables:
 /replay prune
 /replay delete <id> | /replay delete all
 ```
+
+In `--raw`, an `llm_call_started` line ends with `Δsystem`, `Δtools` or `Δwire` when the system prompt, the tool definitions or the wire (`api_format`) differ from the previous call's (a sub-agent's calls are compared with its own). An `llm_call_completed` line shows `model=<served>` when the provider named a model, and `cached=N` / `cache-write=N` whenever the provider stated the count, `cached=0` included. These are facts, not a verdict: a provider can also evict or expire a cached prefix with nothing changed. A replay written before 0.5.26 lacks the newer fields, so it shows only `Δsystem`, and a cache count only when it is not 0. Since 0.5.26.
 
 Every command reads up to the current end of the file. There is no follow or live-tail mode. For live observation, use normal output and `agentao.log`. Command details: [CLI · Replay & Output](/en/cli/9-replay-output).
 
@@ -365,7 +367,7 @@ The deep-capture flags below lift some of these caps. The secret scan still runs
 
 Default replay capture includes turn boundaries, user messages, assistant chunks, tool lifecycle, permission decisions, sub-agent lifecycle, errors, state changes, and compact LLM deltas.
 
-Deep capture flags live under `replay.capture_flags` in `.agentao/settings.json`:
+Deep capture flags live under `replay.capture_flags` in this project's settings in `~/.agentao/project_settings.json`:
 
 | Flag | Default | Risk |
 |------|---------|------|

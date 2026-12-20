@@ -173,7 +173,7 @@ def _plain(text: str) -> None:
     sys.stderr.flush()
 
 
-def plugin_mcp_servers(base: dict, plugin_dirs: List[Any]) -> dict:
+def plugin_mcp_servers(base: dict, plugin_dirs: List[Any], *, project_trust: Any = None) -> dict:
     """The MCP servers plugins add, as the REPL's ``_load_and_register_plugins`` finds them.
 
     Installed plugins plus ``--plugin-dir`` ones, minus any whose skills or
@@ -181,13 +181,16 @@ def plugin_mcp_servers(base: dict, plugin_dirs: List[Any]) -> dict:
     servers. (A registration conflict with an agent's existing skills cannot
     be seen without an agent; logging in to such a server only stores a
     credential nothing uses.)
+
+    ``project_trust`` is the caller's decision, so the project's plugins are
+    judged as its ``mcp.json`` was; ``None`` reads the record.
     """
     from ..embedding.plugins.manager import PluginManager
     from ..embedding.plugins.mcp import merge_plugin_mcp_servers
     from ..embedding.plugins.resolvers.agents import resolve_plugin_agents
     from ..embedding.plugins.resolvers.skills import resolve_plugin_entries
 
-    loaded = PluginManager(inline_dirs=list(plugin_dirs) or None).load_plugins()
+    loaded = PluginManager(inline_dirs=list(plugin_dirs) or None, project_trust=project_trust).load_plugins()
     usable = [
         p for p in loaded
         if not resolve_plugin_entries(p)[2] and not resolve_plugin_agents(p)[2]
@@ -201,15 +204,18 @@ def plugin_mcp_servers(base: dict, plugin_dirs: List[Any]) -> dict:
 def _manager_from_config(plugin_dirs: List[Any]) -> Any:
     from pathlib import Path
 
-    from .._env import safe_load_dotenv
+    from .._env import load_env_files
     from ..mcp import McpClientManager, load_mcp_config
     from ..paths import user_root
+    from ..trust import decide, resolve_project_root
 
-    # As the REPL does: ``$VAR`` in a server's config may live in ``.env``.
-    safe_load_dotenv()
-    configs = load_mcp_config(project_root=Path.cwd().resolve(), user_root=user_root())
+    trust = decide(resolve_project_root(Path.cwd()))
+    # As the REPL does: ``$VAR`` in a server's config may live in ``.env``
+    # (the project's only when trusted, and ``~/.env``).
+    load_env_files(trust)
+    configs = load_mcp_config(project_root=trust.project_root, user_root=user_root(), project_trust=trust)
     try:
-        configs.update(plugin_mcp_servers(configs, plugin_dirs))
+        configs.update(plugin_mcp_servers(configs, plugin_dirs, project_trust=trust))
     except Exception as e:  # a broken plugin must not block logging in to mcp.json servers
         _plain(f"warning: plugin MCP servers were not loaded: {e}")
     # Nothing is connected up front: the login reconnects only its server.

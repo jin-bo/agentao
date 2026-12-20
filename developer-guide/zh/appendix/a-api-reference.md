@@ -73,7 +73,7 @@ Agentao(
 
 可选子系统语义（默认 `None`）：
 
-- `replay_config=None` —— 构造时不读 `<wd>/.agentao/settings.json` 的 `replay` 块，也不挂 `ReplayManager`：在 `start_replay()` / `reload_replay_config()` 创建它之前，`agent.replay_manager` 是 `None`。
+- `replay_config=None` —— 构造时不读本项目设置（`~/.agentao/project_settings.json`）的 `replay` 块，也不挂 `ReplayManager`：在 `start_replay()` / `reload_replay_config()` 创建它之前，`agent.replay_manager` 是 `None`。
 - `sandbox_policy=None` —— `ToolRunner` 跑 shell 时不再走 macOS `sandbox-exec` 包装。
 - `bg_store=None` —— `check_background_agent` / `cancel_background_agent` 不注册，chat loop 后台通知 drain 短路，子 agent 工具定义里 `run_in_background` 字段在 **schema 层被移除**（LLM 看不到、就不会调用一个被禁用的能力）。`/agent bg|dashboard|cancel|delete|logs|result` 这几个 CLI 子命令也会短路，并打印明确的提示。一次性进程应保持 `None`，`agentao run` 就是这样做的（0.5.6）：后台 worker 是 daemon 线程，会随进程一起结束。
 - 有 store 时，后台子代理完成后的更新只会在父级**下一**轮交给它，而运行时从不自己开启这一轮。两种做法任选：在宿主自己驱动轮次的地方，根据终态 `SubagentLifecycleEvent` 续跑（配方见 `docs/reference/host-api.zh.md`《后台子 Agent 结束后继续》）；或者让模型用 `check_background_agent(agent_id, wait_seconds=…)` 在轮次内等待（0.5.6，最多 1800 秒；取消这一轮只结束等待，不取消子代理）。
@@ -91,7 +91,7 @@ def build_from_environment(
     ...
 ```
 
-CLI 风格的自动发现工厂：读 `.env`、`LLM_PROVIDER` 前缀的 env 变量、`<wd>/.agentao/settings.json`、`~/.agentao/permissions.json`（项目级文件故意不加载 —— 见 [5.4](/zh/part-5/4-permissions)）、`<wd>/.agentao/mcp.json` + `~/.agentao/mcp.json`（同名冲突时用户胜；项目级仅可新增）、内存目录；接上 `bg_store`、`sandbox_policy`、`replay_config`（显式传 `None` 即禁用）；然后用发现到的值构造 `Agentao`。**调用方传入的 `**overrides` 优先**。`~/.agentao/permissions.json` 存在但读不了或校验不过时，抛 `agentao.embedding.PermissionConfigError`（失败即关闭）。逐步顺序见 [2.2 工厂路径](/zh/part-2/2-constructor-reference#工厂路径-build-from-environment)。同样会触发上面构造器的互斥校验（如果 `overrides` 含 `llm_client`，工厂会先把发现到的 `api_key` / `base_url` / `model` 丢掉再转发）。
+CLI 风格的自动发现工厂：读 `.env`、`LLM_PROVIDER` 前缀的 env 变量、`~/.agentao/project_settings.json` 中本项目的设置（从不读取项目的 `.agentao/settings.json`）、`~/.agentao/permissions.json`（项目级文件故意不加载 —— 见 [5.4](/zh/part-5/4-permissions)）、`<wd>/.agentao/mcp.json` + `~/.agentao/mcp.json`（同名冲突时用户胜；项目级仅可新增）、内存目录；接上 `bg_store`、`sandbox_policy`、`replay_config`（显式传 `None` 即禁用）；然后用发现到的值构造 `Agentao`。**调用方传入的 `**overrides` 优先**。`~/.agentao/permissions.json` 存在但读不了或校验不过时，抛 `agentao.embedding.PermissionConfigError`（失败即关闭）。逐步顺序见 [2.2 工厂路径](/zh/part-2/2-constructor-reference#工厂路径-build-from-environment)。同样会触发上面构造器的互斥校验（如果 `overrides` 含 `llm_client`，工厂会先把发现到的 `api_key` / `base_url` / `model` 丢掉再转发）。
 
 ### 方法
 
@@ -281,7 +281,8 @@ class Tool(ABC):
 | `unregister(name: str) -> bool` | 移除 `name`；返回是否存在过。纯 dict 操作 |
 | `get(name: str) -> Tool` | 不存在时抛 `KeyError`，带可用工具列表 |
 | `list_tools() -> list[Tool]` | |
-| `to_openai_format() -> list[dict]` | OpenAI function-calling schemas |
+| `to_openai_format(*, plan_mode=False, key=None, excluded=None) -> list[dict]` | OpenAI function-calling schemas，按名字排序。`key` 是 `(api_format, 规范化 base_url, model)`：已证实规则表明该端点会拒绝的 MCP 工具不放进列表（`excluded_names(key)`）。`key=None`（默认）不排除任何工具。`excluded` 直接传入已判定好的名字 |
+| `excluded_names(key) -> frozenset[str]` | 已证实规则表明端点 `key` 会拒绝的 MCP 工具（来源为 `mcp`）；`None` 时为空。见 [CLI › MCP](/zh/cli/8-mcp-acp-plugins) |
 
 ### Capabilities（`agentao.capabilities`）
 

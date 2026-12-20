@@ -87,6 +87,8 @@ All commands start with `/`:
   - `/image clear` - Discard all staged images
 - `/plugins` - List plugins found on disk, with diagnostics
 - `/plugins hooks` - Show the hooks this session loaded at startup, and why any were skipped
+- `/trust` - Whether this project is trusted, and what it provides that is loaded or withheld
+- `/trust allow` / `/trust revoke` - Trust the project (MCP servers, plugins, ACP servers, skills), or forget the decision
 - `/permission` - Show active permission rules, where the mode came from, and policy sources
 - `/mcp [subcommand]` - Manage MCP servers
   - `/mcp` or `/mcp list` - List MCP servers with status and tools
@@ -113,7 +115,7 @@ All commands start with `/`:
   - `/acp registry add <id> [name]` - Add a Registry agent (npx/uvx) to .agentao/acp.json
 - `/replay [subcommand]` - Persistent replay recording: toggle, list, inspect, prune, delete
   - `/replay` or `/replay list` - List replay instances (with recording status)
-  - `/replay on` / `/replay off` - Toggle recording (writes `.agentao/settings.json`)
+  - `/replay on` / `/replay off` - Toggle recording (saved for this project in `~/.agentao/project_settings.json`)
   - `/replay show <id>` - Render events in sequence order
   - `/replay tail <id> [n]` - Show last n events (default 20)
   - `/replay prune` - Delete replays beyond `replay.max_instances`

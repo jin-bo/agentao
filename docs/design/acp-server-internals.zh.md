@@ -1,3 +1,7 @@
+---
+status: reference
+---
+
 # ACP Server 内部结构
 
 **状态：** 面向贡献者的内部笔记。对外的协议行为见开发者指南：[第 3.2 节 · Agentao 作为 ACP Server](../../developer-guide/zh/part-3/2-agentao-as-server.md) 与 [附录 C · ACP 消息字段](../../developer-guide/zh/appendix/c-acp-messages.md)。英文对照件：[acp-server-internals.md](acp-server-internals.md)。

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import json
 import re
 import sqlite3
 from pathlib import Path
@@ -21,27 +22,70 @@ from .models import DiagnosticReport, Finding
 
 
 def _collect_settings(wd: Path, report: DiagnosticReport) -> Optional[Dict[str, Any]]:
-    """Load ``.agentao/settings.json`` and record parse findings.
+    """Load this project's settings from the user's side, and record findings.
 
-    Returns the parsed dict (``None`` on missing/malformed). The path is always
-    reported in the section so consumers can see where the loader looked.
+    The settings live in ``~/.agentao/project_settings.json``, keyed by
+    project (design §5.3). Returns this project's settings (``None`` when the
+    file is missing or unusable). The path is always reported in the section
+    so consumers can see where the loader looked. A project
+    ``.agentao/settings.json`` is never read for settings: its presence is
+    reported, with the field names it holds, never their values.
     """
-    path = wd / ".agentao" / "settings.json"
-    data, status, finding = _load_json_object(
-        path, area="settings", label="settings.json",
+    from ...project_settings import (
+        legacy_settings_path,
+        load_project_settings,
+        user_settings_path,
     )
+
+    path = user_settings_path()
+    data, status, finding = _load_json_object(
+        path, area="settings", label="project_settings.json",
+    )
+    settings: Optional[Dict[str, Any]] = None
     if finding is not None:
         report.add(finding)
+    elif data is not None:
+        loaded, problem = load_project_settings(wd)
+        if problem is not None:
+            status = "malformed"
+            report.add(Finding(
+                level="error", area="settings", message=problem, source=str(path),
+            ))
+        else:
+            settings = loaded
 
     section: Dict[str, Any] = {
         "path": str(path),
         "exists": status != "absent",
         "status": status,
     }
-    if data is not None:
-        section["keys"] = sorted(data.keys())
+    if settings is not None:
+        section["keys"] = sorted(settings.keys())
+
+    legacy = legacy_settings_path(wd)
+    legacy_data, legacy_status, _ = _load_json_object(
+        legacy, area="settings", label="project settings.json",
+    )
+    if legacy_status != "absent":
+        section["ignored_project_file"] = str(legacy)
+        # Names only, escaped: they are the repository's, printed on the
+        # terminal and in ``--json`` output.
+        names = sorted(legacy_data) if legacy_data else []
+        listed = ", ".join(json.dumps(n) for n in names[:10])
+        if len(names) > 10:
+            listed += f" and {len(names) - 10} more"
+        held = f" (fields: {listed})" if names else ""
+        report.add(Finding(
+            level="warning",
+            area="settings",
+            message=(
+                f"{legacy} is not read{held}: settings are yours, saved per "
+                f"project in {path}. Use /mode and /replay, or edit that file."
+            ),
+            source=str(legacy),
+        ))
     report.sections["settings"] = section
-    return data
+    return settings
 
 
 # A query parameter whose *name* says it carries a credential. Some gateways
@@ -322,6 +366,44 @@ def _validate_mcp_server_fields(servers: Dict[str, Any]) -> List[str]:
     return messages
 
 
+def _project_trusted(root: Path) -> bool:
+    from ...trust import decide
+
+    return decide(root).trusted
+
+
+def _collect_trust(root: Path, report: DiagnosticReport) -> None:
+    """The project's trust state and what it withholds (design §5.1).
+
+    Read-only: the record is read, never written. A withheld project is a
+    warning, not an error, so ``doctor`` still exits 0 for it.
+    """
+    from ...trust import decide
+    from ..trust_ui import _state, project_resources
+
+    decision = decide(root)
+    counts = dict(project_resources(root).counts()) if decision.resources else {}
+    report.sections["trust"] = {
+        "project_root": str(decision.project_root),
+        "state": _state(decision),
+        "trusted": decision.trusted,
+        "saved": decision.saved,
+        "resources": list(decision.resources),
+        "counts": counts,
+        "problem": decision.problem,
+    }
+    if decision.problem and decision.resources:
+        report.add(Finding(level="warning", area="trust",
+                           message=f"project trust cannot be checked: {decision.problem}",
+                           source=str(decision.project_root)))
+    elif decision.resources and not decision.trusted:
+        what = ", ".join(f"{n} {label}" for label, n in counts.items()) or ", ".join(decision.resources)
+        report.add(Finding(level="warning", area="trust",
+                           message=f"project not trusted ({_state(decision)}): {what} withheld; "
+                                   "`agentao trust allow` trusts it",
+                           source=str(decision.project_root)))
+
+
 def _collect_mcp(wd: Path, report: DiagnosticReport) -> None:
     """Validate MCP config files and report server counts."""
     from ...paths import user_root
@@ -337,6 +419,8 @@ def _collect_mcp(wd: Path, report: DiagnosticReport) -> None:
         "project_path": str(project_path),
         "project_status": "absent",
         "project_server_count": 0,
+        # The project file's servers load only for a trusted project.
+        "project_trusted": _project_trusted(wd),
     }
     server_names: Dict[str, set] = {"user": set(), "project": set()}
 
@@ -426,7 +510,7 @@ def _collect_replay(
 ) -> None:
     """Report effective replay configuration.
 
-    Takes the already-parsed ``settings.json`` dict so the doctor doesn't
+    Takes this project's already-parsed settings so the doctor doesn't
     open the same file twice. ``ReplayConfig.from_mapping`` is *deliberately*
     lenient at runtime — it coerces malformed values to defaults so a broken
     settings file never blocks startup. That leniency is the wrong default
@@ -437,18 +521,18 @@ def _collect_replay(
         CAPTURE_FLAG_DEFAULTS,
         ReplayConfig,
         check_max_instances,
-        settings_path,
     )
+    from ...project_settings import user_settings_path
 
     raw = settings_data.get("replay") if settings_data else None
-    source = str(settings_path(wd))
+    source = str(user_settings_path())
 
     if raw is not None and not isinstance(raw, dict):
         report.add(Finding(
             level="error",
             area="replay",
             message=(
-                f"'replay' in settings.json must be an object, got "
+                f"'replay' in the project settings must be an object, got "
                 f"{type(raw).__name__}"
             ),
             source=source,

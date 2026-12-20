@@ -68,7 +68,7 @@ def _agent_and_runner(tmp_path, monkeypatch, calls):
     )
 
     agent.tool_runner = MagicMock()
-    agent.tool_runner.normalize_tool_calls.side_effect = lambda tcs: (list(tcs), False)
+    agent.tool_runner.normalize_tool_calls.side_effect = lambda tcs, **_kw: (list(tcs), False)
     agent.tool_runner.reset = MagicMock()
     monkeypatch.setattr(agent, "_build_system_prompt", lambda: "")
     # Two prompt products per turn since stage 0a: the system message and
@@ -171,7 +171,7 @@ def test_doom_loop_dispatches_stop_exactly_once(tmp_path, monkeypatch):
 
     agent.tool_runner = MagicMock()
     agent.tool_runner.normalize_tool_calls.side_effect = (
-        lambda tcs: (list(tcs), False)
+        lambda tcs, **_kw: (list(tcs), False)
     )
     agent.tool_runner.execute.return_value = (True, [])
     agent.tool_runner.reset = MagicMock()

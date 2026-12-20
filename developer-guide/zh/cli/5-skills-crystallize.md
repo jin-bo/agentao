@@ -62,7 +62,7 @@ Type to search skills
 | `/skills manage` | 打开复选框选择器。不在终端上时给出提示并打印列表 |
 | `/skills activate <name>` | 强制激活，正文加入对话一次。对已激活的 skill 再运行一次，会加载修改后的版本 |
 | `/skills deactivate <name>` | 从激活集移除，并追加一条通知，告诉模型不要再遵循它 |
-| `/skills disable <name>` | **持久** — 写到 `skills_config.json`，重启后也不加载 |
+| `/skills disable <name>` | **持久** — 写到 `skills_config.json`，重启后也不加载。未受信任的项目不使用这个文件：禁用只对本次会话生效（[项目信任](/zh/cli/10-config-reference#project-trust)） |
 | `/skills enable <name>` | 撤销 disable，让 skill 可加载 |
 | `/skills reload` | 重扫全部三个 skill 目录。改了某个 `SKILL.md` 或加了新 skill 文件夹后用 |
 

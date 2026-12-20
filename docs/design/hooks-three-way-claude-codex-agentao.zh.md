@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # Claude Code hooks · codex hooks · Agentao 插件 hooks —— 三方 hook 契约对照
 
 > **⚠️ 仅分析。本文任何内容都未被授权实施。** §1 是**发现的优先级排序**，不是排期表。引用该表时请连

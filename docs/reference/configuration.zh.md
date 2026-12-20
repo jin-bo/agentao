@@ -16,17 +16,18 @@
 
 | # | 配置面 | 项目路径 | 用户（全局）路径 | Loader | Feature 文档 |
 |---|---|---|---|---|---|
-| 1 | LLM 环境变量 | `.env`（cwd） | shell env | `dotenv.load_dotenv` → `discover_llm_kwargs` | —（参见 `.env.example`） |
-| 2 | 运行模式 + 内置子代理 | `.agentao/settings.json` | — | `embedding/factory.py::_load_settings`、`plan/controller.py::_load_settings` | [开发者指南 5.4](../../developer-guide/zh/part-5/4-permissions.md) |
+| 1 | LLM 环境变量 | 项目根目录 `.env`（仅限受信任项目）、`~/.env` | shell env | `_env.py::load_env_files` / `session_env` → `discover_llm_kwargs` | —（参见 `.env.example`） |
+| 2 | 项目设置：模式、内置子代理、replay、`/goal`、后台唤醒 | — *（从不读取项目的 `.agentao/settings.json`，见 §3）* | `~/.agentao/project_settings.json`，按项目分条 | `project_settings.py::load_project_settings` | [开发者指南 5.4](../../developer-guide/zh/part-5/4-permissions.md) |
 | 3 | 工具权限规则 | — *（仅用户级；项目级文件被忽略）* | `~/.agentao/permissions.json` | `permissions.py::PermissionEngine` | [开发者指南 5.4](../../developer-guide/zh/part-5/4-permissions.md) |
-| 4 | MCP 服务器 | `.agentao/mcp.json` *（仅可新增名字，不能覆盖用户级同名服务器）* | `~/.agentao/mcp.json` | `mcp/FileBackedMCPRegistry`（见 `mcp/config.py`） | `CLAUDE.md` § MCP |
-| 5 | ACP 子代理 | `.agentao/acp.json` | — *（仅项目级）* | `acp_client/config.py` | [CLI 8 · `/acp`](../../developer-guide/zh/cli/8-mcp-acp-plugins.md) / [开发者指南 3.4](../../developer-guide/zh/part-3/4-reverse-acp-call.md) |
+| 4 | MCP 服务器 | `.agentao/mcp.json` *（仅受信任项目，§12；仅可新增名字，不能覆盖用户级同名服务器）* | `~/.agentao/mcp.json` | `mcp/FileBackedMCPRegistry`（见 `mcp/config.py`） | `CLAUDE.md` § MCP |
+| 5 | ACP 子代理 | `.agentao/acp.json` *（仅受信任项目，§12）* | — *（仅项目级）* | `acp_client/config.py` | [CLI 8 · `/acp`](../../developer-guide/zh/cli/8-mcp-acp-plugins.md) / [开发者指南 3.4](../../developer-guide/zh/part-3/4-reverse-acp-call.md) |
 | 6 | 禁用 skill 列表 | `.agentao/skills_config.json` | — | `skills/manager.py` | [开发者指南 5.2](../../developer-guide/zh/part-5/2-skills.md) |
 | 7 | 项目说明 | `AGENTAO.md`（cwd），不存在时读 `AGENTS.md` | — | `prompts/helpers.py::load_project_instructions` | [开发者指南 5.6](../../developer-guide/zh/part-5/6-system-prompt.md) |
 | 8 | 记忆库 | `.agentao/memory.db` | `~/.agentao/memory.db` | `memory/manager.py::MemoryManager` | [开发者指南 5.5](../../developer-guide/zh/part-5/5-memory.md) |
 | 9 | Run spec（`agentao run`） | `--spec` 传入的任意路径（或 stdin） | — | `cli/run_models.py::RunSpec`、`cli/run_template.py::render_spec` | [run-spec-parameters.zh.md](../design/run-spec-parameters.zh.md) |
 | 10 | 插件 hooks | `<plugin>/hooks/hooks.json`，或经插件 manifest 的 `hooks` 声明/内联 | — *（随插件走）* | `embedding/plugins/manager.py`（发现）→ `plugins/hooks/_parser.py`（解析） | 见下文 §11；Developer Guide §5.7 |
 | 11 | LLM 登录配置（ACP session） | — | `~/.agentao/llm.json` *（由 `agentao --login` 写入）* | `embedding/llm_config.py::resolve_session_llm_config` | 见下文 §2a；[开发者指南 3.2 · 提供方配置与登录](../../developer-guide/zh/part-3/2-agentao-as-server.md) |
+| 12 | 项目信任 | — *（永远不在项目下）* | `~/.agentao/trusted_projects.json` | `trust/record.py::TrustRecord`、`trust/decision.py::decide` | 见下文 §12；[CLI 10 · 项目信任](../../developer-guide/zh/cli/10-config-reference.md#project-trust) |
 
 **内部状态文件**（自动管理；列出仅为告知，请勿手动编辑）：
 
@@ -45,7 +46,7 @@
 **优先级规则**（仅适用于同时存在项目与用户两份的配置面）：
 
 - **Permissions** —— user 文件是**唯一**的规则来源。项目级 `.agentao/permissions.json` 会被**忽略**并打 warning（一条 checked-in `{"tool": "*", "action": "allow"}` 会因首个命中规则胜出而当场作废用户策略）。custom 规则之后，当前 mode 的 **preset** 规则放在最后求值（例外：`full-access` / `plan` 模式下，preset 规则放在**最前**且无法被覆盖）。
-- **MCP** —— 两份文件都会读。**项目级仅可新增**：项目级条目可以声明*新的* server name，但不能覆盖用户级同名条目（冲突时打 warning + 跳过项目项）。这防止了 checked-in `mcp.json` 静默把已知 server name（如 `github`）重定向到不同 transport。
+- **MCP** —— 两份文件都会读；项目文件只在项目受信任时读（§12），其中的 `trust` 字段永远不生效。**项目级仅可新增**：项目级条目可以声明*新的* server name，但不能覆盖用户级同名条目（冲突时打 warning + 跳过项目项）。这防止了 checked-in `mcp.json` 静默把已知 server name（如 `github`）重定向到不同 transport。
 - **Memory** —— project DB 与 user DB **独立读取**；prompt 里两者都可见，project 不会覆盖 user。
 - 其他用户级配置面均为项目级独占——不存在合并。
 
@@ -53,7 +54,13 @@
 
 ## 2. `.env` — LLM provider 配置
 
-- **路径。** `<cwd>/.env`。在 `embedding/factory.py::build_from_environment` 的最前面通过 `dotenv.load_dotenv()` 加载。**ACP 服务端的 session 路径例外**（0.5.8）：那里只读取、不加载进进程环境，且只使用其中的 LLM 变量——见 §2a。
+- **路径。** 两个文件，由 `_env.py::load_env_files` 加载进 `os.environ`（CLI 的各个进程；`build_from_environment()` 不同，见下文），不覆盖环境里已有的非空变量（shell 优先，其次是项目，最后是用户文件）：
+  1. `<项目根目录>/.env`，**仅限受信任的项目**（§12，设计文档 §6.3）。项目根目录按 §12 解析，不是进程的 cwd：子目录里的 `.env` 不会被读取。
+  2. `~/.env`，用户自己的文件，在任何项目中都会读取。在主目录本身，`~/.env` 就是这个文件，从不算作项目的文件。ACP 服务端的会话不读取它（§2a），在主目录中启动的会话除外，那里它就是根目录的 `.env`。
+
+  **不再查找其他位置。** 0.5.27 之前，没有项目 `.env` 时会回退到 cwd 上层任一目录中最近的 `.env`（`find_dotenv`）；这一查找已删除，所以主目录以外的上层目录里的 `.env` 不再被读取。请把它移到 `~/.env`，或在 shell 中导出这些变量。
+- **时机。** CLI 先作出信任决定（需要时先询问），再加载这些文件；`agentao run`、`agentao doctor` 和 `agentao mcp login` 按记录决定（`agentao run --trust-project` 信任本次运行）。这些进程各自只服务一个项目。
+- **`build_from_environment()`**（`project_trust=`，默认 `"record"`）可能在一个进程中为多个项目调用，所以从不把项目的 `.env` 加载进 `os.environ`；它只把 `~/.env`（在任何项目中都是同一个文件）加载进去。受信任项目的 `.env` 按同样顺序叠加到该会话自己的映射中（`_env.py::session_env`），会话的 LLM 设置和 MCP `${VAR}` 引用从这个映射读取。其他读取进程环境的地方（web 工具的 key、`GITHUB_TOKEN`、子进程）只看到 shell 和 `~/.env`，与 ACP 路径相同。为不同项目先后或同时构造的 agent 永远看不到彼此的项目变量（设计文档 §6.3）。两个文件中的 `${VAR}` 引用与 CLI 中的解析方式相同：依据 shell（而不是 `~/.env`）和同一文件中先前设置的值，shell 优先。CLI 和 `agentao run` 把各自加载得到的环境传给工厂（`environment=`），所以每次构造只解析一遍这些文件。直接构造的 `Agentao(...)` 不读取任何 `.env`。**ACP 服务端的 session 路径例外**（0.5.8）：那里只在会话信任项目时读取项目 `.env`，不加载进进程环境，且只使用其中的 LLM 变量——见 §2a。
 - **Loader。** `embedding/factory.py::discover_llm_kwargs`。
 - **机制。** Provider 前缀化：`LLM_PROVIDER`（缺省 `OPENAI`）选定要读哪一组 `{PROVIDER}_API_KEY` / `{PROVIDER}_BASE_URL` / `{PROVIDER}_MODEL`，外加该块可选的 `{PROVIDER}_API_FORMAT`。
 
@@ -92,7 +99,7 @@
 
 只有 ACP 服务端（`agentao --acp`）的默认 session 路径读取这个文件；交互式 CLI、`agentao run` 和 `build_from_environment()` 都不读。每次 `session/new` / `session/load` 都会重新解析该 session 的 LLM 配置（`embedding/llm_config.py::resolve_session_llm_config`）：
 
-1. **三层，优先级从高到低：** 服务端的启动环境（启动时快照）→ session 的 `<cwd>/.env`（不向 `cwd` 上层查找；其中的 `${VAR}` 引用按启动环境快照展开，而不是当前的进程环境）→ `~/.agentao/llm.json`。任何一层里，空值或仅含空白的值都视为未设置。
+1. **三层，优先级从高到低：** 服务端的启动环境（启动时快照）→ session 的项目 `.env`，仅在会话信任该项目时读取（§12；位于从 `cwd` 解析出的项目根目录，从不向上层查找；其中的 `${VAR}` 引用按启动环境快照展开，而不是当前的进程环境）→ `~/.agentao/llm.json`。任何一层里，空值或仅含空白的值都视为未设置。
 2. **先选 provider：** 取最高一层里显式指定的（`LLM_PROVIDER`，或文件中的 `provider`），都没有则为 `OPENAI`。某一层是否有 API key 不参与选择。
 3. **再读字段：** 只针对选定的 provider，逐层读取 `{PROVIDER}_MODEL` 以及共用的 `LLM_*` 变量。文件只有在其 `provider` 与选定的一致时才参与。
 4. **key、base URL 与传输格式一起取：** `{PROVIDER}_API_KEY`、`{PROVIDER}_BASE_URL` 和 `{PROVIDER}_API_FORMAT` 都取自设置了 key 的最高一层。那一层没有 base URL 时视为缺失（`auth_required`），不从下层借用——这样给别的工具导出的 `OPENAI_API_KEY` 不会被发到你登录时填的网关地址；那一层没有格式时用默认传输格式——登录文件里的 `anthropic-messages` 不会套到项目的 OpenAI 兼容网关上。key、URL 和格式要放在同一处。
@@ -102,14 +109,17 @@
 
 ---
 
-## 3. `.agentao/settings.json` — 运行模式 + 内置子代理
+## 3. 项目设置 — `~/.agentao/project_settings.json`
 
-- **路径。** `<cwd>/.agentao/settings.json`（仅项目级，无用户变体）。
+- **路径。** `~/.agentao/project_settings.json`，每个工作目录一条，以其真实路径为键（文件系统不区分大小写时统一大小写）：`{"version": 1, "projects": {"<key>": {"path": "<绝对路径>", "settings": {...}}}}`。`settings` 对象包含下面 schema 中的字段。`/mode` 和 `/replay on|off` 写入这里，其余字段手工编辑。
+- **从不读取项目自己的 `.agentao/settings.json`**，无论项目是否受信任（项目信任见 §12；设计 §5.3）：提交进仓库的 `{"mode": "full-access"}` 不能让 CLI 以完全访问模式启动。`agentao doctor` 以 warning 指出这类文件及其字段名（从不显示值）。
+- **迁移。** 某目录在用户侧还没有条目、而项目 `.agentao/settings.json` 含有字段时，交互式 CLI 在该目录第一次启动时只复制 `"mode": "read-only"`（升级不会放宽已有的限制），从不复制 `"full-access"`（CLI 以 `workspace-write` 启动，并提示运行 `/mode full-access`，之后保存在用户侧），也不复制其他字段。它列出被忽略的字段以及各自的保存方式（`/replay on`，或编辑此文件），并在条目上标记 `"migrated": true`，因此提示只出现一次；宿主先创建的条目（`save_replay_enabled()`）仍会迁移。只有条目中保存的合法模式优先于保留的 `read-only`（`null`、`"plan"` 或未知值不算），提示会说明最终生效的模式。项目文件保持原样。用户侧文件无法写入时，迁移出的 `read-only` 仍在本次会话中生效，`/permission` 也把它列为来源。`agentao run`、ACP 和 `build_from_environment()` 不做迁移。
 - **Loaders。**
-  - `embedding/factory.py::_load_settings` — 读取 `agents.enable_builtin` / `enable_builtin_agents` 用作构造器的 `enable_builtin_agents` 默认值。
+  - `embedding/factory.py::_load_settings` — 读取 `agents.enable_builtin` / `enable_builtin_agents` 用作构造器的 `enable_builtin_agents` 默认值，以及 `replay`（`replay/config.py::load_replay_config`）。
+  - `cli/app.py::_read_project_settings` — 交互式 CLI 启动时读取 `mode`。
   - `plan/controller.py::_load_settings` — 临时完全访问授权（回答 `2`）期间退出 plan 模式、且没有记录授权前的模式时读取 `mode`。CLI 在按下 `2` 时会记录该模式，所以这只是兜底。
   - `cli/app.py::_read_auto_wake` — 交互式 CLI 启动时读取一次 `background_agents.auto_wake`。
-- **失败行为。** 文件缺失 → 静默当作 `{}`。文件不可读、不是合法 UTF-8、JSON 损坏、顶层不是对象、或不是普通文件（目录或命名管道）→ **打一条带路径的 warning**，再当作 `{}`（仍不会启动报错）。超过 Python 转换上限（默认 4300 位）的整数字面量算作 JSON 损坏，agentao 读取的其他 JSON 文件也一样。按 `utf-8-sig` 读取，因此带 BOM 的文件能正常加载，而不是被整份丢弃。`/replay on` / `/replay off` 会回写这份文件，因此改为拒绝：文件无法读成 JSON object，或在 `replay.max_instances` 之外含有 JSON 无法表示的数时，打印错误并保持文件不变，因为覆盖写入会丢掉其他所有键。`/mode` 也会写这份文件，文件无法读成 JSON object 时同样拒绝写入，该模式仍在本次会话中生效。非有限的 `replay.max_instances`（`1e309` 读出来是无穷大）回写为实际生效的数量 20。该 warning 走 `agentao` logger：只有在尚未挂上任何 handler 时才会到终端（Python 的 `lastResort`）。实际上 `settings.json` 的读取在此之前，`mcp.json` / `skills_config.json` 在 LLM client 挂上 file handler 之后，因此后两者只进 `agentao.log`。`agentao doctor` 三者都会呈现。
+- **失败行为。** 文件缺失或没有条目 → 静默当作 `{}`。文件不可读、不是合法 UTF-8、JSON 损坏、顶层不是对象、`version` 未知、项目条目不是 `{"path": ..., "settings": {...}}`、或不是普通文件（目录或命名管道）→ **打一条带路径的 warning**，再当作 `{}`（仍不会启动报错）。超过 Python 转换上限（默认 4300 位）的整数字面量算作 JSON 损坏，agentao 读取的其他 JSON 文件也一样。按 `utf-8-sig` 读取，因此带 BOM 的文件能正常加载，而不是被整份丢弃。`/replay on` / `/replay off` 会回写这份文件（持文件锁、重新读取、只改本项目的条目，并用 `0600` 临时文件替换；无法创建临时文件时不写入），因此改为拒绝：文件无法使用，或在 `replay.max_instances` 之外含有 JSON 无法表示的数时，打印错误并保持文件不变，因为覆盖写入会丢掉其他项目的设置。`/mode` 也会写这份文件，同样拒绝写入，该模式仍在本次会话中生效。非有限的 `replay.max_instances`（`1e309` 读出来是无穷大）回写为实际生效的数量 20。该 warning 走 `agentao` logger：只有在尚未挂上任何 handler 时才会到终端（Python 的 `lastResort`）。实际上项目设置的读取在此之前，`mcp.json` / `skills_config.json` 在 LLM client 挂上 file handler 之后，因此后两者只进 `agentao.log`。`agentao doctor` 三者都会呈现。
 - **重要。** factory 启动时**不会**把 `mode` 应用到引擎；`PermissionEngine` 始终以 `workspace-write` 初始化。`mode` 字段是"上次持久化的模式"，用于恢复路径与 CLI 展示——运行期模式切换走 CLI 命令或 `PermissionEngine.set_mode()`。
 
 ### Schema
@@ -384,7 +394,7 @@ URL 类 server（`http` 或 `sse`）默认使用 **OAuth**，不需要任何键�
 
 ## 7. `.agentao/skills_config.json` — 禁用 skill 列表
 
-- **路径。** `<cwd>/.agentao/skills_config.json`（仅项目级）。
+- **路径。** `<项目根>/.agentao/skills_config.json`（仅项目级）。只在项目受信任时读取（§12）；未受信任项目的文件被忽略，在那里执行 `/skills disable|enable` 只改变本次会话。
 - **Loader。** `skills/manager.py`。
 - **失败行为。** 文件缺失 → 静默。文件不可读、不是普通文件（目录或命名管道）、不是合法 UTF-8、JSON 损坏、顶层不是对象、或 `disabled_skills` 的值不是数组 → 打一条带路径的 warning，然后退回默认值（不禁用任何 skill）；数组里的非字符串条目会被丢弃并打 warning，其余保留。按 `utf-8-sig` 读取，带 BOM 的文件能正常加载。该 warning 走 `agentao` logger：只有在尚未挂上任何 handler 时才会到终端（Python 的 `lastResort`）。实际上 `settings.json` 的读取在此之前，`mcp.json` / `skills_config.json` 在 LLM client 挂上 file handler 之后，因此后两者只进 `agentao.log`。`agentao doctor` 三者都会呈现。
 - **写入行为。** `/skills disable` 与 `/skills enable` 做的是**单个名字**的读—改—写：先拿 `skills_config.json.lock` 上的 `filelock`（10 秒，与 `skills/registry.py` 同一套协议），**读和写都在锁内**，再经同目录临时文件 + `os.replace` 换入。文件里其余的禁用名字、以及其余的配置字段都会保留 —— 包括本进程启动之后由第二个 agentao 进程写入的；「已经禁用／未禁用」也以文件为准，而不是以本进程构造时读到的那份快照为准。写入路径的解析**比上面的加载严格**：JSON 损坏、顶层不是对象、`disabled_skills` 不是数组、数组里有非字符串条目、或解码失败，都会**拒绝写入**并返回带路径的错误 —— 加载时那套宽容视图一旦被写回去，删掉的正是文件里原有的那些名字。锁超时或写入失败同理。以上任一情况下，文件、内存集合、已激活技能三者都不动，也不会报告成功。该锁只约束遵循同一协议的 agentao 进程；文本编辑器同时保存不在保证范围内。
@@ -538,6 +548,10 @@ agentao 在一个 turn 的八个位置执行的 shell 命令。这个文件随�
 handler，单独告警，所以一处笔误不会让一份能用的文件整体失效。显式的 `"contract"` 键可覆盖自动识别；取值
 不认识则禁用该文件。
 
+**整个文件失败时停止启动（0.5.28，#760）。** 以下情况导致整个文件失败：声明的 hooks 文件不存在，文件无法读取或不是合法 JSON，顶层不是对象，`"contract"` 不认识，条目与 contract 或彼此之间不一致。内联 `hooks` 对象中的同类错误同样算。任何一种都会在注册任何东西之前结束插件加载，所以插件绝不会在缺少它自带的 hook 时运行。交互式 CLI 不会启动，ACP 会话失败，`agentao run` 以退出码 `1` 结束，错误信息为 `plugin load failed: plugin hooks configuration could not be loaded: …`，并给出插件名、目录和原因。被跳过的**单条规则**仍只是警告：agentao 未实现的事件、`http` / `agent` handler、`Stop` 上的 `prompt`。所以为 Claude Code 编写的 hooks 文件仍能加载。
+
+**带 hook 的插件要么整体加载，要么停止启动（0.5.28，#761）。** 加载器在注册任何东西之前，先解析并检查所有插件的 skill 和 agent。如果一个带有至少一条 agentao 会执行的 hook 规则的插件中，有 skill 或 agent 无法加载（command 映射条目既无 `source` 也无 `content`，或 `source` 不存在；插件内两个 skill、command 或 agent 同名；名字已被占用；使用了保留的 `mcp:` 前缀），启动按上文方式停止，错误信息为 `plugin load failed: a plugin with hooks could not be loaded: …`。不带这类规则的插件出现同样失败时，失败写入日志并在 `/plugins hooks` 中显示，该插件的任何部分都不加载：没有 skill、agent、MCP 服务器或 hook。其他插件照常加载。agentao 跳过的规则不算 hook。不覆盖的情况：发现阶段被丢弃的插件（`plugin.json` 损坏）根本不会读取其 hooks；MCP 服务器同名冲突只丢弃该插件的服务器。
+
 | 契约 | 形状 | 状态 |
 |---|---|---|
 | `agentao-v1` | 扁平：handler 直接挂在事件数组下 | **冻结。** 行为与 0.4.21 之前完全一致 |
@@ -647,6 +661,72 @@ hook 必须由调用方显式给 `env=`，或在 `AGENTAO_SCRUB_CHILD_ENV=0` 下
 —— `PreToolUse` 上是 `deny > ask > allow` —— 而被展示的理由**只在胜出类别之内**按声明顺序裁定。v1 的短路
 只结束 v1 那一组：profile 的「所有匹配 handler 都要跑」这条规则，正是为带副作用的 handler 存在的。`Stop`
 hook 的重入上限跟随产出该 continuation 的那条规则的契约 —— profile 下是 8，`agentao-v1` 下是 3。
+
+## 12. 项目信任 —— `trusted_projects.json`
+
+**路径：** `~/.agentao/trusted_projects.json`（只有用户级；永远不从项目读取）。以 `0600` 权限、在文件锁下、原子替换写入。
+**加载：** `agentao/trust/` —— `record.py::TrustRecord`、`decision.py::decide` / `resolve_project_root`。设计：[`docs/design/project-trust-gate.zh.md`](../design/project-trust-gate.zh.md)。
+
+### Schema
+
+```json
+{"version": 1, "projects": {"/abs/real/path": {"trusted": true, "path": "/path/as/given"}}}
+```
+
+| 记录 | 项目里受约束的资源 | |
+|---|---|---|
+| 无条目（未决定） | 不加载 | |
+| `"trusted": true` | 加载，包括以后的更新新增的内容 | |
+| `"trusted": false` | 不加载 | 用户已拒绝，不再询问 |
+| 文件损坏（不是 JSON、`version` 未知、某个条目没有布尔值 `trusted`） | 不加载 | 文件绝不会被覆盖；修复或删除它 |
+
+键是项目根的真实路径（解析符号链接；在不区分大小写的文件系统上统一大小写）。决定永远不从上级目录继承。
+
+### 约束的内容
+
+每个会话一个决定，在下列 loader 运行之前作出，所有 loader 以及编辑或检查这些文件的命令共用。（项目 `settings.json` 的任何字段都不读取，受信任与否都一样：设置属于用户，见 §3。项目 `.env` 在作出决定之后才加载，见 §2。）为了说出被暂缓的内容，MCP 和 ACP loader 会解析未受信任项目的文件，但其中的内容不会被展开、启动或注册。
+
+| 项目资源 | Loader | 未受信任时 |
+|---|---|---|
+| `.agentao/mcp.json` | `mcp/config.py::load_mcp_config` | 在合并和展开 `$VAR` 之前丢弃，名称记入日志 |
+| `.agentao/plugins/`、`.agentao/plugins_config.json` | `embedding/plugins/manager.py::PluginManager` | 不发现；不能遮盖或重新启用用户插件 |
+| `.agentao/acp.json` | `acp_client/config.py::load_acp_client_config` | 空配置；每次重新加载，以及每次 ACP 启动、重启、登录和发送任务时都重新判断 |
+| `.agentao/skills/`、`<root>/skills/` | `skills/manager.py::SkillManager` | 不扫描；`reload_skills()` 时重新判断 |
+| `.agentao/skills_config.json` | `skills/manager.py::SkillManager` | 忽略；`/skills disable|enable` 只对本次会话生效，不写文件 |
+
+受信任项目的 `mcp.json` 条目，以及项目插件带来的 MCP server，加载时都**不带** `trust` 字段：项目永远不能跳过工具确认。
+
+### 项目根
+
+`resolve_project_root()`：从工作目录向上找到的最近一个含 `.git`、或含项目配置的 `.agentao` 的目录（只含 `memory.db`、`sessions/`、0.5.27 之前 `/mode` 或 `/replay` 写入的 `settings.json` 等运行状态的不算）；查找在用户主目录之下停止，在 POSIX 上也在其他用户拥有的上级目录之下停止；什么都找不到时取工作目录。裸 `Agentao(working_directory=...)` 直接把该目录当作项目根；`build_from_environment()`（CLI、`agentao run`、ACP 会话）向上查找。编辑或检查受约束文件的命令（`/mcp add|remove`、`/mcp verbose`、`/acp registry add`、`/crystallize`、`agentao skill install`、`doctor`）使用这个根；shell 和文件工具使用 `working_directory`。
+
+### 宿主
+
+`Agentao(project_trust=...)` 和 `build_from_environment(project_trust=...)` 接受一个模式字符串或一个 `agentao.trust.TrustDecision`：
+
+| 值 | 决定 |
+|---|---|
+| `"record"` | 用户的信任记录（**`build_from_environment()` 的默认值**） |
+| `"trusted"` | 本次会话受信任；不写记录 |
+| `"untrusted"` | 不受信任（**直接构造 `Agentao(...)` 的默认值**，会记录一条警告，列出跳过的内容） |
+| 一个 `TrustDecision` | 原样使用，例如 `decide(root, mode=...)` 的返回值 |
+
+其他字符串抛 `ValueError`，其他类型抛 `TypeError`。注入的 `mcp_registry=` 或 `skill_manager=` 属于宿主自己，不受约束。宿主若要把运行中的 agent 切换到新的决定，调用 `agent.skill_manager.adopt_project_trust(decision)`：它会重新扫描，并随之应用项目的 `skills_config.json`（其他项目根的决定会抛出 `ValueError`，不做任何改动）。`SkillManager` 把决定绑定到它所扫描的根目录的真实路径：构造时同样拒绝其他项目的决定；经软链接得到的同一项目的决定会重新绑定到真实根目录，之后的重新加载不会随软链接指向别处。显式 `skills_dir=` 属于宿主，不做检查。MCP 服务器和插件只在构造时加载；`McpClientManager.project_servers` 列出配置来自项目 `mcp.json` 的服务器（来自 `load_mcp_config(project_names=)` 或 `FileBackedMCPRegistry.project_servers`），其他注册表为空。
+
+### 各入口
+
+| 入口 | 决定 |
+|---|---|
+| 终端中的 `agentao` | 信任记录；未决定且有受约束内容时先询问：信任（保存）、仅本次会话（不保存）、暂不、永不（保存） |
+| 无终端的 `agentao` | 信任记录；从不询问 |
+| `/new`、`/clear`、`/sessions resume` | 下一个会话采用信任记录（skill 重新扫描；MCP 服务器和插件只在重启时变化）。本次会话持有记录已不再允许的项目资源（"仅本次会话"授权，或之后撤销了信任）时先询问：信任（保存）、仅新会话、或留下（取消切换） |
+| `/trust allow`、`/trust revoke`、`agentao trust allow|revoke [PATH]` | 保存决定，从下一次会话起生效 |
+| `agentao run` | 信任记录；`--trust-project`（仅命令行参数，不是 spec 字段）只信任本次运行。被暂缓的名称写到 stderr 和 JSON 的 `withheld` 字段 |
+| `agentao --acp --stdio --trust-project PATH`（可重复） | 按会话判断：会话 `cwd` 解析出的项目根恰好是其中之一时受信任，否则按信任记录。客户端不能授予信任；它的 `mcpServers` 不受约束 |
+| `agentao doctor` | 只读信任记录，从不写入 |
+| 对已删除或移动的项目执行 `agentao trust revoke PATH` | 删除以该路径保存的条目 |
+
+项目根目录的 `.env` 受信任约束（T4）：只有 `.env` 的项目也会询问，各处都会计入它。询问时的详情只列出变量名，从不显示值。它只在 agentao 启动时加载一次，所以 `/trust` 像对 MCP 服务器和插件一样，显示它已加载、等待重启或被暂缓。在主目录中，`.env` 是用户自己的 `~/.env`，不受约束。
 
 ---
 

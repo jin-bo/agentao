@@ -18,6 +18,8 @@ If you only ever use the built-in tools, you'll never need this chapter. The mom
 
 Live config: `.agentao/mcp.json` (project) and `~/.agentao/mcp.json` (user-global).
 
+The project file loads only when you trust the project (see [project trust](/en/cli/10-config-reference#project-trust)). Otherwise its servers are withheld and named in `agentao.log`. A project entry's `"trust": true` is ignored even then: to run a project server's tools without confirmation, add an allow rule in `~/.agentao/permissions.json`.
+
 ```json
 {
   "mcpServers": {
@@ -98,12 +100,17 @@ For a connected server without `"trust": true` that marks some tools `readOnlyHi
     • Auth: n/a (stdio)
     • Tools: create_issue, get_file_contents, search_code
     • Not offered to the model (tool filter or name clash): delete_repo
+    • Property names some model APIs refuse in mcp_github_search_code: /properties/$filter (other_char '$'; top level)
     • Resources: (not declared)
 ```
 
 - **Command** (args quoted like a shell would) or **URL**, plus **Cwd**.
 - **Auth**: `n/a (stdio)`, `Authorization header`, `off ("oauth": false)`, or `OAuth: credentials stored` / `no credentials stored` / `login required — run /mcp login <name>`. "Credentials stored" means a record exists, not that its token still works; the summary line says whether the connection does.
-- **Tools** lists every tool the model can call. A tool the server offers but the session does not register (a tool filter, a name clash) is listed separately.
+- **Tools** lists every tool the model can call. A tool the server offers but the session does not register (a tool filter, a name clash) is listed separately, and so is a tool not offered on the current endpoint (below).
+- **Property names some model APIs refuse**, one line per tool whose input schema has property names outside `[A-Za-z0-9_.-]{1,64}`: each name's JSON-Pointer path and why (`other_char` with the characters, `non_ascii`, `too_long`, `empty`), at most five per tool, and where each sits: `top level` (directly in the schema's `properties`), `nested` (in a nested object's `properties`) or `elsewhere` (`$defs`, `items`, a combinator). Some providers reject a whole request over one such name at the top level, even when the model would not call that tool; if requests fail with a tool schema error, look here first. A tool whose names all sit below the top level is listed dimmed as **Property names below the top level**: the one API probed so far (Anthropic) accepted names in a nested object's `properties`, and other places are untested. On an endpoint with no verified rules this is a report and the tool is still offered; the same warning is in `agentao.log`. A schema too deeply nested to check shows `schema not checked`.
+- **Not offered on this endpoint**, on an endpoint with verified rules (today one: `anthropic-messages` at `https://api.anthropic.com` with `claude-sonnet-5-5`, whose API refuses those names at the top level). A tool with a name a rule refuses is left out of every request there, and a call the model makes to it anyway gets a result saying it is not offered. The line names the rule (`other_char '$'`, …) and the date it was verified. Each name then says `refused on this endpoint`, `accepted on this endpoint` (one object down, where the probe found it accepted) or `not verified on this endpoint`. An offered tool with a top-level name nobody verified is listed as **Top-level property names not verified on this endpoint**; other offered tools are listed dimmed as **Property names in …**. The tool stays registered: another model or endpoint offers it again.
+
+When the set of tools left out changes (at startup, after `/model` or `/provider`, or after a server refreshes its list), the CLI prints `MCP: 2 tools unavailable on this endpoint. Run /mcp verbose for details.` or `MCP: 2 tools are available again.`, once per change. `agentao.log` names the tools. A tool that a server removed is not announced as available again, and nothing is announced while `extra_body` supplies its own `tools`.
 - **Resources** and **Resource templates** (first 10 each). Listing them sends requests to each connected server that declares them, so this view is slower than `/mcp list`. A failure on one server is shown on its own line.
 - **Skills**, for a server with `"skills": true`: every skill, tagged `(active)` or `(disabled)` for this session, and `(unavailable: …)` when it cannot be loaded.
 
@@ -215,6 +222,7 @@ Live config: `.agentao/acp.json` in the project root. Each entry under `servers`
 What to know:
 
 - **Project only.** There is no user-global `~/.agentao/acp.json`.
+- **Only a trusted project's servers load** (see [project trust](/en/cli/10-config-reference#project-trust)). An untrusted project's servers are not listed, routed to or started. The decision is checked again on each reload of `acp.json`.
 - **Nothing starts by itself.** The CLI loads `acp.json` on the first `/acp` command or routed message, not at startup. It does not launch servers because `autoStart` is `true`. The first `/acp start` or `/acp send` launches a server, and `/acp send` also connects it.
 - **Edits are picked up.** When `acp.json` changes, the next routed message reloads it.
 - **Replies stay separate.** A server's output goes to the ACP inbox and your screen. It never enters the main agent's conversation.
@@ -364,7 +372,6 @@ You can hand a turn to a configured server without `/acp send`. Start the messag
 
 ```text
 > @reviewer check the latest diff
-> reviewer: check the latest diff
 > 让 reviewer 检查最新的 diff
 > 请 reviewer 检查最新的 diff
 ```
@@ -372,9 +379,11 @@ You can hand a turn to a configured server without `/acp send`. Start the messag
 The CLI prints `ACP Delegation → reviewer` and runs the turn exactly as `/acp send` does, with permission and input requests handled inline.
 
 - **Only configured names match.** An unknown name goes to the main agent as an ordinary message. When names overlap, the longest wins (`qa.bot` before `qa`).
-- **`让` / `请` need a space** before the name, so ordinary Chinese prose such as `请问…` is not routed. The colon form also accepts the full-width `：`.
+- **`让` / `请` need a space** before the name, so ordinary Chinese prose such as `请问…` is not routed.
+- **`name: task` does not route.** That shape is common in prose (`Note: …`), and every ACP server is named by the project's `acp.json`, so a server named like a word would take ordinary messages. Use `@name task`.
+- **A withheld server.** A message addressed to a server of an untrusted project is not sent to the main agent: the CLI says the server is withheld. Trust is asked again at every task, `/acp start`, `/acp restart` and `/acp login`, so after you revoke it a server started earlier gets no new task; `/acp stop` still ends it.
 - **No task, no turn.** A name with no task after it prints a usage hint.
-- **A broken `acp.json`.** The `@`, `让` and `请` forms print the load error and consume the message, so your delegation never reaches the main agent by mistake. The `name:` form is common in prose (`Note: …`), so it falls through to the main agent after a one-time warning.
+- **A broken `acp.json`.** The `@`, `让` and `请` forms print the load error and consume the message, so your delegation never reaches the main agent by mistake.
 - **The main agent does not see the result.** Routing means "hand this turn to that server", not "tell the main agent". The reply stays in the ACP inbox.
 
 Nothing is routed by guesswork. Only these prefix forms count. (A design that pushed server results into the main conversation was dropped before it shipped.) Source: [`agentao/acp_client/router.py`](https://github.com/jin-bo/agentao/blob/main/agentao/acp_client/router.py).
@@ -441,6 +450,8 @@ ACP interactions: 1 pending
 
 `/plugins` (alias `/plugin`) shows what hook plugins are loaded for the current working directory.
 
+A project's plugins (`.agentao/plugins/`) and its `plugins_config.json` load only when you trust the project (see [project trust](/en/cli/10-config-reference#project-trust)). An untrusted project's plugin cannot replace or re-enable one of yours.
+
 Plugins are external Python packages that hook into agent lifecycle events:
 
 - `UserPromptSubmit` — before the agent sees a new user message
@@ -490,14 +501,14 @@ Hooks loaded at startup: 2 rule(s)
 Hook parser warnings at startup (skipped entries and notes):
   - [audit] (hooks) Unsupported hook event 'NotARealEvent' — skipped
 
-Plugins not loaded (their hooks are absent):
+Plugins not loaded:
   - broken (/repo/.agentao/plugins/local/broken)
       skill resolution error: [broken] Command 'x' has neither 'source' nor 'content'
 ```
 
 - Each hook shows its event, matcher, type and plugin with its root. The command, arguments, prompt and URL are never shown. Reasons go through secret redaction.
 - *Hook parser warnings* list the hook entries the parser refused (an unsupported event or hook type, a malformed entry), and its notes on entries it kept (a default timeout, a matcher compared as literal text).
-- *Plugins not loaded* names plugins whose skill or agent resolution or registration failed. None of their hooks load. Plugin discovery errors and warnings follow.
+- *Plugins not loaded* names plugins without hooks whose skill or agent resolution or registration failed. None of their parts load: no skill, agent, MCP server or hook. A plugin **with** hooks that fails the same way does not get here: the session does not start (0.5.28, #761). Plugin discovery errors and warnings follow.
 - Opening the view runs no hook and reads no file. Changes on disk show after a restart.
 
 ### When to use

@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # Sub-Agent Discovery — Entry-Point Asymmetry & the Skill-vs-Plugin Conflation
 
 **Status:** Review record. Drafted 2026-06-23 from a grep-verified read of the

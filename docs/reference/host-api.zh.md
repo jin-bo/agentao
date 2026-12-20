@@ -185,6 +185,30 @@ ACP 的 `tool_call_update`）报告一次进度。1800 秒这个上限是暂定�
 剩下的每个"问"都由 transport 回答，而 `NullTransport` 一律回答"是"——见
 [开发者指南 5.4 · PermissionMode：四种预设](../../developer-guide/zh/part-5/4-permissions.md)（`NullTransport` 下仍会拦住调用的情况）。
 
+### 加载插件（`register_plugins`，0.5.28）
+
+`Agentao(...)` 和 `build_from_environment()` 不加载插件。要让已构造的 agent 加载
+CLI 会加载的插件，在构造之后、第一轮之前调用一次
+`agentao.embedding.plugins.register.register_plugins(agent, *, inline_dirs=())`。
+它返回 `PluginLoadReport`（`plugins`、`failures`、`hook_rules`、`hook_warnings`、
+`mcp_errors`、`discovery_warnings`、`discovery_errors`）。
+
+- 仅当 `agent.project_trust` 信任项目时才加载项目插件。`inline_dirs` 是宿主自己的
+  选择，不受信任约束。
+- 插件 MCP 服务器若与 agent 已用的名字同名（其 `mcp_registry=` 或配置文件，或
+  `extra_mcp_servers=`），不会被添加，该插件的其他服务器也不会。注入了
+  `mcp_manager=` 时，不添加任何插件服务器。每种情况都记入 `mcp_errors`。
+- 当插件会在缺少自带 hook 的情况下运行时，它抛出 `PluginFailClosedError`（同一模块）：
+  hooks 文件整体失败时为 `PluginHookConfigError`（#760），带 hook 的插件中有 skill 或
+  agent 无法加载时为 `PluginLoadFailClosedError`（#761）。`failures` 保存
+  `(plugin_name, plugin_root, reason)`。请丢弃该 agent：注册前的检查发现失败时什么都
+  没有注册，但注册之后才失败时（宿主自己的 skill 或 agent manager，没有
+  `plugin_skill_errors` / `plugin_agent_errors`），前面的插件仍已注册。不带 hook 的插件
+  同样失败时记入 `failures`，不加载。
+- ACP 服务端为默认工厂构造的会话调用它。宿主的 `agent_factory` 需自行调用，且不得
+  调用 `_adopt_session_id`：服务端在工厂返回后绑定 session id。见
+  [`acp-plugins.md`](../design/acp-plugins.md)。
+
 ## 流式文本（`Agentao.astream`）
 
 `Agentao.astream(prompt, *, max_iterations=100, images=None, cancellation_token=None)` 运行一轮，
@@ -475,7 +499,7 @@ from agentao.host.replay_projection import (
 `start_replay()` 只在 replay 开启时记录。裸 `Agentao(...)` 起始时 replay 关闭，所以它的
 `start_replay()` 返回 `None`：可以在构造时传
 `replay_config=ReplayConfig(enabled=True)`（来自 `agentao.replay`），
-也可以先在 `.agentao/settings.json` 里打开 `replay.enabled`，再调用
+也可以先在本项目的设置（`~/.agentao/project_settings.json`）里打开 `replay.enabled`，再调用
 `agent.reload_replay_config()`。`build_from_environment()` 会替你读这个文件。
 
 落盘形状就是公共 Pydantic 模型的 `model_dump(mode="json")`——与 v1.2

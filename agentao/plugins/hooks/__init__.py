@@ -26,7 +26,7 @@ from ._alias import ToolAliasResolver
 from ._dispatcher import PluginHookDispatcher
 from ._parser import ClaudeHooksParser
 from ._payload import ClaudeHookPayloadAdapter
-from ._user_turn import prepare_user_turn, resolve_all_hook_rules
+from ._user_turn import prepare_user_turn, resolve_all_hook_rules, resolve_plugin_hook_rules
 
 __all__ = [
     "ClaudeHookPayloadAdapter",
@@ -35,4 +35,5 @@ __all__ = [
     "ToolAliasResolver",
     "prepare_user_turn",
     "resolve_all_hook_rules",
+    "resolve_plugin_hook_rules",
 ]

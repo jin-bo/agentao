@@ -174,7 +174,7 @@ def test_reinit_mcp_leaves_an_injected_manager_connected(
 
 def _factory_env(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "agentao.embedding.factory.safe_load_dotenv", lambda *a, **kw: None
+        "agentao.embedding.factory.load_user_env", lambda *a, **kw: None
     )
     monkeypatch.setattr("agentao.paths.user_root", lambda: tmp_path / "home")
     monkeypatch.setenv("LLM_PROVIDER", "OPENAI")

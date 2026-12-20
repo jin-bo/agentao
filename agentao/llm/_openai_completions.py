@@ -281,8 +281,18 @@ class OpenAICompletionsAdapter:
         messages: List[Dict[str, Any]],
         tools: Optional[List[Dict[str, Any]]],
     ) -> Dict[str, Any]:
-        """What ``_log_request`` renders: the request itself, minus ``stream``."""
-        return {k: v for k, v in kwargs.items() if k != "stream"}
+        """What ``_log_request`` renders: the request itself, minus ``stream``.
+
+        The tools are the list the runner passed in, not the request's copy:
+        prompt caching marks that copy with ``cache_control``, and the log's
+        tool digest must equal the one ``LLM_CALL_STARTED`` records
+        (docs/design/llm-cache-diagnostics.md D2). The other two adapters
+        log that list already. Only the log changes, not what is sent.
+        """
+        view = {k: v for k, v in kwargs.items() if k != "stream"}
+        if "tools" in view:
+            view["tools"] = tools
+        return view
 
     def send(
         self, kwargs: Dict[str, Any], acc: _StreamAccumulator,
@@ -347,6 +357,9 @@ class OpenAICompletionsAdapter:
                 # Capture usage from final usage-only chunk (stream_options include_usage)
                 if hasattr(chunk, "usage") and chunk.usage:
                     acc.usage_data = chunk.usage
+                # Before the ``choices`` check: a provider may name the model
+                # only on the final usage-only chunk, which has none.
+                acc.note_model(getattr(chunk, "model", None))
                 if not chunk.choices:
                     continue
                 choice = chunk.choices[0]
@@ -397,9 +410,6 @@ class OpenAICompletionsAdapter:
                 if choice.finish_reason:
                     acc.finish_reason = choice.finish_reason
                     acc.finish_reason_reported = True
-
-                if hasattr(chunk, "model") and chunk.model:
-                    acc.response_model = chunk.model
         finally:
             stream.close()
 

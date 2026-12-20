@@ -14,6 +14,8 @@ Context Window Status:
   Max tokens:       256,000
   Usage:            18.4%
   Messages:         54
+  Instructions:     AGENTAO.md (~1,204 tokens; AGENTS.md also present, not read; read at session start)
+  Project trust:    trusted (project resources loaded)
   Compact failures: 0/3
   Last compact:     2026-04-30 14:08:12  82,419 → 31,204 tokens | 21 summarized, 18 kept
   Re-injected files: src/auth.py, tests/test_auth.py
@@ -26,6 +28,8 @@ Context Window Status:
 | Effective | Shown only when the provider has said something about the window: `min(configured, observed, reported)`, with each input named — `provider asserted N` (learned from an overflow error) and `Models API reports N` (the model's `max_input_tokens`; today only the `anthropic-messages` wire asks). Yellow when it is below Max tokens — that is why compaction fires earlier than the configured number suggests |
 | Usage | `Estimated / Effective` (`Effective` is `Max` when the line is absent). Color: green (<55%), yellow (<65%), red (>=65%) |
 | Messages | Number of messages in `agent.messages` |
+| Instructions | Where the project instructions in the system prompt came from. Agentao reads the first of `AGENTAO.md`, `AGENTS.md` in the working directory, once, at session start; the line names that file, its size, and any other instruction file present but not read. `set by the host` — a host passed `project_instructions=` (for `agentao run`, the spec's instructions). `could not be read` — the file exists but reading it failed; the reason is in `agentao.log`, and Agentao does not fall back to the next file. `none` — no instruction file. An edit to the file takes effect in a new session, not in this one |
+| Project trust | Whether this session loaded the project's MCP servers, plugins, ACP servers and skills ([project trust](/en/cli/10-config-reference#project-trust)): the session's decision (`trusted for this session only`, or the saved decision it follows), then what is out of line with it: MCP servers and plugins that need a restart, skills that need `/skills reload`, or what is withheld with a pointer to `/trust`. `nothing in the project needs trust` when nothing is gated |
 | Compact failures | How many times the auto-compactor has failed in this session, out of the circuit-breaker limit. Hits the limit → auto-compact disables for safety. |
 | Last compact | When auto-compaction last ran; pre/post token counts; how many messages were summarized vs kept |
 | Re-injected files | Files re-attached to context after compaction (kept "live" because the agent recently read them) |

@@ -208,7 +208,16 @@ def test_a_login_on_the_same_process_is_not_enough(managers, agent):
 
 
 def _cli(mgr):
-    return SimpleNamespace(_acp_manager=mgr, markdown_mode=False)
+    # The project is trusted for this session: ``/acp login`` and a task
+    # dispatch need it now (design §5.6). No trust record is written.
+    from pathlib import Path
+
+    from agentao.trust import decide
+
+    return SimpleNamespace(
+        _acp_manager=mgr, markdown_mode=False,
+        agent=SimpleNamespace(project_trust=decide(Path.cwd(), mode="trusted")),
+    )
 
 
 @pytest.fixture
@@ -572,11 +581,15 @@ def test_the_explicit_route_builds_the_manager_with_terminal_auth(tmp_path, monk
         return SimpleNamespace(server_names=[])
 
     monkeypatch.setattr(ACPManager, "from_project", staticmethod(from_project))
-    cli = SimpleNamespace(_acp_manager=None, _acp_config_mtime=None, _acp_load_error_shown=False)
+    cli = SimpleNamespace(_acp_manager=None, _acp_config_mtime=None, _acp_load_error_shown=False,
+                          agent=_trusted_session(tmp_path))
 
     acp_inbox.try_acp_explicit_route(cli, "@mock do something")
 
-    assert seen == {"terminal_auth": available}
+    from agentao.trust import TrustDecision
+
+    assert seen.pop("terminal_auth") == available
+    assert isinstance(seen.pop("project_trust"), TrustDecision) and seen == {}
 
 
 def test_registry_add_keeps_the_live_manager_across_the_explicit_route(
@@ -599,7 +612,8 @@ def test_registry_add_keeps_the_live_manager_across_the_explicit_route(
     (project / ".agentao" / "acp.json").write_text(
         '{"servers": {"mock": %s}}' % __import__("json").dumps(agent.server_raw())
     )
-    cli = SimpleNamespace(_acp_manager=None, _acp_config_mtime=None, _acp_load_error_shown=False)
+    cli = SimpleNamespace(_acp_manager=None, _acp_config_mtime=None, _acp_load_error_shown=False,
+                          agent=_trusted_session(project))
     monkeypatch.setattr(login_mod, "terminal_login_available", lambda: False)
     acp_inbox.try_acp_explicit_route(cli, "@nobody hello")  # loads the manager
     live = cli._acp_manager
@@ -682,6 +696,13 @@ def test_reservation_waits_for_an_in_flight_handshake(managers, agent):
     t.join(TIMEOUT)
 
 
+def _trusted_session(project):
+    """An agent whose session trusts ``project`` (the CLI's ``cli.agent``)."""
+    from agentao.trust import decide
+
+    return SimpleNamespace(project_trust=decide(project, mode="trusted"))
+
+
 def test_registry_add_leaves_an_external_edit_to_reload(tmp_path, monkeypatch, agent):
     """acp.json changed under the live manager before the add: the route must
     still reload it, so the add must not mark the file as loaded."""
@@ -704,7 +725,8 @@ def test_registry_add_leaves_an_external_edit_to_reload(tmp_path, monkeypatch, a
     monkeypatch.setattr(login_mod, "terminal_login_available", lambda: False)
     path = project / ".agentao" / "acp.json"
     path.write_text(_json.dumps({"servers": {"mock": agent.server_raw()}}))
-    cli = SimpleNamespace(_acp_manager=None, _acp_config_mtime=None, _acp_load_error_shown=False)
+    cli = SimpleNamespace(_acp_manager=None, _acp_config_mtime=None, _acp_load_error_shown=False,
+                          agent=_trusted_session(project))
     acp_inbox.try_acp_explicit_route(cli, "@nobody hello")
     stale = cli._acp_manager
 
@@ -734,7 +756,8 @@ def test_a_manager_built_by_an_acp_command_survives_the_explicit_route(tmp_path,
     (project / ".agentao" / "acp.json").write_text(_json.dumps({"servers": {"mock": agent.server_raw()}}))
     monkeypatch.chdir(project)
     monkeypatch.setattr(login_mod, "terminal_login_available", lambda: False)
-    cli = SimpleNamespace(_acp_manager=None, _acp_config_mtime=None, _acp_load_error_shown=False)
+    cli = SimpleNamespace(_acp_manager=None, _acp_config_mtime=None, _acp_load_error_shown=False,
+                          agent=_trusted_session(project))
 
     mgr = _ensure_acp_manager(cli)
     acp_inbox.try_acp_explicit_route(cli, "@nobody hello")

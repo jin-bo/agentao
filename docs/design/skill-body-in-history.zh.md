@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.5.18"
+---
+
 # 激活技能正文进入持久历史（#552 本地部分）— 设计
 
 > English: [skill-body-in-history.md](skill-body-in-history.md)

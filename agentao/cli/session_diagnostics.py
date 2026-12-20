@@ -12,10 +12,11 @@ shown, and every free-text reason goes through ``security.secret_scan.redact``.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, List, Mapping, Optional, Tuple
 
+from ..embedding.plugins.register import PluginLoadReport  # re-export: moved here from this module (#748)
 from ..security.secret_scan import redact
 
 # ---------------------------------------------------------------------------
@@ -39,7 +40,8 @@ _CAUSE_LABELS = {
 class ModeSource:
     """Where the current permission mode came from.
 
-    ``origin`` is ``"default"``, ``"settings"``, or the ``cause`` of the last
+    ``origin`` is ``"default"``, ``"settings"``, ``"migration"`` (a project
+    ``read-only`` the start kept but could not save), or the ``cause`` of the last
     in-session switch. ``detail`` names the settings file for ``"settings"``.
     ``fallback`` says why a configured value was not used, so the default
     applies. It is kept apart from ``origin``: the mode *is* the default, and
@@ -54,7 +56,7 @@ class ModeSource:
 def startup_mode_source(
     settings: Mapping[str, Any], problem: Optional[str], path: Path,
 ) -> ModeSource:
-    """The source of the mode read from ``settings.json`` at startup."""
+    """The source of the mode read from the project settings at startup."""
     from ..permissions import _saved_permission_mode
 
     if problem is not None:
@@ -73,7 +75,10 @@ def describe_mode_source(source: ModeSource) -> str:
     if source.origin == "default":
         return "default"
     if source.origin == "settings":
-        return f"project settings ({source.detail})"
+        return f"your settings for this project ({source.detail})"
+    if source.origin == "migration":
+        return (f"kept from the project's old settings ({source.detail}) for this "
+                "session only; it could not be saved")
     return _CAUSE_LABELS.get(source.origin, source.origin)
 
 
@@ -106,26 +111,6 @@ def permission_source_lines(
 # ---------------------------------------------------------------------------
 # Plugin load record
 # ---------------------------------------------------------------------------
-
-
-@dataclass
-class PluginLoadReport:
-    """What ``_load_and_register_plugins`` did at startup.
-
-    ``plugins`` holds ``(name, root, loaded)`` for every discovered plugin.
-    ``failures`` holds ``(plugin_name, reason)`` for each skill or agent
-    resolution or registration failure: a plugin with one is not active, so
-    none of its hooks load. ``discovery_warnings`` and ``discovery_errors``
-    come from the plugin manager. ``hook_rules`` are the rules the runtime
-    dispatches, and ``hook_warnings`` the parse warnings for skipped entries.
-    """
-
-    plugins: List[Tuple[str, str, bool]] = field(default_factory=list)
-    failures: List[Tuple[str, str]] = field(default_factory=list)
-    discovery_warnings: List[Any] = field(default_factory=list)
-    discovery_errors: List[Any] = field(default_factory=list)
-    hook_rules: List[Any] = field(default_factory=list)
-    hook_warnings: List[Any] = field(default_factory=list)
 
 
 def _matcher_text(rule: Any) -> str:
@@ -170,7 +155,7 @@ def hooks_report_lines(report: Optional[PluginLoadReport]) -> List[str]:
 
     failed = [(n, r) for n, r, ok in report.plugins if not ok]
     if failed or report.failures:
-        lines += ["", "Plugins not loaded (their hooks are absent):"]
+        lines += ["", "Plugins not loaded:"]
         reasons: dict[str, List[str]] = {}
         for name, reason in report.failures:
             reasons.setdefault(name, []).append(reason)
@@ -182,6 +167,11 @@ def hooks_report_lines(report: Optional[PluginLoadReport]) -> List[str]:
             lines.append(f"  - {name}")
             for reason in rs:
                 lines.append(f"      {redact(reason)}")
+
+    mcp_errors = list(getattr(report, "mcp_errors", None) or [])
+    if mcp_errors:
+        lines += ["", "Plugin MCP servers not added:"]
+        lines += [f"  - {redact(str(e))}" for e in mcp_errors]
 
     if report.discovery_errors:
         lines += ["", "Plugin discovery errors:"]

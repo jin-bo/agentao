@@ -40,17 +40,20 @@ from .prompts import (
     extract_context_hints,
     load_project_instructions,
 )
+from .prompts.helpers import ProjectInstructionsOrigin, existing_project_instruction_files
 from .skills import SkillManager
 from .context_manager import ContextManager
 from .sandbox import SandboxPolicy
 from .transport import NullTransport
 
 if TYPE_CHECKING:
+    from .runtime.tool_availability import ToolAvailability
     from .compaction.coordinator import CompactionCoordinator
     from .compaction.types import CompactionController, CompactionOutcome, ManualCompactionReason
     from .agents.bg_store import BackgroundTaskStore  # noqa: F401
     from .capabilities import FileSystem, MCPRegistry, ShellExecutor
     from .mcp import McpClientManager  # type-only; MCP SDK is heavy
+    from .trust import ProjectTrust, TrustDecision
     from .memory import MemoryManager
     from .replay import ReplayConfig, ReplayManager  # type-only — replay no longer in core surface
     from .host.models import ActivePermissions, HostEvent
@@ -238,6 +241,9 @@ class Agentao:
         # Republish each sub-agent's host events on this agent's ``events()``
         # stream, in the sub-agent's own session. Off by default.
         relay_subagent_events: bool = False,
+        # The session's project trust decision (``agentao.trust.decide``).
+        # ``None``: decided here, with ``working_directory`` as the root.
+        project_trust: Optional["ProjectTrust"] = None,
     ) -> None:
         """Initialize Agentao agent.
 
@@ -338,6 +344,14 @@ class Agentao:
                 to this agent's session does not. Replay does not record
                 them. Fixed at construction. See
                 ``docs/design/subagent-event-channels.md``.
+            project_trust: Whether the project's MCP servers, plugins, ACP
+                servers and skills may load, with ``working_directory`` as
+                the project root: ``"trusted"``, ``"untrusted"``,
+                ``"record"`` (the user's ``~/.agentao/trusted_projects.json``
+                decides) or a :class:`agentao.trust.TrustDecision`. ``None``
+                (default) is ``"untrusted"``, with a warning naming each
+                project file skipped. Read back from ``agent.project_trust``.
+                See ``docs/design/project-trust-gate.md``.
 
         The eight legacy callback kwargs (``confirmation_callback``,
         ``step_callback``, ``thinking_callback``, ``ask_user_callback``,
@@ -379,6 +393,26 @@ class Agentao:
         self._working_directory: Path = (
             Path(working_directory).expanduser().resolve()
         )
+        # One project trust decision per session, taken before any project
+        # loader runs (design §5). A wrong type fails here, never open.
+        # A bare construction trusts nothing of the project (design §5.5):
+        # the host opts in with "trusted" or "record", and each gated file
+        # skipped by default is named in a warning.
+        from .trust import TrustDecision, session_decision
+
+        bare_default = project_trust is None
+        self.project_trust: TrustDecision = session_decision(
+            project_trust, self._working_directory, default="untrusted", caller="Agentao()",
+        )
+        # ``.env`` is not named: ``Agentao(...)`` never reads one, trusted or
+        # not (``build_from_environment`` does), so trusting would not load it.
+        skipped = [r for r in self.project_trust.resources if r != ".env"]
+        if bare_default and skipped:
+            _logger.warning(
+                "Project resources not loaded for %s: %s. Pass project_trust=\"trusted\" "
+                "(or \"record\" to follow the user's trust record) to load them.",
+                self.project_trust.project_root, ", ".join(skipped),
+            )
 
         # Host tool injection (registered during ``_wire_tooling``).
         # ``extra_tools`` are pre-built instances; ``disable_tools`` skips
@@ -399,6 +433,11 @@ class Agentao:
         self.shell = shell
 
         self._init_mcp_sources(extra_mcp_servers, mcp_registry)
+        # The log's baseline of excluded tools (D8), kept the one way for the
+        # initial registration and for refreshes: each tool registration logs
+        # as not offered is added to it (``mcp_tools._note_excluded``), so it
+        # holds exactly what the log said, never a second decision.
+        self._logged_excluded: frozenset = frozenset()
 
         # Anchor the LLM debug log to the agent's effective working directory
         # so it always resolves to an absolute, writable path. CLI runs land it
@@ -862,8 +901,18 @@ class Agentao:
         # skip the AGENTAO.md disk read and use the override verbatim.
         if project_instructions is not None:
             self.project_instructions = project_instructions
+            self._project_instructions_origin = ProjectInstructionsOrigin(
+                kind="host", text=project_instructions
+            )
         else:
             self.project_instructions = self._load_project_instructions()
+            present = existing_project_instruction_files(self.working_directory)
+            self._project_instructions_origin = ProjectInstructionsOrigin(
+                kind="file" if present else "none",
+                path=present[0] if present else None,
+                shadowed=tuple(present[1:]),
+                text=self.project_instructions,
+            )
 
     def _init_replay(self, replay_config: Optional["ReplayConfig"]) -> None:
         """Attach a ReplayManager when a replay config was supplied.
@@ -970,6 +1019,16 @@ class Agentao:
             host_permission_emitter=self._host_permission_emitter,
             working_directory=self._working_directory,
         )
+        # Which tools the current endpoint excludes, asked by history
+        # normalization and the planner when the chat loop passes none
+        # (docs/design/mcp-tool-schema-compat.md D7).
+        self.tool_runner.availability_provider = self._tool_availability
+        # The baseline keeps only tools still registered. ``enabled_tools``
+        # leaves ``mcp_*`` tools alone today, so this is a guard: a tool gone
+        # since registration logged it must not count when the set changes.
+        self._logged_excluded = frozenset(
+            name for name in self._logged_excluded if name in self.tools.tools
+        )
         # The MCP Skills gate reads the *session's* held entries through the
         # live skill manager, so a sub-agent — whose manager is a child view
         # sharing that object — is gated by the parent's loads and the
@@ -1038,6 +1097,46 @@ class Agentao:
         return save_clipped_result(
             tool_name, content, self.working_directory, self.llm.logger,
         )
+
+    def _tool_availability(self) -> "ToolAvailability":
+        """Which registered tools the current endpoint excludes (design D6, D7).
+
+        The key is the request's actual target (§9 R2): the canonical
+        ``base_url`` and the model ``extra_body`` names, if any. Read live, so
+        a ``/model`` or ``/provider`` switch, a sub-agent's own model, or an
+        MCP refresh is reflected in the next request. When ``extra_body``
+        carries its own ``tools``, nothing is excluded, and the log says so
+        once per agent.
+        """
+        from .runtime.tool_availability import compute_availability, exclusion_change
+
+        avail = compute_availability(self.tools, self.llm)
+        if avail.host_tools:
+            # Nothing is known to be offered or not while the host supplies
+            # its own tools: no change line, and the baseline waits for the
+            # takeover to end.
+            if not getattr(self, "_noted_host_tools", False):
+                self._noted_host_tools = True
+                self.llm.logger.info(
+                    "extra_body supplies its own tool definitions; MCP tools a "
+                    "model API refuses are not left out of requests "
+                    "(docs/design/mcp-tool-schema-compat.md D3)"
+                )
+            return avail
+        # One log line when a key change or a refresh changes the excluded
+        # set (D8), against the baseline set at construction.
+        logged = getattr(self, "_logged_excluded", None)
+        if logged is not None and logged != avail.excluded:
+            left, back = exclusion_change(logged, avail.excluded, self.tools.tools)
+            if left or back:
+                self.llm.logger.warning(
+                    "MCP: tools not offered on this endpoint changed. Left out: %s. "
+                    "Offered again: %s (docs/design/mcp-tool-schema-compat.md D8).",
+                    ", ".join(sorted(left)) or "none",
+                    ", ".join(sorted(back)) or "none",
+                )
+        self._logged_excluded = avail.excluded
+        return avail
 
     def _mcp_pointer_indices(self, messages: list) -> Optional[set]:
         """Indices in ``messages`` the active-skills block points at (#552).
@@ -1144,7 +1243,8 @@ class Agentao:
             self.skill_manager = skill_manager
         else:
             self.skill_manager = SkillManager(
-                working_directory=self._working_directory,
+                working_directory=self.project_trust.project_root,
+                project_trust=self.project_trust,
             )
         from .memory import MemoryManager, MemoryRetriever, SQLiteMemoryStore
         from .memory.render import MemoryPromptRenderer
@@ -1997,7 +2097,12 @@ class Agentao:
         Returns:
             Conversation summary
         """
-        tools_schema = self.tools.to_openai_format(plan_mode=self._plan_mode)
+        availability = self._tool_availability()
+        tools_schema = self.tools.to_openai_format(
+            plan_mode=self._plan_mode,
+            key=availability.key,
+            excluded=availability.excluded,
+        )
         # Headline count: self.messages only so a fresh session shows 0.
         # When Tier 1 API count is present it already reflects all overhead.
         stats = self.context_manager.get_usage_stats(self.messages)

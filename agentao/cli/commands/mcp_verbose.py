@@ -34,11 +34,9 @@ server is reported on its own line and does not stop the others.
 
 from __future__ import annotations
 
-import re
 import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
-from urllib.parse import urlsplit, urlunsplit
 
 from rich.markup import escape
 
@@ -53,21 +51,15 @@ if TYPE_CHECKING:
 #: name is no diagnostic.
 MAX_LISTED = 10
 
-MASK = "*****"
-
-#: A flag whose next arg is a secret: ``--token X``, ``--api-key X``, ``-H X``.
-_SECRET_FLAG_RE = re.compile(
-    r"^-{1,2}(?:[\w-]*(?:token|key|secret|passw(?:or)?d|auth|credential|bearer|"
-    r"cookie|session|header)[\w-]*|(?-i:H))$",
-    re.IGNORECASE,
+from ...security.arg_mask import (  # noqa: F401 — re-exported: tests and callers import them from here
+    _AUTH_SCHEME_RE,
+    _SECRET_FLAG_RE,
+    _URL_ARG_RE,
+    _VAR_ONLY_RE,
+    MASK,
+    mask_args,
+    redact_url,
 )
-#: A value that only names a variable, which the file shows anyway.
-_VAR_ONLY_RE = re.compile(r"^\$(?:\{\w+\}|\w+)$")
-#: Any ``scheme://`` arg: ``https://…`` and a DSN such as
-#: ``postgresql://user:pass@host/db`` alike, redacted like a server URL.
-_URL_ARG_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
-#: ``Bearer <token>`` / ``Basic <token>`` inside an arg.
-_AUTH_SCHEME_RE = re.compile(r"(?i)\b(bearer|basic)(\s+)(?!\$(?:\{\w+\}|\w+)(?:\s|$))\S+")
 
 
 def _clean(text: Any) -> str:
@@ -78,68 +70,6 @@ def _clean_keep_spaces(text: Any) -> str:
     """Like :func:`_clean`, but keeps runs of spaces: they matter inside quotes."""
     text = sanitize_terminal_text(str(text)).replace("\n", "\\n").replace("\t", "\\t")
     return escape(text)
-
-
-def redact_url(url: str) -> str:
-    """``scheme://host[:port]`` of ``url``, saying which other parts were hidden.
-
-    The path is hidden too, not only userinfo, query and fragment: some
-    services put the key in the path (``/mcp/sk-…/sse``).
-    """
-    try:
-        parts = urlsplit(url)
-        port = parts.port
-    except ValueError:
-        return "(unparsable URL)"
-    host = parts.hostname or ""
-    if ":" in host:  # IPv6 literal
-        host = f"[{host}]"
-    netloc = f"{host}:{port}" if port else host
-    redacted = urlunsplit((parts.scheme, netloc, "", "", ""))
-    hidden = []
-    if parts.path not in ("", "/"):
-        redacted += "/…"
-        hidden.append("path")
-    if parts.query:
-        hidden.append("query")
-    if parts.fragment:
-        hidden.append("fragment")
-    if parts.username or parts.password:
-        hidden.append("credentials")
-    if hidden:
-        redacted += f" ({', '.join(hidden)} hidden)"
-    return redacted
-
-
-def mask_args(args: List[str]) -> List[str]:
-    """``args`` with the values that look like secrets replaced by ``*****``.
-
-    A heuristic: see the module docstring for what it covers and what it
-    does not.
-    """
-    out: List[str] = []
-    mask_next = False
-    for arg in args:
-        if mask_next:
-            mask_next = False
-            out.append(arg if _VAR_ONLY_RE.match(arg) else MASK)
-            continue
-        if _URL_ARG_RE.match(arg):
-            out.append(redact_url(arg))
-            continue
-        if _AUTH_SCHEME_RE.search(arg):
-            # Before the ``=`` split: a base64 credential ends in ``=``
-            # padding, and the split would show it as the key.
-            out.append(_AUTH_SCHEME_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{MASK}", arg))
-            continue
-        if "=" in arg:
-            key, value = arg.split("=", 1)
-            out.append(arg if _VAR_ONLY_RE.match(value) else f"{key}={MASK}")
-            continue
-        if _SECRET_FLAG_RE.match(arg):
-            mask_next = True
-        out.append(arg)
-    return out
 
 
 def _masked_names(mapping: Any) -> str:
@@ -163,7 +93,12 @@ def _raw_entries(cli: AgentaoCLI) -> Dict[str, Dict[str, Any]]:
         paths.append(user_root() / "mcp.json")
     except Exception:
         pass
-    paths.append(Path(cli.agent.working_directory) / ".agentao" / "mcp.json")
+    from .._utils import project_config_root
+
+    # An untrusted project's entries are not what runs: a live server of the
+    # same name came from elsewhere, so its args are never taken from here.
+    if _project_trusted(cli):
+        paths.append(project_config_root(cli.agent) / ".agentao" / "mcp.json")
     for path in paths:
         try:
             servers = _read_json_object(path)[0].get("mcpServers")
@@ -249,6 +184,129 @@ def _registered_tool_names(cli: AgentaoCLI, server: str) -> set:
     return names
 
 
+def _availability(cli: AgentaoCLI) -> Any:
+    """What the next request offers, as one answer for the whole report.
+
+    The same ``compute_availability`` the chat loop asks, so the Tools line
+    and each tool's own line cannot disagree (D8). ``None`` when it cannot be
+    told; the report is then phase B's.
+    """
+    from ...runtime.tool_availability import ToolAvailability, compute_availability
+
+    agent = cli.agent
+    try:
+        avail = compute_availability(agent.tools, agent.llm)
+    except Exception:
+        return None
+    return avail if isinstance(avail, ToolAvailability) else None
+
+
+def _excluded_tool_names(cli: AgentaoCLI, server: str, avail: Any) -> set:
+    """Server-side names of this server's tools ``avail`` leaves out."""
+    if avail is None:
+        return set()
+    registry = cli.agent.tools
+    names = set()
+    for name in avail.excluded:
+        tool = registry.tools.get(name)
+        if getattr(tool, "_server_name", None) != server:
+            continue
+        mcp_tool = getattr(tool, "_mcp_tool", None)
+        if mcp_tool is not None:
+            names.add(mcp_tool.name)
+    return names
+
+
+def _schema_lines(cli: AgentaoCLI, server: str, avail: Any = None) -> List[str]:
+    """A line per registered tool whose schema has names some APIs refuse.
+
+    On an endpoint with verified rules (docs/design/mcp-tool-schema-compat.md
+    D8), a tool one of them refuses is listed as not offered there, and each
+    name says what the rules say about it: refused, accepted or not verified.
+    Elsewhere the lines are phase B's. Names are server text, so each piece
+    goes through :func:`_clean` once (it already escapes Rich markup); the
+    pieces come capped and one-line from ``schema_compat.describe``.
+    """
+    from ...mcp.schema_compat import TOP_LEVEL, describe, has_top_level, one_line
+    from ...mcp.schema_rules import UNVERIFIED, finding_status, refusing_rule, rules_for
+
+    key = avail.key if avail is not None else None
+    excluded = avail.excluded if avail is not None else frozenset()
+    with_rules = bool(rules_for(key))
+    status = (lambda f: finding_status(f, key)) if with_rules else None
+    registry = cli.agent.tools
+    lines: List[str] = []
+    for tool in sorted(registry.list_tools(), key=lambda t: t.name):
+        if registry.origin(tool.name) != "mcp":
+            continue
+        if getattr(tool, "_server_name", None) != server:
+            continue
+        error = getattr(tool, "schema_check_error", None)
+        if isinstance(error, str):
+            lines.append(
+                f"    • [dim]{_clean(tool.name)}: schema not checked ({_clean(error)})[/dim]"
+            )
+            continue
+        findings = getattr(tool, "schema_findings", None)
+        if not isinstance(findings, tuple) or not findings:
+            continue
+        refused = refusing_rule(findings, key) if with_rules else None
+        shown, left_out = describe(
+            findings, status=status, pin=refused[0] if refused is not None else None,
+        )
+        text = "; ".join(_clean(s) for s in shown)
+        if left_out:
+            text += f"; … {left_out} more"
+        if tool.name in excluded:
+            # Whether the tool is left out is the availability's answer; the
+            # rule only says which one and when it was verified.
+            if refused is not None:
+                rule = refused[1]
+                what = rule.category + (f" {rule.chars[0]!r}" if rule.chars else "")
+                why = (
+                    f"a rule verified {_clean(rule.evidence)} refuses "
+                    f"{_clean(one_line(what))} here"
+                )
+            else:
+                why = "a verified rule refuses a name here"
+            lines.append(
+                f"    • [error]Not offered on this endpoint[/error]: "
+                f"{_clean(tool.name)} ({why}): {text}"
+            )
+        elif refused is not None:
+            # A rule matches, but the decision failed and kept the tool: it
+            # is offered, and the request may fail over it.
+            lines.append(
+                f"    • [warning]Could not decide whether {_clean(tool.name)} is "
+                f"offered on this endpoint; it is offered[/warning]: {text}"
+            )
+        elif with_rules:
+            if any(
+                f.placement == TOP_LEVEL and finding_status(f, key) == UNVERIFIED
+                for f in findings
+            ):
+                lines.append(
+                    f"    • [warning]Top-level property names not verified on "
+                    f"this endpoint[/warning] in {_clean(tool.name)}: {text}"
+                )
+            else:
+                lines.append(
+                    f"    • [dim]Property names in {_clean(tool.name)}: {text}[/dim]"
+                )
+        elif has_top_level(findings):
+            lines.append(
+                f"    • [warning]Property names some model APIs refuse[/warning] "
+                f"in {_clean(tool.name)}: {text}"
+            )
+        else:
+            # Below the top level only: the API probed so far accepted those.
+            lines.append(
+                f"    • [dim]Property names below the top level in "
+                f"{_clean(tool.name)}: {text}[/dim]"
+            )
+    return lines
+
+
 def _listing(label: str, items: List[str], cap: Optional[int] = None) -> str:
     if not items:
         return f"    • {label}: (none)"
@@ -306,8 +364,18 @@ def _resource_lines(manager: Any, client: Any) -> List[str]:
     return lines
 
 
-def server_detail_lines(cli: AgentaoCLI, client: Any, raw: Optional[Dict[str, Any]]) -> List[str]:
-    """The detail lines under one server, as Rich markup."""
+_UNSET: Any = object()
+
+
+def server_detail_lines(
+    cli: AgentaoCLI, client: Any, raw: Optional[Dict[str, Any]], avail: Any = _UNSET,
+) -> List[str]:
+    """The detail lines under one server, as Rich markup.
+
+    ``avail`` is the one availability answer of the whole report
+    (:func:`show_verbose` passes it to every server); called alone, the
+    function takes its own.
+    """
     config = client.config if isinstance(client.config, dict) else {}
     lines: List[str] = []
     if client.transport_type == "stdio":
@@ -326,13 +394,20 @@ def server_detail_lines(cli: AgentaoCLI, client: Any, raw: Optional[Dict[str, An
 
     offered = sorted({t.name for t in client.tools})
     registered = _registered_tool_names(cli, client.name)
-    lines.append(_listing("Tools", [_clean(n) for n in offered if n in registered]))
+    if avail is _UNSET:
+        avail = _availability(cli)
+    excluded = _excluded_tool_names(cli, client.name, avail)
+    lines.append(_listing(
+        "Tools", [_clean(n) for n in offered if n in registered and n not in excluded],
+    ))
     hidden = [n for n in offered if n not in registered]
     if hidden and getattr(client.status, "value", client.status) == "connected":
         lines.append(
             f"    • [dim]Not offered to the model (tool filter or name clash): "
             f"{', '.join(_clean(n) for n in hidden)}[/dim]"
         )
+
+    lines.extend(_schema_lines(cli, client.name, avail))
 
     lines.extend(_resource_lines(cli.agent.mcp_manager, client))
 
@@ -365,13 +440,58 @@ def _skill_lines(cli: AgentaoCLI, client: Any) -> List[str]:
     return [_listing("Skills", names)]
 
 
+def _loaded_project_servers(cli: AgentaoCLI) -> tuple:
+    """The project ``mcp.json`` servers this agent connected. They connect
+    once, at start, so a decision taken since adds or removes none
+    (``commands/trust.py::session_load``)."""
+    from ...trust import TrustDecision
+    from .trust import session_load
+
+    decision = getattr(cli.agent, "project_trust", None)
+    return session_load(cli, decision).mcp if isinstance(decision, TrustDecision) else ()
+
+
+def _project_trusted(cli: AgentaoCLI) -> bool:
+    """Whether the project's ``mcp.json`` args may be read: only when this
+    agent connected servers from it."""
+    return bool(_loaded_project_servers(cli))
+
+
+def _withheld_line(cli: AgentaoCLI) -> Optional[str]:
+    """The project ``mcp.json`` servers this session did not load, by name,
+    and why: not trusted, or trusted since start and waiting for a restart."""
+    from ...trust import TrustDecision, redecide
+    from .._utils import project_config_root
+
+    decision = getattr(cli.agent, "project_trust", None)
+    if not isinstance(decision, TrustDecision):
+        return None
+    from ..trust_ui import _servers
+    from .trust import session_load
+
+    load = session_load(cli, decision)
+    skip = set(load.mcp) | set(load.mcp_ignored)  # loaded, or another source's name
+    names = [name for name, _cmd in _servers(project_config_root(cli.agent) / ".agentao" / "mcp.json",
+                                              "mcpServers") if name not in skip]
+    if not names:
+        return None
+    if redecide(decision).trusted:
+        return (f"[warning]Not loaded, restart agentao to load:[/warning] {_clean(', '.join(names))} "
+                "[dim](trusted after this agentao started; see /trust)[/dim]")
+    return (f"[warning]Withheld, the project is not trusted:[/warning] {_clean(', '.join(names))} "
+            "[dim](see /trust)[/dim]")
+
+
 def show_verbose(cli: AgentaoCLI, server: str = "") -> None:
     """Print each server's summary line, then its detail lines."""
     from .mcp import print_server_summary
 
+    withheld = _withheld_line(cli)
     manager = cli.agent.mcp_manager
     if not manager or not manager.clients:
         console.print("\n[warning]No MCP servers configured.[/warning]")
+        if withheld:
+            console.print(withheld)
         console.print("[info]Add servers to .agentao/mcp.json or use /mcp add[/info]\n")
         return
     clients = dict(manager.clients)
@@ -382,6 +502,9 @@ def show_verbose(cli: AgentaoCLI, server: str = "") -> None:
     raw = _raw_entries(cli)
     statuses = {s["name"]: s for s in manager.get_server_status()}
     names = [server] if server else sorted(clients)
+    # One answer for the whole report: every server's lines say what the
+    # same request would offer (D8).
+    avail = _availability(cli)
     console.print(f"\n[info]MCP Servers ({len(names)}):[/info]\n")
     for name in names:
         status = statuses.get(name)
@@ -390,9 +513,11 @@ def show_verbose(cli: AgentaoCLI, server: str = "") -> None:
         else:
             console.print(f"  [cyan]{_clean(name)}[/cyan]")
         try:
-            detail = server_detail_lines(cli, clients[name], raw.get(name))
+            detail = server_detail_lines(cli, clients[name], raw.get(name), avail)
         except Exception as exc:  # one broken server must not hide the rest
             detail = [f"    • [red]details unavailable: {_clean(exc)}[/red]"]
         for line in detail:
             console.print(line, soft_wrap=True)
         console.print()
+    if withheld and not server:
+        console.print(withheld + "\n")

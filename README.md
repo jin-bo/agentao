@@ -75,8 +75,9 @@ Embedding details: [Developer Guide · Part 2 (Lifecycle)](https://agentao.cn/en
 ```bash
 pip install 'agentao[cli]'
 
-# .env in your project (all three are required):
-printf "OPENAI_API_KEY=sk-your-key\nOPENAI_BASE_URL=https://api.openai.com/v1\nOPENAI_MODEL=gpt-5.4\n" > .env
+# Your ~/.env, read in every project (all three are required). A project's own
+# .env loads only once you trust the project (`agentao trust allow`):
+printf "OPENAI_API_KEY=sk-your-key\nOPENAI_BASE_URL=https://api.openai.com/v1\nOPENAI_MODEL=gpt-5.4\n" >> ~/.env
 
 # Smoke test — non-interactive
 agentao -p "Reply with the single word: OK"

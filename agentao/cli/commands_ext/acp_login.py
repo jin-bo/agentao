@@ -342,6 +342,10 @@ def acp_login(cli: "AgentaoCLI", rest: str) -> None:
         console.print("\n[error]Usage: /acp login <name> [method-id][/error]\n")
         return
     name, wanted = parts[0], (parts[1] if len(parts) == 2 else "")
+    # A login runs a command from acp.json and restarts the server.
+    from ..acp_inbox import acp_launch_allowed
+    if not acp_launch_allowed(cli, name):
+        return
     mgr = _ensure_acp_manager(cli)
     if mgr is None:
         return

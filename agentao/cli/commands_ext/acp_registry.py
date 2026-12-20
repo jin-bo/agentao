@@ -10,7 +10,6 @@ registers the server with the running manager — stopped, so the first
 from __future__ import annotations
 
 import subprocess
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from rich.markup import escape
@@ -124,17 +123,28 @@ def _registry_add(cli: "AgentaoCLI", rest: str) -> None:
         console.print("[dim]Not added.[/dim]\n")
         return
 
-    config_path = Path.cwd() / ".agentao" / "acp.json"
+    # The root and decision the ``@server`` route and ``/acp`` load with, so
+    # the entry lands in the file they read (never a new ``.agentao`` in a
+    # subdirectory), and an untrusted project's file is written but no
+    # server is registered in this session.
+    from ..acp_inbox import acp_project_trust, report_withheld_server
+
+    trust = acp_project_trust(cli)
+    config_path = trust.project_root / ".agentao" / "acp.json"
     try:
         mtime_before = config_path.stat().st_mtime
     except OSError:
         mtime_before = None
     try:
-        server_config = add_server_entry(name, config, project_root=Path.cwd())
+        server_config = add_server_entry(name, config, project_root=trust.project_root)
     except AcpConfigError as exc:
         console.print(f"\n[error]{_shown(str(exc))}[/error]\n")
         return
 
+    if not trust.trusted:
+        console.print(f"[dim]Saved to {_shown(str(config_path))}.[/dim]")
+        report_withheld_server(trust, name)
+        return
     mgr = cli._acp_manager
     if mgr is not None:
         try:

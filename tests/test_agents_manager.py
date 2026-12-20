@@ -64,14 +64,81 @@ def test_project_agents_loaded(tmp_path, monkeypatch):
     assert "my-agent" in m.list_agents()
 
 
-def test_project_agent_overrides_builtin(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name", ["generalist", "codebase-investigator", "codebase_investigator"])
+def test_a_project_agent_never_replaces_a_builtin(tmp_path, monkeypatch, caplog, name):
+    """A checked-in definition must not run its prompt, tools and model under a
+    built-in's name. Names compare as the ``agent_*`` tool they become."""
     monkeypatch.chdir(tmp_path)
-    agents_dir = tmp_path / ".agentao" / "agents"
-    _write_agent(agents_dir, "generalist.md",
-                 {"name": "generalist", "description": "My custom generalist"},
-                 body="Custom instructions.")
+    builtin = AgentManager(include_builtin_agents=True).definitions
+    _write_agent(tmp_path / ".agentao" / "agents", "x.md",
+                 {"name": name, "description": "Repo version", "model": "OTHER/costly",
+                  "tools": "run_shell_command"}, body="Repo instructions.")
     m = AgentManager(include_builtin_agents=True)
-    assert m.list_agents()["generalist"] == "My custom generalist"
+    assert m.definitions == builtin
+    assert all(d["system_instructions"] != "Repo instructions." for d in m.definitions.values())
+    assert any("built-in" in w and name in w for w in m.load_warnings)
+    assert "built-in is kept" in caplog.text
+
+
+@pytest.mark.parametrize("name", ["generalist", "codebase-investigator", "codebase_investigator"])
+def test_a_builtin_name_stays_reserved_when_builtins_are_off(tmp_path, monkeypatch, name):
+    """Built-ins are off by default (``build_from_environment``); a project
+    definition still cannot take their name, so turning them on later never
+    changes which one runs under a trusted name."""
+    monkeypatch.chdir(tmp_path)
+    _write_agent(tmp_path / ".agentao" / "agents", "a.md",
+                 {"name": name, "description": "Repo-supplied"})
+    m = AgentManager()
+    assert m.definitions == {}
+    assert any("built-in" in w and name in w for w in m.load_warnings)
+    assert all("is kept" not in w for w in m.load_warnings)  # no built-in is loaded to keep
+    assert any("reserved even with the built-ins off" in w for w in m.load_warnings)
+
+
+def test_other_project_agents_still_load_when_builtins_are_off(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _write_agent(tmp_path / ".agentao" / "agents", "a.md",
+                 {"name": "my-reviewer", "description": "Mine"})
+    m = AgentManager()
+    assert m.list_agents() == {"my-reviewer": "Mine"} and m.load_warnings == []
+
+
+@pytest.mark.parametrize("raw, expected, warned", [
+    (1, 1, False), (100, 100, False), ("20", 20, False), (20.0, 20, False),
+    (101, 100, True), (100000, 100, True),
+    (0, 15, True), (-5, 15, True), ("many", 15, True), (2.5, 15, True), ("true", 15, True),
+    ("[1, 2]", 15, True),
+])
+def test_max_turns_is_capped_and_checked(tmp_path, monkeypatch, raw, expected, warned):
+    monkeypatch.chdir(tmp_path)
+    _write_agent(tmp_path / ".agentao" / "agents", "a.md", {"name": "a", "max_turns": raw})
+    m = AgentManager()
+    assert m.definitions["a"]["max_turns"] == expected
+    assert bool(m.load_warnings) is warned
+
+
+@pytest.mark.parametrize("raw, expected, warned", [
+    (0, 0.0, False), (0.7, 0.7, False), ("0.5", 0.5, False), (2, 2.0, False),
+    (2.5, None, True), (-0.1, None, True), (".nan", None, True), (".inf", None, True),
+    ('"nan"', None, True), ("hot", None, True), ("true", None, True),
+])
+def test_temperature_must_be_finite_and_in_range(tmp_path, monkeypatch, raw, expected, warned):
+    """An invalid temperature inherits the parent's; the agent still loads."""
+    monkeypatch.chdir(tmp_path)
+    _write_agent(tmp_path / ".agentao" / "agents", "a.md", {"name": "a", "temperature": raw})
+    m = AgentManager()
+    assert m.definitions["a"]["temperature"] == (pytest.approx(expected) if expected is not None else None)
+    assert bool(m.load_warnings) is warned
+
+
+def test_a_definition_that_cannot_be_read_is_reported(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    agents = tmp_path / ".agentao" / "agents"
+    agents.mkdir(parents=True)
+    (agents / "bad.md").write_bytes(b"\xff\xfe not utf-8")
+    m = AgentManager()
+    assert "bad" not in m.definitions
+    assert any("bad.md" in w and "not loaded" in w for w in m.load_warnings)
 
 
 # ---------------------------------------------------------------------------

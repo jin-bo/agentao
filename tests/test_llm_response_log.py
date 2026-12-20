@@ -66,7 +66,9 @@ def test_a_response_block_states_duration_and_cache_counts():
     block = records[records.index("[req_1] LLM RESPONSE"):]
     assert any(re.fullmatch(r"Duration: \d+ ms", line) for line in block)
     assert "  Cache Read Tokens: 80" in block
-    assert "  Cache Creation Tokens: 0" in block
+    # The fixture states no write count: "not reported", not a 0 that
+    # would read as a cache miss (llm-cache-diagnostics.md D6).
+    assert "  Cache Creation Tokens: not reported" in block
 
 
 def test_the_file_handler_stamps_milliseconds(tmp_path):

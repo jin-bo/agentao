@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.14"
+---
+
 # MCP Streamable HTTP client support — Design
 
 **Status:** **Shipped in 0.4.14 (2026-07-02)** — this doc now reads as a landed

@@ -779,6 +779,10 @@ class AgentToolWrapper(Tool):
                 bg_store=self._bg_store,
                 transport=transport,
                 max_context_tokens=self._max_context_tokens or 256_000,
+                # Said, not defaulted: the child loads nothing of the project
+                # itself (its MCP registry and skills are the parent's above),
+                # and a bare default logs a "not loaded" warning per spawn.
+                project_trust="untrusted",
             )
         except BaseException:
             # Best effort, so the constructor's exception is the one that

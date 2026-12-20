@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # pi-mono Tools-Level Review
 
 **Status:** Decision record. Drafted 2026-05-04 as a companion to `pi-mono-borrow-review.md`.

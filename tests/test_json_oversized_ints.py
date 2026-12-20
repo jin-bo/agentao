@@ -33,10 +33,21 @@ def _big() -> str:
 
 
 def _settings(root: Path, text: str) -> Path:
-    path = root / ".agentao" / "settings.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    return path
+    """The user's settings file (T4b) with ``text`` as ``root``'s settings."""
+    from agentao.project_settings import settings_key
+    from tests.support.project_settings import write_raw
+
+    doc = (
+        '{"version": 1, "projects": {' + json.dumps(settings_key(root))
+        + ': {"path": ' + json.dumps(str(root)) + ', "settings": ' + text + "}}}"
+    )
+    return write_raw(doc.encode("utf-8"))
+
+
+def _saved(path: Path, root: Path):
+    from agentao.project_settings import settings_key
+
+    return _strict(path.read_text(encoding="utf-8"))["projects"][settings_key(root)]["settings"]
 
 
 # ---------------------------------------------------------------------------
@@ -136,9 +147,10 @@ def test_replay_toggle_never_overwrites_a_file_it_could_not_read(tmp_path, text)
     from agentao.replay import ReplaySettingsError, save_replay_enabled
 
     path = _settings(tmp_path, text)
+    before = path.read_text(encoding="utf-8")
     with pytest.raises(ReplaySettingsError, match="was not changed"):
         save_replay_enabled(True, tmp_path)
-    assert path.read_text(encoding="utf-8") == text
+    assert path.read_text(encoding="utf-8") == before
 
 
 def _strict(text: str):
@@ -152,7 +164,7 @@ def test_replay_toggle_writes_a_non_finite_count_back_as_the_count_in_effect(tmp
 
     path = _settings(tmp_path, '{"replay": {"enabled": false, "max_instances": 1e309}, "keep": 1}')
     cfg = save_replay_enabled(True, tmp_path)
-    data = _strict(path.read_text(encoding="utf-8"))
+    data = _saved(path, tmp_path)
     assert data == {"replay": {"enabled": True, "max_instances": 20}, "keep": 1}
     assert (cfg.enabled, cfg.max_instances) == (True, 20)
 
@@ -162,9 +174,10 @@ def test_replay_toggle_refuses_another_non_finite_number(tmp_path):
 
     text = '{"replay": {"enabled": false}, "elsewhere": -1e999}'
     path = _settings(tmp_path, text)
+    before = path.read_text(encoding="utf-8")
     with pytest.raises(ReplaySettingsError, match="cannot represent"):
         save_replay_enabled(True, tmp_path)
-    assert path.read_text(encoding="utf-8") == text
+    assert path.read_text(encoding="utf-8") == before
 
 
 def test_replay_toggle_command_reports_the_refusal(tmp_path, monkeypatch):
@@ -198,13 +211,14 @@ def test_mode_save_never_overwrites_a_file_it_could_not_read(tmp_path, monkeypat
     from agentao.permissions import PermissionMode
 
     path = _settings(tmp_path, text)
+    before = path.read_text(encoding="utf-8")
     printed = []
     monkeypatch.setattr(cli_app.console, "print", lambda *a, **k: printed.append(a))
     cli = SimpleNamespace(
         _project_root=tmp_path, current_mode=PermissionMode.FULL_ACCESS,
     )
     cli_app.AgentaoCLI._save_settings(cli)
-    assert path.read_text(encoding="utf-8") == text
+    assert path.read_text(encoding="utf-8") == before
     assert "Mode not saved" in str(printed[0][0])
 
 
@@ -228,7 +242,8 @@ def test_session_scans_skip_a_neighbour_that_is_not_utf8(tmp_path):
 def test_doctor_reports_invalid_json_instead_of_crashing(tmp_path):
     from agentao.cli.diagnostics.loaders import _load_json_object
 
-    path = _settings(tmp_path, '{"replay": {"max_instances": ' + _big() + "}}")
+    path = tmp_path / "settings.json"
+    path.write_text('{"replay": {"max_instances": ' + _big() + "}}", encoding="utf-8")
     data, status, finding = _load_json_object(path, area="settings")
     assert (data, status) == (None, "malformed")
     assert "Invalid JSON" in finding.message

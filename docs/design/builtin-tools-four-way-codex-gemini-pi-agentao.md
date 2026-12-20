@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # Built-in tools — a four-way comparison: codex · gemini-cli · pi-mono · agentao
 
 > **⚠️ Analysis only, with one exception: finding 3 was decided and implemented on 2026-09-22,

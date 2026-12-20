@@ -179,8 +179,10 @@ Different from `/crystallize` (chapter 5): that one creates **skills**; this one
 
 The LLM has exactly **one** memory tool: `save_memory(key, value, tags?, scope?, type?)`. It can write — it cannot list, search, or delete. Search/delete are CLI-only deliberately, so the agent can't accidentally erase its own context. (Older versions had `search_memory` and `delete_memory` tools. They were removed.)
 
-- **Scope:** a `user_` key prefix or a `user`, `preference`, `profile` or `personal` tag stores the entry in the user database. Everything else goes to the project database.
+- **Scope:** an explicit `scope` wins, and the tool description asks the agent to pass one. Without it, a `user_` key prefix or a `user`, `preference`, `profile` or `personal` tag stores the entry in the user database. Everything else goes to the project database.
+- **The result says where the entry went:** `Saved memory: <key> (scope: <scope>; store: <database file>).` It adds ", inferred from the key and tags" when the agent passed no scope, says "not persisted" for an in-memory store, and says so when a `user` entry was saved in project scope because there is no user database. Ask the agent where it saved something, and it answers from this line.
 - **Same key, new value:** saving a key again updates the entry in place. Ask the agent to "update" a memory and it overwrites the old value.
+- **The result says whether the entry is new:** it ends with "This created a new entry", "already held this exact value", or "This replaced an existing entry" with the previous value (at most 240 characters). A new entry shows up in the agent's saved memories in the same turn, so the agent reports what happened from this note rather than from that listing.
 - **Refused writes:** content over 4,000 characters, and content that looks like a credential (API keys, private keys, `password=`).
 
 The recall side is automatic: every turn, the retriever scores all stored memories against the current message and injects the top-K into `<memory-context>`. The agent doesn't call a recall tool — it just reads what's been put in front of it.

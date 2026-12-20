@@ -28,7 +28,7 @@ Permission mode: workspace-write
 ✓ Permission mode: full-access  (all tools allowed without prompting)
 ```
 
-The change is written to `.agentao/settings.json` under `mode`; the next launch from the same project uses it. Permission rules themselves are read only from user-level `~/.agentao/permissions.json` — see [10. Configuration Reference](./10-config-reference).
+The change is saved as `mode` in your settings for this project (`~/.agentao/project_settings.json`, kept on your side, never in the repository); the next launch from the same project uses it. A project's own `.agentao/settings.json` is not read, so a checked-in `"mode": "full-access"` has no effect (see [10. Configuration Reference](./10-config-reference#project-settings)). Permission rules themselves are read only from user-level `~/.agentao/permissions.json` — see [10. Configuration Reference](./10-config-reference).
 
 ::: warning Plan-mode interaction
 You can't change `/mode` while plan mode is active. Exit plan first with `/plan implement` or `/plan clear`. `/mode` will refuse and tell you so.
@@ -155,7 +155,7 @@ If `/sandbox` is enabled but the profile is malformed (typo, missing file), **al
 
 1. `~/.agentao/permissions.json` (user-global custom rules)
 2. The current mode's built-in preset (safe-shell allowlists, SSRF denylists, etc.)
-3. CLI `/mode` change (persisted to `.agentao/settings.json`, selects the current mode)
+3. CLI `/mode` change (saved for this project in `~/.agentao/project_settings.json`, selects the current mode)
 
 Edit `~/.agentao/permissions.json` directly to persist rule changes. The CLI re-reads it on each launch.
 
@@ -165,8 +165,8 @@ There's also a `/permission` command for inspecting the currently effective rule
 
 Below the rules, a **Where this comes from** section shows:
 
-- **Source** of the current mode: `default`, `project settings (<path>)`, or the in-session switch that set it — `/mode`, a session reset by `/clear` or `/new`, the temporary full-access grant from answering `2`, `/plan`, leaving plan mode, approving a plan, or `/sessions resume`.
-- **Fallback reason**, when `settings.json` names a mode that is not valid or the file cannot be read. The mode is then the default `workspace-write`, and this line says why. A saved `plan` falls back the same way, because plan mode is entered only with `/plan`.
+- **Source** of the current mode: `default`, `your settings for this project (<path>)`, or the in-session switch that set it — `/mode`, a session reset by `/clear` or `/new`, the temporary full-access grant from answering `2`, `/plan`, leaving plan mode, approving a plan, or `/sessions resume`.
+- **Fallback reason**, when your saved settings name a mode that is not valid or the file cannot be read. The mode is then the default `workspace-write`, and this line says why. A saved `plan` falls back the same way, because plan mode is entered only with `/plan`.
 - **Policy sources** the engine holds (`preset:<current mode>`, `user:<path>` read at startup, …).
 - **Found at startup, not used by the built-in loader**: a project-scope `.agentao/permissions.json`. The built-in loader accepts only the user-scope `~/.agentao/permissions.json`.
 

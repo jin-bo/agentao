@@ -12,20 +12,19 @@ from ...config_file import read_config_text
 
 
 def _load_dotenv(wd: Path) -> None:
-    """Mirror ``build_from_environment``'s dotenv search order.
+    """Load the environment files as ``build_from_environment`` does: the
+    project root's ``.env`` when the record trusts the project, and ``~/.env``.
 
     Without this, ``_collect_provider`` reads ``os.getenv`` against a process
-    env that has not seen the project's ``.env`` yet, and ``agentao doctor``
-    falsely warns that the API key is missing right after the user ran
-    ``agentao init`` (which writes the key to ``.env``).
+    env that has not seen the ``.env`` yet, and ``agentao doctor`` falsely
+    warns that the API key is missing right after the user ran
+    ``agentao init`` (which writes the key to ``.env``). Reads the record,
+    never writes it.
     """
-    from ..._env import safe_load_dotenv as _ld
+    from ..._env import load_env_files
+    from ...trust import decide, resolve_project_root
 
-    dotenv_path = wd / ".env"
-    if dotenv_path.is_file():
-        _ld(dotenv_path)
-    else:
-        _ld()
+    load_env_files(decide(resolve_project_root(wd)))
 
 
 def _load_json_object(

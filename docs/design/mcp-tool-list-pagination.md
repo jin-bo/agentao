@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.19"
+---
+
 # MCP tool-list pagination — Design
 
 **Status:** **Implemented 2026-08-03, shipped in 0.4.19.** Fixed a live silent-truncation defect:

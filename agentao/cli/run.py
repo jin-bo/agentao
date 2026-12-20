@@ -18,7 +18,7 @@ import stat
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from .run_models import (
     PermissionModeName,
@@ -29,6 +29,9 @@ from .run_models import (
     RunUsage,
 )
 from .run_template import RunTemplateError, render_spec
+
+if TYPE_CHECKING:
+    from ..trust import TrustDecision
 
 
 # Same identifier rule as ``RunParameter.name`` — failing fast at the
@@ -147,6 +150,11 @@ def _attach_run_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--no-replay", dest="replay",
         action="store_const", const=False,
+    )
+    parser.add_argument(
+        "--trust-project", dest="trust_project", action="store_true", default=False,
+        help="Trust the project's MCP servers, plugins, ACP servers and skills for "
+             "this run only, without saving the decision (CI on your own checkout).",
     )
     parser.add_argument(
         "--param", dest="params", action="append", default=None,
@@ -575,12 +583,56 @@ def _fail_built(
             error=RunErrorEnvelope(type=error_type, message=message),
             tool_calls=0,
             warnings=warnings,
+            withheld=_withheld(agent),
         ), output_format)
         if signals is not None:
             signals.result_code = exit_code
     finally:
         agent.close()
     return exit_code
+
+
+def _withheld(agent: Any) -> Dict[str, List[str]]:
+    """The project resources this run did not load, by kind (names only)."""
+    from ..trust import TrustDecision
+    from .trust_ui import project_resources
+
+    decision = getattr(agent, "project_trust", None)
+    if not isinstance(decision, TrustDecision) or decision.trusted or not decision.resources:
+        return {}
+    try:
+        return project_resources(decision.project_root).names()
+    except Exception:
+        return {}
+
+
+def _withheld_dotenv_hint(decision: "Optional[TrustDecision]") -> str:
+    """When the run's project has a ``.env`` its trust decision kept out, say
+    so: a key kept there is the usual cause of a failed construction (§5.2).
+    The run's own decision, never read again from the record."""
+    if decision is None or decision.trusted or ".env" not in decision.resources:
+        return ""
+    return (" (the project .env was not loaded: the project is not trusted;"
+            " run `agentao trust allow` or pass --trust-project)")
+
+
+def _report_withheld(agent: Any, warnings: List[str]) -> None:
+    """Say on stderr, and in ``warnings``, what an untrusted project withheld."""
+    withheld = _withheld(agent)
+    if not withheld:
+        return
+    from ..security.terminal_text import sanitize_terminal_text
+
+    # The names come from the project's files: no control or bidi characters
+    # reach the terminal.
+    what = "; ".join(
+        f"{kind.replace('_', ' ')}: {', '.join(sanitize_terminal_text(str(n)) for n in names)}"
+        for kind, names in withheld.items()
+    )
+    message = (f"project not trusted, withheld: {what} "
+               "(--trust-project trusts it for this run; `agentao trust allow` saves it)")
+    warnings.append(message)
+    sys.stderr.write(f"agentao run: {message}\n")
 
 
 def _execute_with_args(args: argparse.Namespace) -> int:
@@ -695,7 +747,11 @@ def _execute_with_args(args: argparse.Namespace) -> int:
                 output_format,
             )
 
-    return _run_pipeline(spec, output_format=output_format, warnings=warnings)
+    # Never from the spec: a spec file can live in the repository it would grant.
+    return _run_pipeline(
+        spec, output_format=output_format, warnings=warnings,
+        trust_project=bool(getattr(args, "trust_project", False)),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -708,6 +764,7 @@ def _run_pipeline(
     *,
     output_format: str,
     warnings: List[str],
+    trust_project: bool = False,
 ) -> int:
     """Run *spec* with SIGINT / SIGTERM routed to the run's token throughout.
 
@@ -725,7 +782,7 @@ def _run_pipeline(
     try:
         return _run_pipeline_with_token(
             spec, signals=signals, output_format=output_format,
-            warnings=warnings,
+            warnings=warnings, trust_project=trust_project,
         )
     finally:
         _restore_signal_handlers(prev_sigint, prev_sigterm)
@@ -737,6 +794,7 @@ def _run_pipeline_with_token(
     signals: _RunSignals,
     output_format: str,
     warnings: List[str],
+    trust_project: bool = False,
 ) -> int:
     token = signals.token
     # Local imports keep ``agentao --help`` snappy and avoid pulling
@@ -796,14 +854,30 @@ def _run_pipeline_with_token(
     if spec.instructions and spec.instructions.strip():
         factory_kwargs["project_instructions"] = spec.instructions
 
+    from .._env import load_env_files
+    from ..trust import decide, resolve_project_root
+
+    decision: "Optional[TrustDecision]" = None
     try:
+        # One decision for the run (design §5.2; ``--trust-project`` grants
+        # this run only): the .env load, the factory and the hint all use it.
+        decision = decide(resolve_project_root(cwd),
+                          mode="trusted" if trust_project else "record")
+        factory_kwargs["project_trust"] = decision
+        # One project per process, as the interactive CLI: the project's
+        # ``.env`` (when trusted) and ``~/.env`` go into ``os.environ``, so
+        # tools and child processes see them too, not only the LLM settings.
+        load_env_files(decision)
+        # The environment that load produced: the factory reads no ``.env``
+        # again, so a ``${VAR}`` cannot resolve twice, differently.
+        factory_kwargs["environment"] = dict(os.environ)
         agent = build_from_environment(**factory_kwargs)
     except Exception as exc:
         # JSON callers expect a parseable envelope for every failure
         # mode; without this branch a missing API key would give them
         # only a stderr line + non-zero exit, breaking automation.
         error_type, message, exit_code = _signal_interruption(token) or (
-            "runtime_error", f"failed to construct agent: {exc}",
+            "runtime_error", f"failed to construct agent: {exc}{_withheld_dotenv_hint(decision)}",
             EXIT_RUNTIME_ERROR,
         )
         _emit(
@@ -917,10 +991,22 @@ def _run_pipeline_with_token(
                     signals=signals,
                 )
 
+        _report_withheld(agent, warnings)
+        # A plugin failure that cannot cost a hook (discovery, an MCP name
+        # clash, a skill or agent that does not load in a plugin without
+        # hooks) is caught inside the loader and does not raise. A hooks file
+        # that fails as a whole (#760) or a skill or agent that does not load
+        # in a plugin with hooks (#761) raises ``PluginFailClosedError``; any
+        # other exception would leave a half-loaded agent. Fail closed on
+        # either, as the interactive CLI and ACP do (#757).
         try:
             _load_and_register_plugins(agent)
         except Exception as exc:
-            warnings.append(f"plugin load: {exc}")
+            return _end_built(
+                agent, cwd, warnings, output_format,
+                "runtime_error", f"plugin load failed: {exc}", EXIT_RUNTIME_ERROR,
+                signals=signals,
+            )
 
         if _signal_interruption(token) is not None:
             return _end_built(
@@ -1131,6 +1217,7 @@ def _run_pipeline_with_token(
         thinking=sent_thinking(agent.llm),
         denials=[RunDenial(**d) for d in transport.denials],
         warnings=warnings,
+        withheld=_withheld(agent),
     )
 
     # SessionEnd runs BEFORE the emit, not after it. The old order made a

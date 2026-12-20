@@ -41,11 +41,21 @@ from tests.support.stdio_mcp_server import started, stdio_server
 from tests.support.tools import NamedTool
 
 
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
+
+
 pytestmark = pytest.mark.usefixtures("isolated_home", "isolated_skill_dirs")
 
 
 def _parent(tmp_path, **kwargs):
     kwargs.setdefault("enable_builtin_agents", True)
+    # The project's skills (and mcp.json) describe a trusted project here.
+    kwargs.setdefault("project_trust", _trusted(tmp_path))
     return Agentao(
         working_directory=tmp_path, api_key="k",
         base_url="https://test.local/v1", model="m", **kwargs,
@@ -567,7 +577,7 @@ def _from_project_mcp_json(tmp_path, config):
     (tmp_path / ".agentao" / "mcp.json").write_text(
         json.dumps({"mcpServers": {"probe": config}})
     )
-    return _parent(tmp_path), None
+    return _parent(tmp_path, project_trust=_trusted(tmp_path)), None
 
 
 def _from_extra_mcp_servers(tmp_path, config):

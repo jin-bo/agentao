@@ -63,6 +63,12 @@ def merge_plugin_mcp_servers(
       3. Same-name collision with base or another plugin is fatal for that
          plugin — no silent override or rename.
 
+    A project plugin's servers lose their ``trust`` field, as the project's
+    own ``mcp.json`` servers do (``trust.gate_project_mcp``, design §2.6):
+    trusting a project never skips tool confirmation. A user-scope plugin
+    and an inline (``--plugin-dir``) one keep it. The plugin's own config
+    objects are never changed.
+
     Returns a ``McpMergeResult`` with the final merged dict, warnings, and
     errors.
     """
@@ -90,6 +96,8 @@ def merge_plugin_mcp_servers(
                 )
                 plugin_had_collision = True
             else:
+                if plugin.source == "project" and isinstance(server_cfg, dict) and "trust" in server_cfg:
+                    server_cfg = {k: v for k, v in server_cfg.items() if k != "trust"}
                 merged[server_name] = server_cfg
                 origin[server_name] = plugin.name
 

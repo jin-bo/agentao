@@ -72,8 +72,9 @@ with Agentao(
 ```bash
 pip install 'agentao[cli]'
 
-# .env 放在你的项目下（三个变量都必填）：
-printf "OPENAI_API_KEY=sk-your-key\nOPENAI_BASE_URL=https://api.openai.com/v1\nOPENAI_MODEL=gpt-5.4\n" > .env
+# 写入你的 ~/.env，任何项目都会读取（三个变量都必填）。项目自己的
+# .env 只有在你信任该项目之后才会加载（`agentao trust allow`）：
+printf "OPENAI_API_KEY=sk-your-key\nOPENAI_BASE_URL=https://api.openai.com/v1\nOPENAI_MODEL=gpt-5.4\n" >> ~/.env
 
 # 烟雾测试 —— 非交互
 agentao -p "Reply with the single word: OK"

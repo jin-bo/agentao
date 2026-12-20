@@ -318,6 +318,22 @@ class TestAgentManagerRegistration:
         assert mgr.definitions["demo:reviewer"]["plugin_name"] == "demo"
         assert len(mgr.definitions) == initial_count + 1
 
+    def test_plugin_agent_fields_are_checked_like_project_ones(self, tmp_path):
+        from agentao.agents.manager import AgentManager, MAX_TURNS_LIMIT
+
+        mgr = AgentManager()
+        defn = PluginAgentDefinition(
+            runtime_name="demo:loop",
+            plugin_name="demo",
+            source_path=tmp_path / "loop.md",
+            raw_markdown="---\nname: loop\nmax_turns: 100000\ntemperature: .nan\n---\n\nLoop.\n",
+            description="Loops",
+        )
+        assert mgr.register_plugin_agents([defn]) == []
+        assert mgr.definitions["demo:loop"]["max_turns"] == MAX_TURNS_LIMIT
+        assert mgr.definitions["demo:loop"]["temperature"] is None
+        assert len(mgr.load_warnings) == 2 and all("loop.md" in w for w in mgr.load_warnings)
+
     def test_collision_with_builtin(self):
         from agentao.agents.manager import AgentManager
 

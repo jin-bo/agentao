@@ -10,18 +10,36 @@ those packages; ``tests/test_cli_bare_install.py`` holds that line.
 from __future__ import annotations
 
 import sys
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Sequence
 
 
-def run_acp_mode(resume: Optional[str] = None) -> None:
+def run_acp_mode(
+    resume: Optional[str] = None,
+    trusted_roots: Sequence[str] = (),
+    *,
+    load_plugins: bool = True,
+    plugin_dirs: Sequence[str] = (),
+) -> None:
     """Launch Agentao as an ACP stdio JSON-RPC server.
 
     ``resume`` forwards the ``--resume`` selector into ACP mode: ``None``
     starts fresh, ``""`` resumes the latest saved session on the first
     ``session/new``, and a string resumes that specific session.
+    ``trusted_roots`` are the ``--trust-project PATH`` grants (design §5.4).
+    ``load_plugins=False`` is ``--no-plugins``, and ``plugin_dirs`` are the
+    ``--plugin-dir`` directories (``docs/design/acp-plugins.md`` §3.6).
     """
     from agentao.acp.__main__ import main as acp_main
-    acp_main(resume=resume)
+
+    # Only what was given, so a plain launch makes the call it always made.
+    kwargs: dict = {}
+    if trusted_roots:
+        kwargs["trusted_roots"] = tuple(trusted_roots)
+    if not load_plugins:
+        kwargs["load_plugins"] = False
+    if plugin_dirs:
+        kwargs["plugin_dirs"] = tuple(plugin_dirs)
+    acp_main(resume=resume, **kwargs)
 
 
 def _build_parser():
@@ -86,12 +104,31 @@ def _build_parser():
         ),
     )
     parser.add_argument(
+        "--trust-project",
+        dest="trust_project_roots",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help=(
+            "With --acp: trust the project rooted at PATH (repeatable) for sessions "
+            "whose cwd resolves to it, without saving the decision. A client "
+            "cannot grant trust."
+        ),
+    )
+    parser.add_argument(
         "--plugin-dir",
         dest="plugin_dirs",
         action="append",
         default=[],
         metavar="DIR",
         help="Load a plugin from DIR (repeatable).",
+    )
+    parser.add_argument(
+        "--no-plugins",
+        dest="no_plugins",
+        action="store_true",
+        default=False,
+        help="With --acp: load no plugins in ACP sessions.",
     )
 
     subparsers = parser.add_subparsers(dest="subcommand")
@@ -103,6 +140,9 @@ def _build_parser():
 
     from .mcp_auth import add_mcp_subparser
     add_mcp_subparser(subparsers)
+
+    from .trust_ui import add_trust_subparser
+    add_trust_subparser(subparsers)
 
     _sub_plugin_dir_kwargs = dict(
         dest="sub_plugin_dirs", action="append", default=None,
@@ -209,7 +249,28 @@ def dispatch_acp_or_login(parser: Any, args: Any, extras: List[str]) -> bool:
         parser.error("unrecognized arguments: " + " ".join(extras))
     if args.login:
         sys.exit(_cli.run_login())
-    _cli.run_acp_mode(resume=args.resume)
+    roots = list(getattr(args, "trust_project_roots", None) or [])
+    from pathlib import Path
+
+    bad = [r for r in roots if not Path(r).is_dir()]
+    if bad:
+        parser.error("--trust-project: not a directory: " + ", ".join(bad))
+    plugin_dirs = list(getattr(args, "plugin_dirs", None) or [])
+    no_plugins = bool(getattr(args, "no_plugins", False))
+    if no_plugins and plugin_dirs:
+        parser.error("--no-plugins cannot be combined with --plugin-dir")
+    bad = [d for d in plugin_dirs if not Path(d).is_dir()]
+    if bad:
+        parser.error("--plugin-dir: not a directory: " + ", ".join(bad))
+    # Only what was given, so a plain launch makes the call it always made.
+    kwargs: dict = {"resume": args.resume}
+    if roots:
+        kwargs["trusted_roots"] = roots
+    if no_plugins:
+        kwargs["load_plugins"] = False
+    if plugin_dirs:
+        kwargs["plugin_dirs"] = [str(Path(d).resolve()) for d in plugin_dirs]
+    _cli.run_acp_mode(**kwargs)
     return True
 
 

@@ -73,7 +73,7 @@ Mutual-exclusion rules (raise `ValueError` if violated):
 
 Opt-in subsystem semantics (defaults are `None` since 0.2.16):
 
-- `replay_config=None` — the `replay` block of `<wd>/.agentao/settings.json` is not read at construction time and no `ReplayManager` is attached: `agent.replay_manager` is `None` until `start_replay()` / `reload_replay_config()` creates one.
+- `replay_config=None` — the `replay` block of this project's settings (`~/.agentao/project_settings.json`) is not read at construction time and no `ReplayManager` is attached: `agent.replay_manager` is `None` until `start_replay()` / `reload_replay_config()` creates one.
 - `sandbox_policy=None` — `ToolRunner` runs shell commands without the macOS `sandbox-exec` wrapper.
 - `bg_store=None` — `check_background_agent` / `cancel_background_agent` are not registered, the chat loop's background-notification drain short-circuits, and the `run_in_background` field is **schema-level removed** from sub-agent tool definitions (the LLM cannot call a disabled feature). `/agent bg|dashboard|cancel|delete|logs|result` CLI subcommands short-circuit with a clear warning. Leave it `None` in a one-shot process, as `agentao run` does (0.5.6): background workers are daemon threads and die with it.
 - With a store, a finished background sub-agent's update reaches the parent only on its **next** turn, and the runtime never starts that turn itself. Either continue from the terminal `SubagentLifecycleEvent` on your own turn driver (recipe in `docs/reference/host-api.md`, *Continuing after a background sub-agent*), or let the model wait in-turn with `check_background_agent(agent_id, wait_seconds=…)` (0.5.6, at most 1800 s; cancelling the turn ends the wait, not the child).
@@ -91,7 +91,7 @@ def build_from_environment(
     ...
 ```
 
-CLI-style auto-discovery factory: reads `.env`, `LLM_PROVIDER`-prefixed env vars, `<wd>/.agentao/settings.json`, `~/.agentao/permissions.json` (project-scope file is intentionally not loaded — see [5.4](/en/part-5/4-permissions)), `<wd>/.agentao/mcp.json` + `~/.agentao/mcp.json` (user wins on name collision; project is add-only), memory roots; wires `bg_store`, `sandbox_policy` and `replay_config` (an explicit `None` disables each); constructs `Agentao` with the discovered values. **Caller-supplied `**overrides` win** over auto-discovered ones. A `~/.agentao/permissions.json` that exists but cannot be read or validated raises `agentao.embedding.PermissionConfigError` (fail closed). Step-by-step order: [2.2 Factory path](/en/part-2/2-constructor-reference#factory-path-build-from-environment). Raises `ValueError` on the same mutual-exclusion conflicts as the constructor (if `llm_client` is in `overrides`, the factory's discovered `api_key` / `base_url` / `model` are dropped before forwarding).
+CLI-style auto-discovery factory: reads `.env`, `LLM_PROVIDER`-prefixed env vars, this project's settings in `~/.agentao/project_settings.json` (a project `.agentao/settings.json` is never read), `~/.agentao/permissions.json` (project-scope file is intentionally not loaded — see [5.4](/en/part-5/4-permissions)), `<wd>/.agentao/mcp.json` + `~/.agentao/mcp.json` (user wins on name collision; project is add-only), memory roots; wires `bg_store`, `sandbox_policy` and `replay_config` (an explicit `None` disables each); constructs `Agentao` with the discovered values. **Caller-supplied `**overrides` win** over auto-discovered ones. A `~/.agentao/permissions.json` that exists but cannot be read or validated raises `agentao.embedding.PermissionConfigError` (fail closed). Step-by-step order: [2.2 Factory path](/en/part-2/2-constructor-reference#factory-path-build-from-environment). Raises `ValueError` on the same mutual-exclusion conflicts as the constructor (if `llm_client` is in `overrides`, the factory's discovered `api_key` / `base_url` / `model` are dropped before forwarding).
 
 ### Methods
 
@@ -303,7 +303,8 @@ Custom tool subclasses that need to read/write files should call `self._get_fs()
 | `unregister(name: str) -> bool` | Remove `name`; returns whether it existed. Pure dict op |
 | `get(name: str) -> Tool` | Raises `KeyError` with available-tools list |
 | `list_tools() -> list[Tool]` | |
-| `to_openai_format() -> list[dict]` | OpenAI function-calling schemas |
+| `to_openai_format(*, plan_mode=False, key=None, excluded=None) -> list[dict]` | OpenAI function-calling schemas, sorted by name. `key` is `(api_format, canonical base_url, model)`: MCP tools a verified rule says that endpoint refuses are left out (`excluded_names(key)`). `key=None`, the default, leaves out nothing. `excluded` passes names already decided instead |
+| `excluded_names(key) -> frozenset[str]` | MCP tools (origin `mcp`) the endpoint `key` refuses by a verified rule; empty for `None`. See [CLI › MCP](/en/cli/8-mcp-acp-plugins) |
 
 ### Capabilities (`agentao.capabilities`)
 

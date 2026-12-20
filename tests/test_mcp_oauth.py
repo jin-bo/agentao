@@ -42,6 +42,14 @@ from agentao.mcp.oauth import (
 from agentao.mcp.oauth_store import OAuthRecord, OAuthRuntime, RecordStore, canonical_server_url
 from tests.support.oauth_server import BASE, MCP_URL, SSE_URL, FakeLoginUI, FakeOAuthOrigin, patched
 
+
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
+
 CONFIG = {"url": MCP_URL, "timeout": 10}
 
 
@@ -139,7 +147,7 @@ class TestResolveOAuth:
             json.dumps({"mcpServers": {"x": {"url": MCP_URL, "oauth": {
                 "client_id": "c", "client_secret": "$AGENTAO_TEST_SECRET"}}}})
         )
-        configs = load_mcp_config(project_root=project, user_root=tmp_path / "home")
+        configs = load_mcp_config(project_root=project, user_root=tmp_path / "home", project_trust=_trusted(project))
         assert configs["x"]["oauth"]["client_secret"] == "s3cret"
 
 

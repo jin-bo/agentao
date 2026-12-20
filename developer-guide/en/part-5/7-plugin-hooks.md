@@ -318,7 +318,7 @@ Full field table: [4.2 AgentEvent · Replay observability events](/en/part-4/2-a
 
 The replay subsystem also records hook dispatches. By default it captures hook metadata (event name, rule count, outcome); the hook's `output_preview` field (a snippet of the command's stdout) is truncated.
 
-If you need full stdout in the replay log, flip the flag in `.agentao/settings.json`:
+If you need full stdout in the replay log, flip the flag in this project's `settings` in `~/.agentao/project_settings.json`:
 
 ```json
 {
@@ -365,6 +365,18 @@ This has a security consequence. If a `PreToolUse` hook is the **only** thing th
 - Add a `PreToolUse` rule with `"matcher": { "tool_name": "agent_*" }` that blocks or reviews delegation itself.
 
 This is a known limit, not a fix: sub-agent hook dispatch is not implemented.
+
+### Plugins under ACP {#plugins-under-acp}
+
+`agentao --acp` sessions load plugins the same way as the CLI and `agentao run` (0.5.28, #748). Each `session/new` and `session/load` loads your plugins, the project's plugins when that session trusts the project, and any `--acp --plugin-dir` directory. `--acp --no-plugins` turns this off. Every hook payload carries the ACP session id, including `PreToolUse` and `PostToolUse`.
+
+- **State shared across sessions.** `${CLAUDE_PLUGIN_DATA}` is per plugin, not per session, and an editor can run several sessions at once. A hook that keeps state must key it by `session_id`, as [recipe 5](#check-claims) does.
+- **Your own `agent_factory`.** A host that gives the ACP server its own factory gets no plugins. To load them, call `agentao.embedding.plugins.register.register_plugins(agent)` in the factory, after you decide the agent's project trust. Do not call `agent._adopt_session_id` there; the server binds the session id after the factory returns.
+- **Plugin MCP servers.** A plugin server whose name is taken by a configured server or by one of the client's `mcpServers` is not added, nor are the plugin's other servers; the plugin's hooks and skills still load. When a plugin adds a server, the session's MCP servers all restart once.
+
+### A hooks file that fails as a whole
+
+If a plugin's hooks configuration fails as a whole, the plugin load stops before anything is registered. A whole-file failure is a declared file that is missing, a file that is not valid JSON or whose top level is not an object, or an unknown or mismatched `contract`. The CLI does not start, the ACP session fails, and `agentao run` exits `1` (0.5.28, #760). A single skipped rule is still a warning, so hooks written for Claude Code keep loading. A plugin with hooks also stops the start when one of its skills or agents does not load (#761); a plugin without hooks that fails this way is skipped whole and the session goes on. Details: [configuration reference §11](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#11-plugin-hooks--hookshooksjson).
 
 ### Hook types that don't run
 
@@ -472,6 +484,57 @@ Reasoning models occasionally stop with an empty assistant message. Catch it wit
 ::: info PreCompact cannot prevent compaction
 Even if the hook returns `hook_blocking_error`, `outcome` is always `"allow"` — that's the observe-only contract. If you need "alert on overly frequent compaction", have the hook ship data to an external metrics system and let *that* trigger the alert. **Don't** expect the hook itself to stop compaction.
 :::
+
+### 5 · Check claims about test runs {#check-claims}
+
+An agent searches for a file with `find` and then says “All tests passed.” How can a plugin ask for a correction? The [check-claims example](https://github.com/jin-bo/agentao/tree/main/examples/check-claims) keeps a short record of the current turn. The plugin decides which claims to check.
+
+From the repository root on a POSIX system with Python 3.10+ on `PATH` as `python3`, run the offline test first. It scripts the model replies and uses real shell commands and hook processes. The second command loads the example for one interactive session.
+
+```bash
+uv run python -m pytest -q tests/test_check_claims_example.py
+uv run agentao --plugin-dir "$PWD/examples/check-claims"
+```
+
+For a configured model, you can also use `uv run agentao --plugin-dir "$PWD/examples/check-claims" run --prompt "Report which checks you ran."` Review the plugin before loading it. Each handler runs a local command.
+
+#### How the hooks share evidence
+
+The example uses the nested `claude-code@profile-1` format in [hooks.json](https://github.com/jin-bo/agentao/blob/main/examples/check-claims/hooks/hooks.json). Each handler runs the same [Python script](https://github.com/jin-bo/agentao/blob/main/examples/check-claims/check_claims.py) in a new process. It reads one JSON object from stdin.
+
+| Event | Action |
+|---|---|
+| `UserPromptSubmit` | Start an empty log for this session. A Stop reentry keeps the same log. |
+| `PostToolUse` | Classify the command in memory. Append one record with `call: "ok"` and a separate check result. |
+| `PostToolUseFailure` | Record `call: "error"` and `check: "unknown"`. Omit the error text. |
+| `Stop` | Compare `last_assistant_message` with the records. Ask once for a correction if evidence is missing. |
+
+A failing `pytest` can produce this record. The profile calls the shell tool `Bash`. The executor sees a normal return, while the shell reports the failure **after** stdout and stderr.
+
+```json
+{"tool_use_id":"call-1","tool_name":"Bash","kind":"test","call":"ok","check":"failed","summary":"Exit code: 1"}
+```
+
+This supports “I ran the tests.” It does not support “All tests passed.” A timeout, a launch error or a background start leaves the result unknown. A foreground `python -c` can support a claim about a code check. Only a recognized pytest command supports a claim about a test run.
+
+For “All tests passed,” the plugin uses the latest recognized pytest result in this turn. A passing rerun supersedes a failure. A later file search does not change the result. The plugin cannot tell whether the rerun covered the same tests.
+
+Compound commands such as `cd pkg && pytest` count as `other`. If this is the only run, the plugin asks for a correction even when pytest passed. Use a single command such as `pytest pkg` when it runs the same tests.
+
+On the first unsupported claim, the script writes a decision to stdout. The model gets the reason as a follow-up.
+
+```json
+{"decision":"block","reason":"This turn lacks evidence for your check claim. Correct the answer. Say what ran, what failed and what you could not verify."}
+```
+
+When `stop_hook_active` is true, the script lets the turn finish even if the model repeats the claim. A correction cannot retract text that a client already displayed.
+
+#### Storage and limits
+
+- The script hashes `session_id` for the filename under `$CLAUDE_PLUGIN_DATA/turns`. It creates the directory with mode `0700` and files with `0600`. It appends one JSON line per call. It never copies raw arguments, output or errors into the log.
+- The script deletes the log when it allows Stop or receives `SessionEnd`. At `SessionStart` it removes logs older than 24 hours. Use one active turn per session. The example relies on hook order and needs no `prompt_id`.
+- The detector recognizes a few English and Chinese phrases and simple pytest and Python commands. It can miss paraphrases, flag quotations or mistake an unrelated run for evidence. It cannot verify assertion counts. Adapt `command_kind` and `needs_correction` to your workload.
+- Denied calls, turn cancellations and sub-agent calls can leave no evidence. The profile omits `turn_end_reason`. Under ACP, install the plugin or pass `agentao --acp --plugin-dir examples/check-claims` ([Plugins under ACP](#plugins-under-acp)).
 
 ---
 

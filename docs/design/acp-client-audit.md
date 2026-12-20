@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.16"
+---
+
 # Agentao — `acp_client/` Subpackage Audit
 
 **Status:** Review record. Drafted 2026-07-23 from a June-grade four-dimension

@@ -18,6 +18,8 @@
 
 实时配置：`.agentao/mcp.json`（项目）和 `~/.agentao/mcp.json`（用户全局）。
 
+只有你信任了项目，项目文件才会加载（见[项目信任](/zh/cli/10-config-reference#project-trust)）。否则其中的 server 会被暂缓，名称记在 `agentao.log` 里。即使项目受信任，项目条目里的 `"trust": true` 也会被忽略：想让某个项目 server 的工具免确认，请在 `~/.agentao/permissions.json` 里写一条 allow 规则。
+
 ```json
 {
   "mcpServers": {
@@ -98,12 +100,17 @@ Use /mcp verbose [server] for config, auth, tools, resources and skills.
     • Auth: n/a (stdio)
     • Tools: create_issue, get_file_contents, search_code
     • Not offered to the model (tool filter or name clash): delete_repo
+    • Property names some model APIs refuse in mcp_github_search_code: /properties/$filter (other_char '$'; top level)
     • Resources: (not declared)
 ```
 
 - **Command**（参数按 shell 的方式加引号）或 **URL**，以及 **Cwd**。
 - **Auth**：`n/a (stdio)`、`Authorization header`、`off ("oauth": false)`，或 `OAuth: credentials stored` / `no credentials stored` / `login required — run /mcp login <name>`。"credentials stored" 只表示有凭据记录，不代表令牌仍然有效；连接是否正常看上面的摘要行。
-- **Tools** 列出模型能调用的全部工具。server 提供了但本会话没有注册的工具（被工具过滤、名字冲突）单独列出。
+- **Tools** 列出模型能调用的全部工具。server 提供了但本会话没有注册的工具（被工具过滤、名字冲突）单独列出，在当前端点上不提供的工具也单独列出（见下）。
+- **Property names some model APIs refuse**：输入 schema 里有 `[A-Za-z0-9_.-]{1,64}` 以外属性名的工具，每个一行，列出每个名字的 JSON Pointer 路径和原因（`other_char` 附具体字符、`non_ascii`、`too_long`、`empty`），每个工具最多五条，并注明每个名字的位置：`top level`（直接位于 schema 的 `properties`）、`nested`（位于嵌套对象的 `properties`）或 `elsewhere`（`$defs`、`items`、组合关键字）。有的服务商会因为顶层的一个这样的名字拒绝整个请求，哪怕模型并不调用这个工具；请求因工具 schema 错误失败时，先看这里。名字都在顶层以下的工具，以暗色列为 **Property names below the top level**：目前唯一探测过的 API（Anthropic）接受嵌套对象 `properties` 里的这类名字，其他位置未经测试。在没有已证实规则的端点上，这只是报告，工具照常提供；`agentao.log` 里有同样的警告。嵌套太深、无法检查的 schema 显示 `schema not checked`。
+- **Not offered on this endpoint**：用于有已证实规则的端点（目前只有一个：`https://api.anthropic.com` 上的 `anthropic-messages`、模型 `claude-sonnet-5-5`，它的 API 拒绝顶层的这类名字）。带有被规则拒绝的名字的工具，在那里不放进任何请求；模型仍然调用它时，会得到"该端点不提供此工具"的结果。这一行写明规则（`other_char '$'` 等）和证实日期。每个名字再注明 `refused on this endpoint`、`accepted on this endpoint`（往下一层对象，探测证实接受）或 `not verified on this endpoint`。仍然提供、但有未经验证的顶层名字的工具，列为 **Top-level property names not verified on this endpoint**；其他仍然提供的工具以暗色列为 **Property names in …**。工具仍然注册着：换一个模型或端点就会重新提供。
+
+不提供的工具集合发生变化时（启动时、`/model` 或 `/provider` 之后、server 刷新工具列表之后），CLI 每次变化只打印一次 `MCP: 2 tools unavailable on this endpoint. Run /mcp verbose for details.` 或 `MCP: 2 tools are available again.`。`agentao.log` 里写明是哪些工具。server 移除的工具不会被提示为恢复可用；`extra_body` 自行提供 `tools` 期间，两种提示都不会出现。
 - **Resources** 和 **Resource templates**（各列前 10 个）。列资源会向每个已连接且声明了资源的 server 发请求，所以这个视图比 `/mcp list` 慢。一个 server 失败只在它自己那一行显示。
 - **Skills**（开启了 `"skills": true` 的 server）：列出全部 skill，按本会话状态标上 `(active)` 或 `(disabled)`，无法加载的标 `(unavailable: …)`。
 
@@ -215,6 +222,7 @@ server 的工具在连接时就固定了，除非它设置了 `"refresh_tools": 
 要点：
 
 - **只有项目级。** 没有用户全局的 `~/.agentao/acp.json`。
+- **只加载受信任项目的服务器**（见[项目信任](/zh/cli/10-config-reference#project-trust)）。未受信任项目的服务器不会被列出、路由或启动。每次重新加载 `acp.json` 都会重新判断。
 - **不会自己启动。** CLI 在第一次 `/acp` 命令或第一条被路由的消息时才读 `acp.json`，启动时不读。`autoStart` 为 `true` 也不会让 CLI 拉起服务器。第一次 `/acp start` 或 `/acp send` 才启动它，`/acp send` 还会顺带建立连接。
 - **改动会被读到。** `acp.json` 变了之后，下一条被路由的消息会重新加载它。
 - **回复单独存放。** 服务器的输出进 ACP inbox 并显示在屏幕上，永远不进主 agent 的对话。
@@ -364,7 +372,6 @@ Pending interactions: 1
 
 ```text
 > @reviewer check the latest diff
-> reviewer: check the latest diff
 > 让 reviewer 检查最新的 diff
 > 请 reviewer 检查最新的 diff
 ```
@@ -372,9 +379,11 @@ Pending interactions: 1
 CLI 打印 `ACP Delegation → reviewer`，然后与 `/acp send` 完全一样地执行这一轮，权限和输入请求同样内联处理。
 
 - **只匹配已配置的名字。** 未知名字会作为普通消息交给主 agent。名字有重叠时取最长的（`qa.bot` 优先于 `qa`）。
-- **`让` / `请` 后面要有空格**再接名字，这样 `请问…` 这类普通中文不会被路由。冒号形式也接受全角 `：`。
+- **`让` / `请` 后面要有空格**再接名字，这样 `请问…` 这类普通中文不会被路由。
+- **`name: task` 不会被路由。** 这种写法在普通文字里很常见（`Note: …`），而所有 ACP 服务器的名字都来自项目的 `acp.json`，名字像普通单词的服务器会截走普通消息。请用 `@name task`。
+- **被暂缓的服务器。** 发给未受信任项目服务器的消息不会交给主 agent：CLI 会说明该服务器已被暂缓。每次发送任务、`/acp start`、`/acp restart` 和 `/acp login` 都会重新判断信任，所以撤销信任后，之前启动的服务器不会再收到新任务；`/acp stop` 仍可结束它。
 - **没有任务就不发。** 名字后面没有任务文本时，只打印用法提示。
-- **`acp.json` 坏了怎么办。** `@`、`让`、`请` 三种形式会打印加载错误并吞掉这条消息，免得你的委派意图误交给主 agent。`name:` 形式在普通文字里很常见（`Note: …`），所以只警告一次，然后交给主 agent。
+- **`acp.json` 坏了怎么办。** `@`、`让`、`请` 三种形式会打印加载错误并吞掉这条消息，免得你的委派意图误交给主 agent。
 - **主 agent 看不到结果。** 路由的含义是“把这一轮交给那个服务器”，而不是“告诉主 agent”。回复留在 ACP inbox 里。
 
 路由不靠猜，只认上面这几种前缀。（曾有一个把服务器结果推进主对话的设计，在发布前就放弃了。）源码：[`agentao/acp_client/router.py`](https://github.com/jin-bo/agentao/blob/main/agentao/acp_client/router.py)。
@@ -441,6 +450,8 @@ ACP interactions: 1 pending
 
 `/plugins`（别名 `/plugin`）显示当前工作目录下加载了哪些 hook 插件。
 
+只有你信任了项目，项目的插件（`.agentao/plugins/`）和它的 `plugins_config.json` 才会加载（见[项目信任](/zh/cli/10-config-reference#project-trust)）。未受信任项目的插件不能替换或重新启用你自己的插件。
+
 插件是外部 Python 包，hook 进 agent 的生命周期事件：
 
 - `UserPromptSubmit` — 在 agent 看到新用户消息之前
@@ -490,14 +501,14 @@ Hooks loaded at startup: 2 rule(s)
 Hook parser warnings at startup (skipped entries and notes):
   - [audit] (hooks) Unsupported hook event 'NotARealEvent' — skipped
 
-Plugins not loaded (their hooks are absent):
+Plugins not loaded:
   - broken (/repo/.agentao/plugins/local/broken)
       skill resolution error: [broken] Command 'x' has neither 'source' nor 'content'
 ```
 
 - 每条 hook 显示事件、matcher、类型，以及插件名和根目录。命令、参数、prompt 和 URL 一律不显示。原因文本经过密钥脱敏。
 - *Hook parser warnings* 列出解析器拒收的 hook 条目（不支持的事件或 hook 类型、格式错误的条目），以及它对保留条目的提示（使用默认超时、matcher 按字面文本比较）。
-- *Plugins not loaded* 列出技能或子 Agent 解析、注册失败的插件，它们的 hook 都不会加载。其后是插件发现阶段的错误和警告。
+- *Plugins not loaded* 列出不带 hook、而技能或子 Agent 解析、注册失败的插件。这类插件整体不加载：技能、子 Agent、MCP 服务器和 hook 都没有。**带** hook 的插件同样失败时不会出现在这里，而是会话直接无法启动（0.5.28，#761）。其后是插件发现阶段的错误和警告。
 - 打开这个视图不会触发 hook，也不读文件。磁盘上的改动要重启后才显示。
 
 ### 什么时候用

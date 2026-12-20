@@ -2,7 +2,10 @@
 
 Pulls in everything ``Agentao.__init__`` used to read implicitly:
 
-- ``.env`` via :func:`dotenv.load_dotenv`
+- ``~/.env`` into ``os.environ`` (:func:`agentao._env.load_user_env`), and
+  the project root's ``.env`` (trusted project only) into this session's
+  own environment mapping (:func:`agentao._env.session_env`), never into
+  ``os.environ``: the LLM settings and MCP ``${VAR}`` references read it
 - ``LLM_PROVIDER`` and provider-prefixed env vars
 - ``working_directory or Path.cwd()`` resolved to absolute
 - ``~/.agentao/permissions.json`` (project-scope file is intentionally
@@ -26,7 +29,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional
 
-from .._env import safe_load_dotenv
+from .._env import load_user_env, session_env
 
 if TYPE_CHECKING:
     from ..agent import Agentao
@@ -35,14 +38,14 @@ logger = logging.getLogger(__name__)
 
 
 def _load_settings(wd: Path) -> Dict[str, Any]:
-    # The same reader as the CLI and replay, so a file whose top level is not
-    # an object warns here too instead of being dropped silently.
-    from ..replay.config import _read_settings
+    # This project's settings, saved on the user's side
+    # (``~/.agentao/project_settings.json``). The project's own
+    # ``.agentao/settings.json`` is never read (design §5.3).
+    from ..project_settings import load_project_settings
 
-    path = wd / ".agentao" / "settings.json"
-    data, problem = _read_settings(path)
+    data, problem = load_project_settings(wd)
     if problem is not None:
-        logger.warning("Ignoring %s: %s", path, problem)
+        logger.warning("Ignoring project settings: %s", problem)
     return data
 
 
@@ -161,6 +164,7 @@ def build_from_environment(
     working_directory: Optional[Path] = None,
     *,
     resolved_llm: Optional[Mapping[str, Any]] = None,
+    environment: Optional[Mapping[str, str]] = None,
     **overrides: Any,
 ) -> "Agentao":
     """Build an :class:`Agentao` instance from the surrounding environment.
@@ -185,7 +189,9 @@ def build_from_environment(
             refused, as by ``Agentao`` itself. ``bg_store``,
             ``sandbox_policy`` and ``replay_config`` default to the
             interactive CLI's wiring (``replay_config`` from the ``replay`` block of
-            ``.agentao/settings.json``); an explicit ``None`` disables each.
+            this project's settings in ``~/.agentao/project_settings.json``;
+            a project's own ``.agentao/settings.json`` is not read); an
+            explicit ``None`` disables each.
         resolved_llm: LLM kwargs the caller already resolved (the
             :func:`discover_llm_kwargs` shape). When given, the factory
             neither loads a ``.env`` into ``os.environ`` nor reads LLM
@@ -194,6 +200,15 @@ def build_from_environment(
             write to the shared environment would carry one project's
             credentials into the next (see
             :mod:`agentao.embedding.llm_config`). ``overrides`` still win.
+        environment: The session's environment, already loaded by the
+            caller: the CLI and ``agentao run`` pass the process environment
+            their own ``load_env_files`` produced. When given, no ``.env``
+            is read again: the LLM settings and MCP ``${VAR}`` references
+            read this mapping (copied), so one construction resolves the
+            project's ``.env`` once. ``None`` (default): the factory resolves
+            the session's own (``~/.env`` into ``os.environ``, a trusted
+            project's ``.env`` layered into a mapping of the session's,
+            :func:`agentao._env.session_env`).
 
     Returns:
         A fully-constructed :class:`Agentao` instance bound to
@@ -214,13 +229,27 @@ def build_from_environment(
 
     wd = (working_directory or Path.cwd()).expanduser().resolve()
 
+    # One project trust decision for the session, before anything of the
+    # project is read; the root is found as the CLI finds it, by walking up
+    # from ``wd`` (design project-trust-gate.md §5.0). The agent and every
+    # loader below share it.
+    # ``"record"`` by default: the user's saved decision; ``"trusted"`` /
+    # ``"untrusted"`` decide for this session at the resolved root.
+    from ..trust import resolve_project_root, session_decision
+
+    project_trust = session_decision(
+        overrides.get("project_trust"), resolve_project_root(wd),
+        default="record", caller="build_from_environment()",
+    )
+    overrides["project_trust"] = project_trust
+
     permission_engine = overrides.pop("permission_engine", None)
     # ``Agentao(permission_mode=)`` builds a rule-less engine and refuses an
     # explicit one — but this factory always passes one, so forwarding the
     # key would raise for a caller who supplied only the mode. Apply it to
     # the file-loaded engine instead: dropping the user's permission rules
     # for a preset would be the fail-open reading. Parsed here so a bad
-    # mode fails before ``settings.json`` is read, the ``.env`` is loaded
+    # mode fails before the project settings are read, the ``.env`` is loaded
     # into ``os.environ``, or the stores are opened. With an explicit engine
     # the pair is refused here too, for the same reason: ``Agentao`` would
     # refuse it only after the memory stores and the background store were
@@ -238,12 +267,19 @@ def build_from_environment(
 
     settings = _load_settings(wd)
 
-    if resolved_llm is None:
-        dotenv_path = wd / ".env"
-        if dotenv_path.is_file():
-            safe_load_dotenv(dotenv_path)
-        else:
-            safe_load_dotenv()
+    # The session's environment: the project root's ``.env`` for a trusted
+    # project, then ``~/.env``; never an upward search. Only ``~/.env``, the
+    # same in every project, goes into ``os.environ``. The project's file is
+    # layered into a mapping of this session's, so agents built in one
+    # process for different projects never see each other's variables
+    # (design §6.3). A host's ``llm_config`` is a session already resolved
+    # (ACP): no ``.env`` is read for it.
+    env: Optional[Dict[str, str]] = None
+    if environment is not None:
+        env = dict(environment)  # the caller's load already resolved the files
+    elif resolved_llm is None:
+        load_user_env()
+        env = session_env(project_trust)
 
     # Skip env-driven LLM discovery when the caller supplies a pre-built
     # ``llm_client``: those env values are unused on that path, and a
@@ -254,7 +290,7 @@ def build_from_environment(
     elif resolved_llm is not None:
         discovered_llm = dict(resolved_llm)
     else:
-        discovered_llm = discover_llm_kwargs()
+        discovered_llm = discover_llm_kwargs(env)
 
     ur = user_root()
     # One record through this root, so the shell block travels with the rules instead of
@@ -285,7 +321,7 @@ def build_from_environment(
         overrides["bg_store"] = BackgroundTaskStore(persistence_dir=wd)
     if "sandbox_policy" not in overrides:
         overrides["sandbox_policy"] = SandboxPolicy(project_root=wd)
-    # Replay: the ``replay`` block of settings.json is read only when the
+    # Replay: the ``replay`` block of the project settings is read only when the
     # key is absent. An explicit value, ``None`` included, goes to
     # ``Agentao(replay_config=)`` as given, so ``None`` disables replay like
     # the subsystems above. ``Agentao`` builds the manager either way; this
@@ -306,8 +342,10 @@ def build_from_environment(
     # ``mcp.json`` files (``tooling/mcp_tools.py``).
     if "mcp_registry" not in overrides and "mcp_manager" not in overrides:
         overrides["mcp_registry"] = FileBackedMCPRegistry(
-            project_root=wd,
+            project_root=project_trust.project_root,
             user_root=user_root(),
+            project_trust=project_trust,
+            env=env,
         )
 
     memory_manager = overrides.pop("memory_manager", None)

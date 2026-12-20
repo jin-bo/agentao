@@ -1,3 +1,8 @@
+---
+status: partial
+shipped_in: "0.4.16"
+---
+
 # ACP Server — Standard-Conformance Gap Review
 
 **Status:** Review record. Drafted 2026-06-18 from a file-by-file read of the

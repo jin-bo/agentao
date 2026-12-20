@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.23"
+---
+
 # Session-lifecycle hook values — codex #44349 against agentao's three surfaces
 
 > **⚠️ Everything described here is implemented.** §1 was a priority ordering of findings; it is now

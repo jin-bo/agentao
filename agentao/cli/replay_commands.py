@@ -5,7 +5,7 @@ dispatch and argument parsing; formatting lives in the render module.
 
 Subcommands:
 - ``/replay`` / ``/replay list`` — list recorded instances (with status header)
-- ``/replay on`` / ``/replay off`` — toggle recording (persisted to settings.json)
+- ``/replay on`` / ``/replay off`` — toggle recording (saved in ``~/.agentao/project_settings.json``)
 - ``/replay show <id> [--raw|--turn <tid>|--kind <k>|--errors]`` — render events
 - ``/replay tail <id> [n]`` — flat tail of last N events
 - ``/replay prune`` — delete instances beyond ``replay.max_instances``

@@ -409,8 +409,6 @@ class LLMClient(_LoggingMixin):
         # message, and the system prompt, so the next request logs only what is
         # new or rewritten, and a diff of the system prompt (#635).
         self._log_channels: Dict[str, Any] = {}
-        # Track tools hash to avoid logging unchanged tool lists repeatedly
-        self._last_tools_hash: Optional[int] = None
 
         # What the provider's Models API says about ``self.model``, when the
         # wire has one and the endpoint implements it (``anthropic-messages``:

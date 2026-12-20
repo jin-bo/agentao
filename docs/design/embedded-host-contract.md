@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.3.1"
+---
+
 # Embedded Harness Contract
 
 **Status:** Design record. Decision captured 2026-04-30. Implementation: **0.3.1**,

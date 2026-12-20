@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # Codex Subagent V2 与 Agentao Subagent 对照
 
 > **⚠️ 本文仅为分析记录，暂不实施。** 第 1 节的「P1 / 观察 / 不建」是**分析结论的优先级排序**，不是工单：

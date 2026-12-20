@@ -74,7 +74,7 @@ The flags can go anywhere in the line. All other words are the objective.
 `max_iterations` caps the inner tool-call loop *inside one turn*. `--turns` caps the *outer* number of `chat()` calls that the goal loop makes. The two are independent.
 :::
 
-If you omit a cap, the default from `.agentao/settings.json` applies (see [Settings](#settings)). `--unbounded` turns off both defaults.
+If you omit a cap, the default from your settings for this project applies (see [Settings](#settings)). `--unbounded` turns off both defaults.
 
 The loop checks the budget **before** each turn. A turn that has started always finishes, so a long turn can run past the time cap. The wrap-up turn runs after the cap trips and does not count as a turn.
 
@@ -117,7 +117,7 @@ Who sets each status:
 
 ## Settings
 
-Set the defaults in `.agentao/settings.json`:
+Set the defaults in this project's `settings` in `~/.agentao/project_settings.json` (a project's own `.agentao/settings.json` is not read):
 
 ```jsonc
 "goal": {

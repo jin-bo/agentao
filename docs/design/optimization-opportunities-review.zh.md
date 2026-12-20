@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.12"
+---
+
 # Agentao — 优化机会评审
 
 **状态：** 评审记录。2026-06-19 起草，基于对 `agentao` 运行时、打包、CLI/ACP

@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # Agentao — Refactor Audit & Reverse Review (2026-07)
 
 **Status:** Review record. Drafted 2026-07-24/25 from a full-tree refactor audit

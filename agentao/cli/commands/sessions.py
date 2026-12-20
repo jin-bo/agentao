@@ -207,7 +207,7 @@ def _drop_session_grant(cli: AgentaoCLI):
     The grant belongs to the conversation it was given in, and a resumed one
     is another conversation. The mode restored is the one in force when "2"
     was pressed (``cli/transport.py`` records it), else the saved mode: the
-    grant is never written to ``settings.json``, which is not touched here.
+    grant is never saved to the project settings, which are not touched here.
 
     Inside ``/plan`` the grant can be in two places, and both are dropped:
     held for plan exit (``pre_plan_allow_all``), and live (``allow_all_tools``,
@@ -232,7 +232,7 @@ def _drop_session_grant(cli: AgentaoCLI):
     if live:
         cli.allow_all_tools = False
         cli.current_mode = before
-        # Not ``_apply_mode``: that would write ``settings.json``. Inside
+        # Not ``_apply_mode``: that would save the mode. Inside
         # ``/plan`` the engine goes back to the PLAN preset.
         engine_mode = PermissionMode.PLAN if plan_active else before
         apply_permission_mode(cli.agent, engine_mode, cause="cli-resume")
@@ -311,6 +311,13 @@ def resume_session(
         # (``docs/reference/configuration.md`` §11).
         console.print(f"\n[error]Could not resume session: {e}[/error]\n")
         return
+
+    # A session-only project trust grant does not pass to another session
+    # (design §4): ask before anything of the current session is replaced.
+    if not at_launch:
+        from .trust import confirm_session_switch
+        if not confirm_session_switch(cli):
+            return
 
     # The load succeeded, so the outgoing session is really ending. Fired here,
     # before any state is replaced, so the event still describes the session

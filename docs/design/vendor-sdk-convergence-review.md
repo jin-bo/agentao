@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # Vendor-SDK Convergence — Path A Re-examination Trigger Review
 
 **Status:** Strategic review record. Drafted 2026-06-18 after a June-2026 competitive

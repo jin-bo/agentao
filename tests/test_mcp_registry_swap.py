@@ -23,6 +23,14 @@ from agentao.capabilities import (
 from agentao.mcp.config import McpServerConfig
 
 
+def _trusted(root):
+    """A session-only grant for ``root``: the project's MCP servers load (and
+    no trust record is written)."""
+    from agentao.trust import decide
+
+    return decide(root, mode="trusted")
+
+
 @pytest.fixture
 def stub_llm_env(monkeypatch):
     """Provide stub credentials so LLMClient construction succeeds."""
@@ -39,7 +47,7 @@ def stub_llm_env(monkeypatch):
 
 class TestFileBackedMCPRegistry:
     def test_returns_empty_when_no_files(self, tmp_path):
-        reg = FileBackedMCPRegistry(project_root=tmp_path)
+        reg = FileBackedMCPRegistry(project_root=tmp_path, project_trust=_trusted(tmp_path))
         assert reg.list_servers() == {}
 
     def test_reads_project_file(self, tmp_path):
@@ -48,7 +56,7 @@ class TestFileBackedMCPRegistry:
         (cfg_dir / "mcp.json").write_text(
             '{"mcpServers": {"alpha": {"command": "echo", "args": []}}}'
         )
-        reg = FileBackedMCPRegistry(project_root=tmp_path)
+        reg = FileBackedMCPRegistry(project_root=tmp_path, project_trust=_trusted(tmp_path))
         servers = reg.list_servers()
         assert "alpha" in servers
         assert servers["alpha"]["command"] == "echo"
@@ -81,7 +89,7 @@ class TestFileBackedMCPRegistry:
         cfg_dir.mkdir()
         cfg_path = cfg_dir / "mcp.json"
         cfg_path.write_text('{"mcpServers": {"v1": {"command": "x"}}}')
-        reg = FileBackedMCPRegistry(project_root=tmp_path)
+        reg = FileBackedMCPRegistry(project_root=tmp_path, project_trust=_trusted(tmp_path))
         assert "v1" in reg.list_servers()
         cfg_path.write_text('{"mcpServers": {"v2": {"command": "y"}}}')
         servers = reg.list_servers()

@@ -54,7 +54,7 @@ uv run ruff check .                  # Lint gate — required CI check
 cp .env.example .env       # Edit with OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL
 ```
 
-[docs/reference/configuration.md](docs/reference/configuration.md) gives the paths, schema, defaults and precedence of every config file: `.env`, `.agentao/settings.json`, `permissions.json`, `mcp.json`, `acp.json`, `skills_config.json`, `AGENTAO.md` and the memory DBs.
+[docs/reference/configuration.md](docs/reference/configuration.md) gives the paths, schema, defaults and precedence of every config file: `.env`, the user's project settings (`~/.agentao/project_settings.json`; a project `.agentao/settings.json` is never read), `permissions.json`, `mcp.json`, `acp.json`, `skills_config.json`, `AGENTAO.md` and the memory DBs.
 
 ## Architecture
 
@@ -130,7 +130,7 @@ Use `/mode read-only | workspace-write | full-access` to change modes. To enter 
 - It emits `READONLY_MODE_CHANGED` (only on a real flip), then `PERMISSION_MODE_CHANGED`.
 - A new entry path must call this helper. Never call `engine.set_mode` alone, because it records nothing.
 
-Callers and their `cause`: `/mode` (`cli/app.py::_apply_mode`, `"cli"`), leaving plan mode (`_apply_mode(cause="cli-plan-exit")`), ACP `session/set_mode` (`"acp"`), `agentao run` (`"run"`), `/plan` entering plan mode (`"cli-plan"`), the answer "2" at a confirmation prompt (`"cli-allow-all"`), approving a plan (`"cli-plan-implement"`), `/clear` and `/new` (`_apply_mode(cause="cli-reset")`), `/sessions resume` ending that grant (`"cli-resume"`). `/plan` entering plan mode, the answer "2", approving a plan and `/sessions resume` do not use `_apply_mode`, because they must not write `settings.json`. `/permission` names the last cause as the mode's source (#668), so a new entry path needs its own cause.
+Callers and their `cause`: `/mode` (`cli/app.py::_apply_mode`, `"cli"`), leaving plan mode (`_apply_mode(cause="cli-plan-exit")`), ACP `session/set_mode` (`"acp"`), `agentao run` (`"run"`), `/plan` entering plan mode (`"cli-plan"`), the answer "2" at a confirmation prompt (`"cli-allow-all"`), approving a plan (`"cli-plan-implement"`), `/clear` and `/new` (`_apply_mode(cause="cli-reset")`), `/sessions resume` ending that grant (`"cli-resume"`). `/plan` entering plan mode, the answer "2", approving a plan and `/sessions resume` do not use `_apply_mode`, because they must not save the mode. `/permission` names the last cause as the mode's source (#668), so a new entry path needs its own cause.
 
 **Exception: a starting state emits nothing.**
 - `Agentao(permission_mode=...)` and `build_from_environment(permission_mode=...)` go through `_set_initial_permission_mode`.
@@ -280,7 +280,7 @@ Data types:
 
 `ReplayManager` (`agentao/replay/manager.py`) records turns to `.agentao/replays/*.jsonl`.
 - Replay is **outside** the `Agentao` core. It subscribes to `TURN_BEGIN` / `TURN_END` from the transport.
-- Configure it in `.agentao/settings.json :: replay.{enabled, max_instances}` or with `/replay on|off`.
+- Configure it in the project's entry in `~/.agentao/project_settings.json :: replay.{enabled, max_instances}` or with `/replay on|off`. A project's own `.agentao/settings.json` is never read (`project_settings.py`, trust design §5.3).
 - Guide: `developer-guide/en/part-6/6-observability.md` (session replay) and `developer-guide/en/cli/9-replay-output.md` (`/replay`).
 
 ### Plugin hooks

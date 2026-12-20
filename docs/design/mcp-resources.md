@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.5.10"
+---
+
 # MCP Resources — Design
 
 **Status:** **Implemented (2026-10-03), shipped in 0.5.10** — rev 3.4 as written, with D2 and D3 taken as

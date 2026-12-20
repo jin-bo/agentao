@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # pi-mono OpenAI-compatible stream fix (v0.73.1 / Unreleased)
 
 **Status:** Reference + agentao-side gap analysis. Drafted 2026-05-08 after reviewing four upstream commits in `../pi-mono` between v0.73.0 and v0.74.0.

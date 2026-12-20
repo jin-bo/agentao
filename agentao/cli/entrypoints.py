@@ -6,7 +6,7 @@ import atexit
 import os
 import sys
 from pathlib import Path
-from typing import Optional, TYPE_CHECKING
+from typing import List, Optional, TYPE_CHECKING
 
 from dotenv import load_dotenv
 from rich.panel import Panel
@@ -167,7 +167,39 @@ def run_init_wizard() -> None:
         f"[dim].env written with [bold]{provider}[/bold] configuration.[/dim]"
     )
     console.print()
-    console.print("  Run [bold cyan]agentao[/bold cyan] to start.\n")
+    console.print("  Run [bold cyan]agentao[/bold cyan] to start.")
+    for line in _init_env_note(Path.cwd()):
+        console.print(line)
+    console.print()
+
+
+def _init_env_note(cwd: Path) -> List[str]:
+    """When the ``.env`` that ``agentao init`` wrote in ``cwd`` loads, one
+    case of three (design §6.3, §6.13): it is ``~/.env`` (always); it is not
+    at the project root (never: only the root's is read); else once the
+    project is trusted."""
+    from rich.markup import escape
+
+    from ..trust import is_user_home, resolve_project_root
+
+    if is_user_home(cwd):
+        return ["  [dim]This is your ~/.env: it loads in every project.[/dim]"]
+    root = resolve_project_root(cwd)
+    try:
+        at_root = os.path.samefile(root, cwd)
+    except OSError:
+        at_root = False
+    if not at_root:
+        return [
+            f"[warning]This directory is inside the project at {escape(str(root))}: "
+            "only that root's .env loads, so this one never does. Move it there, "
+            "or its keys to ~/.env.[/warning]"
+        ]
+    return [
+        "  [dim]This .env loads once you trust this directory: agentao asks at\n"
+        "  its next start ([bold]agentao trust allow[/bold] for scripts). Keys\n"
+        "  for every project can go in ~/.env instead.[/dim]"
+    ]
 
 
 def entrypoint():
@@ -201,8 +233,20 @@ def entrypoint():
             "agentao: --stdio requires --acp (no other transport mode uses stdio)\n"
         )
         sys.exit(2)
+    if getattr(args, "no_plugins", False):
+        sys.stderr.write(
+            "agentao: --no-plugins requires --acp (other modes load the plugins "
+            "you installed; remove one to stop it)\n"
+        )
+        sys.exit(2)
+    if getattr(args, "trust_project_roots", None):
+        sys.stderr.write(
+            "agentao: --trust-project PATH requires --acp; `agentao run --trust-project` "
+            "trusts one run, and `agentao trust allow` saves the decision\n"
+        )
+        sys.exit(2)
 
-    if extras and args.subcommand not in ("run", "doctor", "mcp", "config"):
+    if extras and args.subcommand not in ("run", "doctor", "mcp", "config", "trust"):
         # The interactive session, ``-p``, ``init``, ``plugin`` and ``skill``
         # would otherwise start with the leftover ignored: a typo
         # (``-p hi --jsno``) ran the turn anyway. The four automation
@@ -245,6 +289,12 @@ def entrypoint():
             parser.error("unrecognized arguments: " + " ".join(extras))
         from .mcp_auth import handle_mcp_subcommand
         sys.exit(handle_mcp_subcommand(args))
+    elif args.subcommand == "trust":
+        if extras:
+            sys.stderr.write("agentao trust: unrecognized arguments: " + " ".join(extras) + "\n")
+            sys.exit(2)
+        from .trust_ui import handle_trust_subcommand
+        sys.exit(handle_trust_subcommand(args))
     elif args.subcommand == "config":
         if extras:
             sys.stderr.write(

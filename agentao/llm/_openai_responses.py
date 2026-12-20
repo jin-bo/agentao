@@ -54,7 +54,7 @@ from ._retry import (
 )
 from ._stream_response import OPENAI_REASONING_ITEMS, _StreamAccumulator
 from ._tool_ids import compose_tool_id, split_tool_id  # noqa: F401 — re-exported; tests and docs name them here
-from ._usage import positive_int
+from ._usage import positive_int, stated_count
 
 if TYPE_CHECKING:  # pragma: no cover - import-time only
     from .client import LLMClient
@@ -486,6 +486,12 @@ class _Usage:
         self.completion_tokens = positive_int(getattr(usage, "output_tokens", None))
         self.total_tokens = self.prompt_tokens + self.completion_tokens
         details = getattr(usage, "input_tokens_details", None)
+        # Recorded before ``positive_int`` turns a missing count into 0
+        # (``cache_token_reports``).
+        self.cache_read_tokens_reported = stated_count(getattr(details, "cached_tokens", None))
+        self.cache_creation_tokens_reported = stated_count(
+            getattr(details, "cache_write_tokens", None),
+        )
         self.prompt_tokens_details = _PromptTokensDetails(
             positive_int(getattr(details, "cached_tokens", None)),
             positive_int(getattr(details, "cache_write_tokens", None)),
@@ -684,10 +690,9 @@ class OpenAIResponsesAdapter:
                 if cancellation_token and cancellation_token.is_cancelled:
                     break
                 kind = getattr(event, "type", None)
-                if kind == "response.created":
-                    model = getattr(event.response, "model", None)
-                    if isinstance(model, str) and model:
-                        acc.response_model = model
+                if kind in ("response.created", "response.in_progress", "response.queued"):
+                    # Each carries the whole response, and with it the model.
+                    acc.note_model(getattr(event.response, "model", None))
                 elif kind in ("response.output_text.delta", "response.refusal.delta"):
                     # A refusal is the model's visible answer, not a failure.
                     if event.delta:
@@ -743,6 +748,9 @@ class OpenAIResponsesAdapter:
                     # events and fills what they left out.
                     for item in getattr(event.response, "output", None) or []:
                         self._note_reasoning(reasoning, item)
+                    # The terminal response names the model too, and some
+                    # servers name it only here; it wins over ``created``.
+                    acc.note_model(getattr(event.response, "model", None))
                     self._finish(acc, event.response, streamed_text, on_text_chunk)
                 elif kind == "response.failed":
                     response = event.response

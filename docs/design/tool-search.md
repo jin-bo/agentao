@@ -1,3 +1,7 @@
+---
+status: deferred
+---
+
 # Tool Search: Deferred-Loading Tool Discovery
 
 **Status:** Design draft. Decision captured 2026-05-24. Implementation deferred
@@ -6,6 +10,8 @@ a second reference implementation — it does *not* change the decision, and its
 driver is provider-led rather than tool-list bloat, so it is not a second
 instance of the trigger. **Measured 2026-10-03** (see *Measurement* below): the
 cost is now known for a six-server setup; no trigger has been observed.
+**Selection measured 2026-12-17** (M3 first look, *Selection accuracy* below): no
+wrong first tool on two models at up to 90 tools; trigger 2 still not met, M4 deferred.
 **Corrected 2026-10-05:** activation model (c) was described as unavailable on
 "agentao's single chat-completions path". That stopped being true in 0.5.3,
 which added the `anthropic-messages` and `openai-responses` wires; §4 and *A
@@ -351,9 +357,52 @@ What this means against the 200,000-token default window:
 Against the triggers below: (1) is not met. The six-server setup has more than
 30 MCP tools and a measurable cost, but it is a constructed one; no real embed
 has reported it (issue search, 2026-10-03), and the maintainer's projects on the
-machine where this was measured configure no MCP servers. (2) is not measured; it needs an eval against a real
-model. (3) is not met; agentao has no plugin tool registration. The decision
+machine where this was measured configure no MCP servers. (2) was not measured then; M3 (2026-12-17,
+below) observed no selection error. (3) is not met; agentao has no plugin tool registration. The decision
 stays as it is. These numbers are what a report under (1) can be compared to.
+
+### Selection accuracy, M3 first look (2026-12-17)
+
+Trigger 2, measured with [tool-selection-eval](tool-selection-eval.md) stage M3:
+5 runs per cell × 3 tiers × 2 languages (en, zh) = 30 runs per model, one task
+(sum one customer's invoices), contract `description`, wire
+`openai-completions`, the provider's default temperature. agentao
+`main@7dee56ae`, dataset hash `4664448f…5983c`. Each model is its own
+experiment; the two are never pooled. Two numbers in one cell are en / zh.
+
+| Model (endpoint host) | Tier | Tools | Valid runs | First call wrong | Correct answer | Median calls | Median prompt tokens |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `qwen4-max` (`dashscope.aliyuncs.com`) | S | 20 | 10 | 0 | 10 | 5 | 35,068 / 35,193 |
+| | M | 50 | 10 | 0 | 10 | 4 / 5 | 34,465 / 44,517 |
+| | L | 90 | 10 | 0 | 10 | 4 | 44,522 / 44,560 |
+| `deepseek-v4-1-flash-261214` (`maas.tensormaster.com`) | S | 20 | 10 | 0 | 9 | 5 | 33,941 / 33,870 |
+| | M | 50 | 10 | 0 | 9 | 5 | 42,103 / 41,898 |
+| | L | 90 | 10 | 0 | 9 | 6 / 5 | 65,689 / 52,626 |
+
+- **No first call went to a wrong tool** on either model, at 20, 50 or 90
+  tools: all 60 runs called `billing_list_invoices` first, and no tool name
+  needed repair. The `response_model` recorded for each of the 60 runs is the
+  requested model.
+- **The three wrong answers fit a unit error.** DeepSeek reported the total
+  as `8589520` for `85895.20`, once each in S en, M en and L zh, each after
+  reading all three pages. The cause is not established: each of those runs
+  wrote a Python command that divides by 100, but the eval's shell is a
+  stand-in that runs nothing. The `parameters` variant does not change how
+  the amount's unit is described, so it cannot test this.
+- **Use:** Qwen 136 model calls, 1.21M prompt tokens (1.11M read from cache);
+  DeepSeek 162 calls, 1.42M prompt tokens (1.35M from cache).
+
+**This is an observation, not a decision.** Five runs per cell is far below
+the 30 the decision rule needs (L minus S is +0%, 95% interval ±43% per
+language). Trigger 2 stays **not met**. M3 observed no selection error, but
+the sample cannot rule out a fall in accuracy as the tool count grows. With no
+clear product need for a larger experiment, M4 and M5 are deferred
+(maintainer, 2026-12-17), and `tool_search` stays deferred. A later paid run
+would first be a control on the position of the `billing` tools, then a pool
+closer to real MCP tool sizes (90 synthetic tools are 7.7k tokens, the 92 real
+ones above 17.8k), with `qwen4-max` as the primary model and DeepSeek as the
+independent second. The JSON lines stay local
+(`workspace/evals/tool-selection/`).
 
 ## Trigger conditions for implementation
 

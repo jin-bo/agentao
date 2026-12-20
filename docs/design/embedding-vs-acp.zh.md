@@ -1,3 +1,7 @@
+---
+status: reference
+---
+
 # Embedding vs. ACP——我该用哪一面？
 
 **面向读者：** 任何要把 Agentao 集成到另一个系统的人。

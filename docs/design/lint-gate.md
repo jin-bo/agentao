@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.19"
+---
+
 # Lint gate
 
 **Status:** landed; **shipped in 0.4.19**. CI job `lint-gate`, config in `pyproject.toml :: [tool.ruff.lint]`.

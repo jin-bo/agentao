@@ -39,6 +39,12 @@ agentao --resume a1b2c3   # 恢复指定前缀
 
 子 agent 是一组预定义能力，可以前台跑，也可以后台跑。内置定义在 `agentao/agents/definitions/`，插件也可以注册更多 agent。
 
+项目可以在 `.agentao/agents/*.md` 里定义自己的 agent：frontmatter 写 `name`、`description`、`tools`、`model`、`max_turns` 和 `temperature`，正文是 agent 的指令。Agentao 把它们当作仓库提供的指令来读，与 `AGENTAO.md` 同级。它们不能让子 agent 拥有比父 agent 更多的能力：`tools` 只能收窄父 agent 的工具，父 agent 的权限规则照样生效，密钥和端点也沿用父 agent 的。每个定义都要经过三项检查（自 0.5.27 起）：
+
+- 项目定义不能使用内置 agent 的名字。项目文件用了内置 agent 的名字（`generalist`、`codebase-investigator`，或把 `-` 换成 `_` 的同名写法）时，无论是否启用内置 agent，都会忽略该文件，并在 `agentao.log` 里记一条警告。请给项目 agent 改名。
+- `max_turns` 最多 100，更大的值按 100 处理。不是正整数的值按 15 处理。
+- `temperature` 必须是 0 到 2 之间的数字。其他值会被忽略，agent 沿用父 agent 的温度。
+
 ```text
 > /agent
 > /agent codebase-investigator 找出认证模块的数据流
@@ -58,7 +64,7 @@ agentao --resume a1b2c3   # 恢复指定前缀
 | `/agent cancel <id>` | 取消后台任务 |
 | `/agent delete <id>` | 从后台任务列表删除记录 |
 
-后台任务结束时，如果 REPL 正停在空提示符上，CLI 会打印 `⟳ background agent finished — continuing` 并自动跑一轮，让主 agent 读到结果——无论任务是模型启动的，还是你用 `/agent bg` 启动的。你正在输入、有暂存的图片、或处于 plan 模式时，它会等着；连续唤醒 3 次后，或你在唤醒轮次中按下 Ctrl+C 后，会暂停，直到你输入内容。在 `.agentao/settings.json` 里写 `"background_agents": {"auto_wake": false}` 可以关闭；关闭后，结果会随你的下一条消息交给 agent。
+后台任务结束时，如果 REPL 正停在空提示符上，CLI 会打印 `⟳ background agent finished — continuing` 并自动跑一轮，让主 agent 读到结果——无论任务是模型启动的，还是你用 `/agent bg` 启动的。你正在输入、有暂存的图片、或处于 plan 模式时，它会等着；连续唤醒 3 次后，或你在唤醒轮次中按下 Ctrl+C 后，会暂停，直到你输入内容。在 `~/.agentao/project_settings.json` 中该项目的 `settings` 里写 `"background_agents": {"auto_wake": false}` 可以关闭；关闭后，结果会随你的下一条消息交给 agent。
 
 ## `/todos` — 当前任务列表
 

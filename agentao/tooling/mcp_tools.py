@@ -72,6 +72,7 @@ def init_mcp(agent: "Agentao") -> Optional["McpClientManager"]:
     configured. All failures are logged via ``agent.llm.logger``.
     """
     registry = getattr(agent, "_mcp_registry", None)
+    project_names: set = set()
     try:
         if registry is not None:
             # Embedded host (or factory) provided an explicit registry.
@@ -79,14 +80,22 @@ def init_mcp(agent: "Agentao") -> Optional["McpClientManager"]:
             # pre-Protocol disk-read behavior; programmatic registries
             # skip the filesystem entirely.
             configs = registry.list_servers()
+            # Only the file-backed registry knows which came from the
+            # project; any other source counts as not the project's.
+            known = getattr(registry, "project_servers", None)
+            if isinstance(known, frozenset):
+                project_names = set(known)
         else:
             # Bare-construction fallback: the legacy disk source. CLI
             # and ACP paths set ``_mcp_registry`` via the factory, so
             # this branch is only hit by ``Agentao(working_directory=...)``
             # without going through ``build_from_environment``.
+            trust = agent.project_trust
             configs = load_mcp_config(
-                project_root=agent.working_directory,
+                project_root=trust.project_root,
                 user_root=user_root(),
+                project_trust=trust,
+                project_names=project_names,
             )
     except Exception as e:
         agent.llm.logger.warning(f"Failed to load MCP config: {e}")
@@ -112,6 +121,9 @@ def init_mcp(agent: "Agentao") -> Optional["McpClientManager"]:
     _ensure_mcp_classes()
 
     manager = McpClientManager(configs)
+    # An ACP or plugin entry replaces a project one of the same name.
+    manager.project_servers = frozenset(
+        n for n in project_names if n in configs and n not in (agent._extra_mcp_servers or {}))
     # The manager is not returned yet, so nothing else can release it: a
     # failed registration, or an interrupt (Ctrl-C) while servers are still
     # connecting, disconnects it here, then propagates as before.
@@ -246,6 +258,140 @@ def _register_entries(
         # under this session's working directory (docs/design/mcp-resources.md §6).
         _bind_and_register(agent, tool, origin="mcp")
         agent.llm.logger.info(f"Registered MCP tool: {tool.name}")
+        _log_schema_report(agent, server_name, tool)
+
+
+def _log_schema_report(agent: "Agentao", server_name: str, tool: "McpTool") -> None:
+    """One warning for a tool whose schema has names some model APIs refuse.
+
+    The check itself changes nothing sent. On an endpoint with verified rules
+    (docs/design/mcp-tool-schema-compat.md D8), a tool one of them refuses is
+    logged as not offered there, and every name says what the rules say about
+    it; elsewhere the report is phase B's. Every name is server-supplied text,
+    so it is escaped to one line and capped (``schema_compat.summary``); ``%r``
+    does the same for the server name.
+    """
+    from ..mcp.schema_compat import TOP_LEVEL, one_line, summary
+    from ..mcp.schema_rules import (
+        UNVERIFIED,
+        finding_status,
+        refusing_rule,
+        rules_for,
+    )
+    from ..runtime.tool_availability import effective_rule_key
+
+    error = tool.schema_check_error
+    if error is not None:
+        agent.llm.logger.warning(
+            "MCP: tool %s from server %r: its input schema was not checked "
+            "for property names model APIs may refuse (%s). Registered as is.",
+            tool.name, server_name, one_line(error),
+        )
+        return
+    findings = tool.schema_findings
+    try:
+        key = effective_rule_key(agent.llm)
+    except Exception:  # a report never breaks registration
+        key = None
+    if not rules_for(key):
+        _log_phase_b(agent, server_name, tool, summary(findings))
+        return
+    if not findings:
+        return
+    refused = refusing_rule(findings, key)
+    text = summary(
+        findings, status=lambda f: finding_status(f, key),
+        pin=refused[0] if refused is not None else None,
+    )
+    # The same answer ``ToolRegistry.excluded_names`` gets, so the log never
+    # says "not offered" about a tool the request carries.
+    try:
+        offered = tool.declarable(key) is not False
+    except Exception:
+        agent.llm.logger.warning(
+            "MCP: tool %s from server %r: could not decide whether it is "
+            "offered on this endpoint; it is offered. Names: %s.",
+            tool.name, server_name, text,
+        )
+        return
+    if not offered:
+        rule = refused[1] if refused is not None else None
+        agent.llm.logger.warning(
+            "MCP: tool %s from server %r is not offered on this endpoint: it "
+            "has a property name the model API refuses there (%s, by a rule "
+            "verified %s; docs/design/mcp-tool-schema-compat.md §6). It is "
+            "not available here at all. Names: %s.",
+            tool.name, server_name,
+            _rule_label(rule) if rule is not None else "a verified rule",
+            rule.evidence if rule is not None else "?", text,
+        )
+        _note_excluded(agent, tool.name)
+        return
+    risky = any(
+        f.placement == TOP_LEVEL and finding_status(f, key) == UNVERIFIED
+        for f in findings
+    )
+    if risky:
+        agent.llm.logger.warning(
+            "MCP: tool %s from server %r has top-level property names not "
+            "verified on this endpoint: %s. It is offered; if requests to the "
+            "model fail with a tool schema error, this tool is the likely cause.",
+            tool.name, server_name, text,
+        )
+        return
+    agent.llm.logger.info(
+        "MCP: tool %s from server %r has property names outside "
+        "[A-Za-z0-9_.-]{1,64}: %s. It is offered.",
+        tool.name, server_name, text,
+    )
+
+
+def _note_excluded(agent: "Agentao", name: str) -> None:
+    """Add ``name`` to the log's baseline of excluded tools, if there is one.
+
+    Registration has just logged the tool as not offered; the next request's
+    change line must not log it again (D8).
+    """
+    logged = getattr(agent, "_logged_excluded", None)
+    if isinstance(logged, frozenset):
+        agent._logged_excluded = logged | {name}
+
+
+def _rule_label(rule: Any) -> str:
+    """``other_char '$'``, ``non_ascii``: the rule's category, one line."""
+    from ..mcp.schema_compat import one_line
+
+    if rule.chars:
+        return one_line(f"{rule.category} {rule.chars[0]!r}")
+    return rule.category
+
+
+def _log_phase_b(agent: "Agentao", server_name: str, tool: "McpTool", text: Optional[str]) -> None:
+    """Phase B's report, for an endpoint with no verified rules."""
+    from ..mcp.schema_compat import has_top_level
+
+    if text is None:
+        return
+    if not has_top_level(tool.schema_findings):
+        agent.llm.logger.warning(
+            "MCP: tool %s from server %r has property names outside "
+            "[A-Za-z0-9_.-]{1,64}, none in its top-level properties: %s. It is "
+            "offered unless a verified rule for the current endpoint refuses "
+            "one of these names. The one model API probed so far (Anthropic) refuses "
+            "such names only at the top level and accepted them in a nested "
+            "object's properties; other places are untested "
+            "(docs/design/mcp-tool-schema-compat.md §6).",
+            tool.name, server_name, text,
+        )
+        return
+    agent.llm.logger.warning(
+        "MCP: tool %s from server %r has property names some model APIs "
+        "refuse: %s. Where a verified rule for the current endpoint refuses "
+        "one of these names, it is not offered there; elsewhere it is, and if "
+        "requests to the model fail with a tool schema error, this tool is the "
+        "likely cause.",
+        tool.name, server_name, text,
+    )
 
 
 def _images_fn(manager: "McpClientManager"):

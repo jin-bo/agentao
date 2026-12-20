@@ -9,7 +9,6 @@ filesystem to write a real SKILL.md.
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from rich.panel import Panel
@@ -298,7 +297,10 @@ def handle_crystallize_command(cli: AgentaoCLI, args: str = "") -> None:
 
     crystallizer = SkillCrystallizer()
     try:
-        project_root = Path(wd) if wd else None
+        # The root the skill loader reads, not the working directory: a save
+        # from a subdirectory must not create a second ``.agentao`` there.
+        from ..._utils import project_config_root
+        project_root = project_config_root(cli.agent) if wd else None
         target = crystallizer.create(
             name, scope, content, project_root=project_root,
         )
@@ -314,6 +316,12 @@ def handle_crystallize_command(cli: AgentaoCLI, args: str = "") -> None:
     clear_skill_draft(working_directory=wd, session_id=sid)
 
     console.print(f"\n[success]Skill saved to:[/success] [cyan]{target}[/cyan]")
+    trust = getattr(cli.agent, "project_trust", None)
+    if scope != "global" and trust is not None and not getattr(trust, "trusted", True):
+        # The project's skills load only for a trusted project.
+        console.print("[warning]The project is not trusted, so its skills are not loaded: "
+                      "run /trust allow, then /skills reload.[/warning]\n")
+        return
     if count is not None:
         console.print(f"[dim]Skills reloaded ({count} available). Activate with /skills activate {name}[/dim]\n")
     else:

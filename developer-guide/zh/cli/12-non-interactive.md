@@ -51,6 +51,10 @@ agentao run --prompt "总结当前目录" --format json
 
 `--spec` 与管道 stdin 互斥，同时给会以退出码 `2` 失败。
 
+**项目信任。** 运行按你已保存的[项目信任](/zh/cli/10-config-reference#project-trust)决定执行，从不询问。在你尚未信任的项目里，它的 MCP 服务器、插件、ACP 服务器和 skill 被暂缓：运行会在 stderr、`warnings` 和 `withheld` 中列出它们，然后在没有它们的情况下继续（只由项目提供的 `skills:` 条目因此会作为缺失的 skill 以 `2` 退出）。`--trust-project` 只对本次运行信任项目，不保存任何内容。它只能在命令行上给出：spec 文件可能就放在它要信任的仓库里，所以不能设置它。
+
+**插件。** 运行像交互式 CLI 一样加载插件。不带 hook 的插件自身失败（skill 或 agent 无法加载）时整体跳过，运行继续；MCP 服务器名称已被占用只丢弃该插件的服务器。带 hook 的插件中有 skill 或 agent 无法加载（#761），或其 hooks 文件整体失败（#760），按加载器出错的方式结束运行。如果插件加载器抛出异常，运行在任何回合和 `SessionStart` 之前结束，退出码为 `1`，错误类型为 `runtime_error`，message 以 `plugin load failed:` 开头（0.5.28，#757）。继续运行会留下只加载了一半的插件，它的 skill 会在没有 hook 的情况下运行。
+
 ### M0 spec 结构
 
 ```yaml
@@ -218,9 +222,12 @@ agentao run --spec .agentao/runs/review-changes.yaml
   "tool_calls": 7,
   "thinking": "high",
   "denials": [],
-  "warnings": []
+  "warnings": [],
+  "withheld": {}
 }
 ```
+
+`withheld`（0.5.27）按类别（`mcp_servers`、`plugins`、`acp_servers`、`skills`、`skill_settings`）列出因项目未受信任而未加载的项目资源名称。项目受信任或没有受约束的内容时为 `{}`。它从不改变 `status` 或退出码。
 
 `usage` 是本次运行各个 LLM 请求上报用量的总和：agent 自己的调用、它的压缩摘要请求，以及——自 0.5.1 起——它委派出去的每个**前台子代理**（此前子代理的请求不计入任何地方，所以有委派的运行会少报）。**`usage` 是一份快照，在写出 envelope 的那一刻读取**，写出之后不会再修订。自 0.5.6 起，`agentao run` 完全不提供后台子代理（它的工厂传入 `bg_store=None`，schema 里没有 `run_in_background`）：这一轮结束进程就退出，而后台 worker 是 daemon 线程，会随之被截断。因此一次运行委派出去的子代理都是前台的，在写出 envelope 之前就已结束并计入。需要按子代理拆分的数字时，宿主应改读 `SubagentLifecycleEvent.usage`。`prompt_tokens` 含缓存命中的输入，而 provider 对这部分按另一个价格计费；`cache_read_tokens` 与 `cache_creation_tokens`（0.5.1）说明其中有多少 —— 它们是 `prompt_tokens` **之中**的一部分，不是额外相加的量，也不会在 `total_tokens` 里再算一次。`reasoning_tokens`（0.5.15）同样是 `completion_tokens` **之中**的一部分：模型用于思考的输出，推理模式的 provider 按输出计费但不显示。Chat Completions（`completion_tokens_details.reasoning_tokens`）和 `openai-responses`（`output_tokens_details.reasoning_tokens`）会给出它。`anthropic-messages` 上为 0，因为 `output_tokens` 已含思考部分，没有单独的计数。Agentao 只报这些量，不套任何价格。流中失败的请求按服务端当时**已上报**的量计入（0.5.2）：在 `anthropic-messages` 线路上那是完整的输入量，流的第一个事件里就给了；Chat Completions 的 usage 只在最后一个 chunk 里，流在那之前断掉就什么也加不上。一次失败的尝试和随后的重试是两个请求，都会计入。上报不等于计费 —— 请把 `usage` 当用量，不要当账单。
 
@@ -281,9 +288,16 @@ agentao --resume a1b2c3
 agentao --acp --stdio
 agentao --acp --resume               # 第一个 session/new 恢复最近会话
 agentao --acp --resume <SESSION_ID>  # 第一个 session/new 恢复指定会话
+agentao --acp --stdio --trust-project ~/src/repo   # 信任这个项目根下的会话（可重复）
+agentao --acp --plugin-dir ./my-plugin             # 在每个会话中额外加载这个插件（可重复）
+agentao --acp --no-plugins                         # 所有会话都不加载插件
 ```
 
 这会把 Agentao 作为 ACP stdio JSON-RPC server 启动，供 IDE、宿主进程或其他 agent 调用。`--stdio` 当前只在 `--acp` 下有效。加上 `--resume` 会装载一个一次性指令，由第一个 `session/new` 消费来注入并重放持久化会话（任何未命中都降级为全新会话）。见 [3.2 Agentao 作为 ACP Server → 启动时恢复会话](/zh/part-3/2-agentao-as-server#启动时恢复会话)。
+
+每个会话按其 `cwd` 所在项目根取得[项目信任](/zh/cli/10-config-reference#project-trust)决定。`--trust-project PATH` 在本服务器进程内只信任恰好这个根目录，不保存任何内容；其他项目里的会话（包括嵌套在其中、带自己 `.git` 的项目）按已保存的决定执行。客户端不能授予信任，它自己的 `mcpServers` 不受约束。`PATH` 必须是目录，且该参数需要 `--acp`。
+
+**插件。** 每个会话像 CLI 一样加载插件：`~/.agentao/plugins/` 中你自己的插件；项目的 `.agentao/plugins/`，仅当会话信任该项目时；以及每个 `--plugin-dir` 目录（这是你自己的选择，不受项目信任约束）。插件在 `SessionStart` 触发之前、在恢复会话重新激活 skill 之前加载，每个 hook 都拿到 ACP session id。未加载的项目插件只记日志，不向客户端发通知。`--no-plugins` 不加载任何插件；它需要 `--acp`，且不能与 `--plugin-dir` 同用。使用你自己的 `agent_factory` 构造的服务端不加载插件，除非该工厂调用 `register_plugins`（[5.7 · ACP 下的插件](/zh/part-5/7-plugin-hooks#plugins-under-acp)）。
 
 ## `--plugin-dir` — 临时加载插件
 
@@ -292,7 +306,7 @@ agentao --plugin-dir ./my-plugin
 agentao plugin --plugin-dir ./my-plugin list
 ```
 
-`--plugin-dir` 可重复。适合本地开发插件时不安装包，直接指向目录。
+`--plugin-dir` 可重复。适合本地开发插件时不安装包，直接指向目录。与 `--acp` 同用时，它在每个 ACP 会话中加载该插件（见上文），且每个目录都必须存在。
 
 ## `agentao skill ...`
 
@@ -325,7 +339,7 @@ agentao doctor
 agentao doctor --json
 ```
 
-把 harness 已经能给出的所有健康信号汇总到一份报告里：`.env` 的 provider 检查（只看 API key **是否存在**，绝不输出 key 值）、`settings.json`、permissions、MCP、replay 配置、ACP schema 导出状态、项目 + 用户 memory store、插件诊断、可选依赖探测。`--json` 是给 CI / 宿主用的契约面，人类可读输出是终端默认。
+把 harness 已经能给出的所有健康信号汇总到一份报告里：`.env` 的 provider 检查（只看 API key **是否存在**，绝不输出 key 值）、你的项目设置（`~/.agentao/project_settings.json`；项目的 `.agentao/settings.json` 会被指出为已忽略）、permissions、MCP、replay 配置、ACP schema 导出状态、项目 + 用户 memory store、插件诊断、可选依赖探测。`--json` 是给 CI / 宿主用的契约面，人类可读输出是终端默认。
 
 输出契约：
 
@@ -342,7 +356,7 @@ agentao config validate
 agentao config validate --json
 ```
 
-`doctor` 的窄版伙伴，**只**校验用户可编辑配置：`settings.json`、`.env` provider 变量、`permissions.json`、`mcp.json`、`settings.json` 的 `replay` 段、memory-store 探测。插件发现刻意排除（用 `doctor` 或 `plugin list`）。
+`doctor` 的窄版伙伴，**只**校验用户可编辑配置：你的项目设置（`~/.agentao/project_settings.json`）、`.env` provider 变量、`permissions.json`、`mcp.json`、这些设置里的 `replay` 段、memory-store 探测。插件发现刻意排除（用 `doctor` 或 `plugin list`）。
 
 会显式报出运行时通常会**默默吞掉**的问题：
 

@@ -264,6 +264,11 @@ class AcpSessionState:
     #: (``_lifecycle.session_start_publisher``) so :meth:`close` can deliver
     #: ``SessionEnd`` notices without this module importing the server.
     notify_user: Optional[Callable[[str], None]] = None
+    #: What the default factory's plugin load did
+    #: (:class:`agentao.embedding.plugins.register.PluginLoadReport`), for
+    #: diagnosis. ``None`` for a host-injected ``agent_factory`` and under
+    #: ``--no-plugins`` (#748).
+    plugin_load_report: Optional[Any] = None
     closed: bool = False
 
     def close(self) -> None:

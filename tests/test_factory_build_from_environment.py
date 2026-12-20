@@ -8,10 +8,10 @@ agent constructor itself never has to.
 
 from __future__ import annotations
 
-import json
 from unittest.mock import Mock, patch
 
 from agentao.embedding import build_from_environment
+from tests.support.project_settings import write_settings
 
 
 def test_factory_freezes_working_directory(tmp_path, monkeypatch):
@@ -117,12 +117,7 @@ def test_factory_enables_builtin_agents_from_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("OPENAI_BASE_URL", "https://api.example.com/v1")
     monkeypatch.setenv("OPENAI_MODEL", "gpt-test")
-    settings = tmp_path / ".agentao" / "settings.json"
-    settings.parent.mkdir()
-    settings.write_text(
-        json.dumps({"agents": {"enable_builtin": True}}),
-        encoding="utf-8",
-    )
+    write_settings(tmp_path, {"agents": {"enable_builtin": True}})
 
     with patch("agentao.agent.LLMClient") as mock_llm_cls:
         mock_llm = Mock()
@@ -144,12 +139,7 @@ def test_factory_builtin_agent_override_wins_over_settings(tmp_path, monkeypatch
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("OPENAI_BASE_URL", "https://api.example.com/v1")
     monkeypatch.setenv("OPENAI_MODEL", "gpt-test")
-    settings = tmp_path / ".agentao" / "settings.json"
-    settings.parent.mkdir()
-    settings.write_text(
-        json.dumps({"agents": {"enable_builtin": True}}),
-        encoding="utf-8",
-    )
+    write_settings(tmp_path, {"agents": {"enable_builtin": True}})
 
     with patch("agentao.agent.LLMClient") as mock_llm_cls:
         mock_llm = Mock()

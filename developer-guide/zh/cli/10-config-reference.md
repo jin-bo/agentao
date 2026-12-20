@@ -6,8 +6,8 @@
 
 | 文件 | 项目路径 | 用户全局路径 | 谁在读 | Schema 参考 |
 |---|---|---|---|---|
-| **LLM 凭证** | `.env`（cwd） | shell env | `/model` `/provider` `/temperature` | [§2](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#2-env--llm-provider-配置) |
-| **运行时设置** | `.agentao/settings.json` | — | `/mode` 持久化、`/replay on/off` | [§3](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#3-agentaosettingsjson--运行时模式--内置子代理) |
+| **LLM 凭证** | 项目 `.env`（仅限受信任项目）、`~/.env` | shell env | `/model` `/provider` `/temperature` | [§2](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#2-env--llm-provider-配置) |
+| **项目设置** | —*（不读取项目的 `.agentao/settings.json`）* | `~/.agentao/project_settings.json`，每个项目一条 | `/mode` 持久化、`/replay on/off` | [§3](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#3-项目设置--agentaoproject_settingsjson)、[下文](#project-settings) |
 | **权限规则** | — *（项目文件被忽略）* | `~/.agentao/permissions.json` | `/mode` `/permission`、工具确认 UI | [§4](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#4-permissionsjson--工具权限规则) |
 | **Shell 沙箱** | — *（项目文件被忽略）* | `~/.agentao/sandbox.json` | `/sandbox` | [Part 6.2](/zh/part-6/2-shell-sandbox) |
 | **MCP 服务器** | `.agentao/mcp.json` | `~/.agentao/mcp.json` | `/mcp` | [§5](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#5-mcpjson--mcp-服务器注册表) |
@@ -15,6 +15,7 @@
 | **Skill 启停** | `.agentao/skills_config.json` | — | `/skills enable` `/skills disable` `/skills manage` | [§7](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#7-skills_configjson--每个项目的-skill-启停) |
 | **项目说明** | `AGENTAO.md`（cwd），否则 `AGENTS.md` | — | 每轮的系统提示 | [§8](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#8-agentaomd--项目说明) |
 | **记忆库** | `.agentao/memory.db` | `~/.agentao/memory.db` | `/memory`、`save_memory` 工具 | [§9](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#9-memorydb--持久化记忆库) |
+| **项目信任** | — *（永远不在项目下）* | `~/.agentao/trusted_projects.json` | 项目 MCP、插件、ACP、skill | [项目信任](#project-trust) |
 
 ## "改 X 改哪" 速查表
 
@@ -23,14 +24,14 @@
 | 默认模型 / API key | `.env`（`OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_BASE_URL`） |
 | 加第二个 provider | `.env`（`GEMINI_API_KEY` 等 — 见[第 2 章](./2-models-providers)） |
 | 默认温度 | `.env`（`LLM_TEMPERATURE`） |
-| 新会话默认权限模式 | `.agentao/settings.json` → `mode`*（"上次记住的模式"，[§3](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#3-agentaosettingsjson--运行时模式--内置子代理)）* |
+| 新会话默认权限模式 | 在该项目中运行 `/mode`（保存在 `~/.agentao/project_settings.json` → `mode`，见 [§3](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#3-项目设置--agentaoproject_settingsjson)） |
 | 加放行 / 拒绝的 shell 命令 | `~/.agentao/permissions.json` |
 | 加放行 / 拒绝的 web 域名 | `~/.agentao/permissions.json` |
 | Windows 上改用 PowerShell 而不是 cmd | `~/.agentao/permissions.json` → `shell` |
 | 默认沙箱 profile（macOS） | `~/.agentao/sandbox.json` → `default_profile` |
 | 默认上下文窗口大小 | 环境变量 `AGENTAO_CONTEXT_TOKENS` |
-| 默认是否录 replay | `.agentao/settings.json` → `replay.enabled` |
-| Replay 保留实例上限 | `.agentao/settings.json` → `replay.max_instances` |
+| 默认是否录 replay | 在该项目中运行 `/replay on` / `/replay off`（`~/.agentao/project_settings.json` → `replay.enabled`） |
+| Replay 保留实例上限 | `~/.agentao/project_settings.json` → 该项目的 `replay.max_instances` |
 | 加 MCP 服务器 | `.agentao/mcp.json`（或 `/mcp add` — 写到同一文件） |
 | 加 ACP 服务器 | `.agentao/acp.json` |
 | 全局禁用某个有问题的 skill | `.agentao/skills_config.json`（或 `/skills disable <name>` — 同一文件） |
@@ -45,10 +46,10 @@
 | `/model <name>` | 否 | —（用 `.env` 里 `OPENAI_MODEL` 设默认） |
 | `/provider <name>` | 否 | —（设 provider env 三元组） |
 | `/temperature <n>` | 否 | `.env`（`LLM_TEMPERATURE`） |
-| `/mode <mode>` | 否 | `.agentao/settings.json`（"上次记住的"） |
+| `/mode <mode>` | **是** | `~/.agentao/project_settings.json`（该项目的 `mode`） |
 | `/context limit <n>` | 否 | —（仅当前进程；重启后读 `AGENTAO_CONTEXT_TOKENS`） |
 | `/sandbox profile <name>` | 否 | —（要持久化，改 `~/.agentao/sandbox.json`） |
-| `/replay on` / `/replay off` | **是** | `.agentao/settings.json`（`replay.enabled`） |
+| `/replay on` / `/replay off` | **是** | `~/.agentao/project_settings.json`（该项目的 `replay.enabled`） |
 | `/skills disable <name>` / `/skills enable <name>` / `/skills manage` | **是** | `.agentao/skills_config.json` |
 | `/skills activate` / `/skills deactivate` | 否 | — |
 | `/mcp add` / `/mcp remove` | **是** | `.agentao/mcp.json`（项目） |
@@ -65,6 +66,88 @@
 3. **Memory 按作用域独立**。Project DB 和 user DB 都注入 prompt，project 不覆盖 user。用 `/memory user` 和 `/memory project` 分别看。
 
 完整优先级规则见 [`docs/reference/configuration.zh.md` §1](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#1-配置面总览)。
+
+## 项目信任 {#project-trust}
+
+仓库可以带上会在你机器上启动程序的配置：MCP 服务器、插件（hook、插件 MCP 服务器）、ACP 服务器和 skill。只有**你**信任了这个项目，Agentao 才会加载项目里的这些配置。指令文件（`AGENTAO.md`、`AGENTS.md`）和项目 agent 照常加载。
+
+| 项目里受约束的内容 | 未受信任的项目 |
+|---|---|
+| `.agentao/mcp.json` | 服务器被暂缓，名称记在 `agentao.log` 里 |
+| `.agentao/plugins/`、`.agentao/plugins_config.json` | 插件被暂缓；不能替换或重新启用你自己的插件 |
+| `.agentao/acp.json` | 服务器不会被列出、路由或启动 |
+| `.agentao/skills/`、`skills/` | skill 被暂缓；不能替换你自己的 skill |
+| `.agentao/skills_config.json` | 忽略；不能禁用你自己的 skill |
+
+- **按项目目录决定，决定权在你。** 决定保存在 `~/.agentao/trusted_projects.json`，永远不放在项目目录下。信任一个项目也覆盖它以后的更新（`git pull` 新增的服务器会直接加载）。信任永远不从上级目录继承。
+- **项目根**是从启动 Agentao 的目录向上找到的最近一个含 `.agentao` 或 `.git` 的目录。只含 Agentao 自己写入内容（`memory.db`、`sessions/`、0.5.27 之前 `/mode` 和 `/replay` 写入的 `settings.json` 等）的 `.agentao` 不算。查找在你的主目录之下停止；在 Linux 和 macOS 上，也在其他用户拥有的目录之下停止。
+- **项目的 `"trust": true` 一律忽略**，无论在它的 `mcp.json` 里，还是在项目插件的 MCP server 上。 想让某个项目服务器的工具免确认，请在 `~/.agentao/permissions.json` 里写一条 allow 规则。
+- **你自己的配置不受影响**：`~/.agentao/mcp.json`、`~/.agentao/plugins/`、`~/.agentao/skills/`。
+
+### 如何决定 {#deciding}
+
+**启动时。** 在终端里于一个你尚未决定、且带有受约束内容的项目中启动 `agentao` 时，Agentao 会在加载其中任何一项之前先询问：
+
+```
+Trust this project?
+
+  /home/me/src/repo
+
+It provides:
+
+  MCP servers    1
+  Skills         2
+
+These can run programs or change model requests.
+Trusting the project also covers its later updates.
+
+  1) Trust this project
+  2) Trust for this session only
+  3) Not now
+  4) Never ask for this project
+  d) Show what it provides
+```
+
+| 选择 | 本次会话 | 保存的决定 |
+|---|---|---|
+| `1` 信任 | 加载 | 受信任 |
+| `2` 仅本次会话 | 加载 | 不保存；下次启动再问 |
+| `3` 暂不（回车、Ctrl-D、Ctrl-C 同此） | 暂缓 | 不保存；下次启动再问 |
+| `4` 永不 | 暂缓 | 已拒绝；不再询问 |
+
+`d` 列出服务器的命令与参数、插件和 skill 的名称。看起来像密钥的值会被遮蔽，`env` 只显示键名。没有终端时（管道、CI）不会询问，以已保存的决定为准。项目被暂缓时，欢迎界面会说明暂缓了什么，并提示 `/trust`。
+
+**会话中。** `/trust allow` 和 `/trust revoke` 保存一个决定，**从下一次会话起**生效。`/trust` 显示已保存的决定、本次会话的决定，以及每类资源在本次会话中的实际状态，因为它们的加载时机不同：MCP 服务器和插件在 agentao 启动时加载（变化需要重启），skill 在每次 `/skills reload` 时加载，ACP 服务器在每次使用时判断。只有当某个名称下运行的服务器确实来自项目的 `mcp.json` 时，该项目 MCP 服务器才算已加载：用户级同名服务器在合并中优先，项目条目显示为已忽略，而不是等待重启。启动时已加载、之后从项目中移除的服务器显示为仍在运行。`/context` 用一行概括，`agentao doctor` 显示已保存的状态，`/mcp verbose` 列出本次 agentao 未加载的项目服务器及原因（未受信任，或在启动后才受信任、需要重启）。
+
+**切换会话。** `/new`、`/clear` 和 `/sessions resume` 沿用正在运行的 agentao，所以下一个会话采用已保存的决定：
+
+| 本次会话持有项目资源 | 已保存的决定允许 | 切换时 |
+|---|---|---|
+| 是 | 是 | 直接切换 |
+| 是（"仅本次会话"授权，或之后撤销了信任） | 否 | 询问：信任（保存）、仅新会话，或留在本次会话（取消切换；需要不带这些资源的会话请重启） |
+| 否 | 否 | 直接切换 |
+| 否 | 是（之后执行了 `/trust allow`） | 直接切换；skill 和 ACP 服务器立即跟上，MCP 服务器和插件需重启（会提示） |
+
+**在 shell 中。**
+
+```bash
+agentao trust [status] [PATH]   # 包含 PATH 的项目的决定（默认：.）
+agentao trust allow [PATH]
+agentao trust revoke [PATH]     # 恢复为未决定：下次启动时再问
+                                # （项目目录已删除或移动时同样可用）
+```
+
+项目的 `.env` 也在这个决定之内：只有受信任的项目才会加载它，并且在询问之后才加载；只有 `.env` 的项目同样会询问。询问时的详情只列出变量名（便于发现指向别处的 `OPENAI_BASE_URL`），从不显示值。你自己的 `~/.env` 在任何项目中都会加载，优先级低于项目的 `.env`；项目以上的其他 `.env` 都不会被读取，所以放在上层目录里的 key 请移到 `~/.env` 或 shell 环境中。在你的主目录下，`~/.agentao/` 和 `~/.env` 是你自己的配置，从不算作项目的内容。无法读取 `~/.agentao/trusted_projects.json` 时，`agentao trust status` 以 `1` 退出。
+
+**不询问的场合。** `agentao run` 按已保存的决定执行，从不询问；它在 stderr 和 JSON 的 `withheld` 字段中列出被暂缓的内容，然后照常运行。`agentao run --trust-project` 只对这一次运行信任项目，不保存任何内容；spec 文件不能授予信任。ACP 服务器只信任启动它的一方指定的根目录：`agentao --acp --stdio --trust-project PATH`（可重复）。会话的 `cwd` 解析出的项目根恰好是其中之一时，该会话受信任；其他会话按已保存的决定执行。客户端发送的任何内容都不能授予信任。
+
+Schema 与行为：[`docs/reference/configuration.zh.md` §12](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#12-项目信任--trusted_projectsjson)。设计：[`docs/design/project-trust-gate.zh.md`](https://github.com/jin-bo/agentao/blob/main/docs/design/project-trust-gate.zh.md)。
+
+## 项目设置 {#project-settings}
+
+权限模式和其他按项目的设置（`agents.enable_builtin`、`replay`、`goal`、`background_agents.auto_wake`）**属于你**。它们保存在 `~/.agentao/project_settings.json`，每个项目目录一条，从不在仓库里。`/mode` 和 `/replay on|off` 写入这里，其余的直接编辑该文件（每条都带有 `path`，便于找到你的项目）。项目自己的 `.agentao/settings.json` **不会被读取**，受信任与否都一样：否则提交进仓库的 `{"mode": "full-access"}` 会让你以完全访问模式启动。
+
+**升级。** 在仍有 `.agentao/settings.json` 的项目中第一次启动 CLI 时，Agentao 只保留 `"mode": "read-only"`（保存在你这一侧，所以升级不会放宽已有的限制）。`"full-access"` 不会被复制：会话以 `workspace-write` 启动，运行 `/mode full-access` 即可保存在你这一侧。其他字段都列为已忽略，并说明如何保存。这条提示只出现一次；项目文件保持原样，`agentao doctor` 会指出它被忽略。
 
 ## `AGENTAO.md` Persona Gallery
 

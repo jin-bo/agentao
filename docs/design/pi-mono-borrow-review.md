@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # pi-mono Borrow Review (v0.66 → v0.73)
 
 **Status:** Decision record. Drafted 2026-05-04 after surveying ~590 commits in `../pi-mono` between v0.66 and v0.73 and fact-checking each candidate against agentao's current code.

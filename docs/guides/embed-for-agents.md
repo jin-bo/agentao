@@ -136,6 +136,14 @@ The other defaults (`memory_manager`, `mcp_registry`) are in the table in
 > breaking change from the old SSE default. Schema + migration note:
 > [Configuration → `mcp.json`](../reference/configuration.md#5-mcpjson--mcp-server-registry).
 
+> **Project trust.** A project's `.agentao/mcp.json`, plugins, `acp.json` and
+> skills load only when the project is trusted. A bare `Agentao(...)` defaults
+> to `project_trust="untrusted"` (it logs what it skipped);
+> `build_from_environment()` defaults to `"record"`, the user's saved decision.
+> Pass `project_trust="trusted"` for a workdir you control. Your injected
+> `mcp_registry=` / `skill_manager=` are not gated.
+> [Configuration §12](../reference/configuration.md#12-project-trust--trusted_projectsjson).
+
 Need a request param the closed build does not expose — `reasoning_effort`,
 `top_p`, `seed`, `response_format`, a provider-specific field? Pass the
 **keyword-only** `extra_body=` (forwarded verbatim to the SDK's
@@ -593,9 +601,9 @@ unless overridden. Enable deliberately:
 | Subsystem | Enable when | Reads |
 |---|---|---|
 | `sandbox_policy` | untrusted prompts, multi-tenant, CI eval | `~/.agentao/sandbox.json` (a `<wd>/.agentao/sandbox.json` is ignored) |
-| `replay_config` | reproducing flake, A/B prompt diffs (records only when the config is enabled and you call `agent.start_replay()`); pass `None` to the factory to disable it | `<wd>/.agentao/settings.json :: replay` |
+| `replay_config` | reproducing flake, A/B prompt diffs (records only when the config is enabled and you call `agent.start_replay()`); pass `None` to the factory to disable it | `~/.agentao/project_settings.json`, this project's `replay` (a `<wd>/.agentao/settings.json` is never read) |
 | `bg_store` | background sub-agents in a long-lived host (not one-shot: workers die at exit); continuing after one finishes is the host's job | `<wd>/.agentao/background_tasks.json` |
-| `enable_builtin_agents=True` | want `codebase-investigator` / `generalist` delegation tools | `<wd>/.agentao/settings.json :: agents.enable_builtin` |
+| `enable_builtin_agents=True` | want `codebase-investigator` / `generalist` delegation tools | `~/.agentao/project_settings.json`, this project's `agents.enable_builtin` |
 | `relay_subagent_events=True` (0.5.17) | a host that shows a sub-agent's own tool calls and permission decisions from `agent.events()` (they arrive in the run's `child_session_id`; subscribe with `session_id=None`) | nothing; constructor only |
 
 ---

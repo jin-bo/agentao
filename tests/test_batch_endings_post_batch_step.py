@@ -53,7 +53,7 @@ def test_a_cancel_during_the_batch_wins_over_the_ending(tmp_path, monkeypatch, e
     doom = _set_ending(agent, ending)
     token = CancellationToken()
 
-    def execute(tool_calls, cancellation_token=None):
+    def execute(tool_calls, cancellation_token=None, **_kw):
         token.cancel("user pressed Ctrl+C")
         return doom, []
 
@@ -72,7 +72,7 @@ def test_a_memory_write_in_the_batch_is_emitted(tmp_path, monkeypatch, ending):
     doom = _set_ending(agent, ending)
     seen = _events(agent, monkeypatch)
 
-    def execute(tool_calls, cancellation_token=None):
+    def execute(tool_calls, cancellation_token=None, **_kw):
         agent.memory_manager.write_version = 1   # save_memory ran in this batch
         return doom, []
 
@@ -92,7 +92,7 @@ def test_a_skill_activated_in_the_batch_is_emitted(tmp_path, monkeypatch, ending
     doom = _set_ending(agent, ending)
     seen = _events(agent, monkeypatch)
 
-    def execute(tool_calls, cancellation_token=None):
+    def execute(tool_calls, cancellation_token=None, **_kw):
         agent.skill_manager.get_active_skills.return_value = {"web-research": object()}
         return doom, []
 
@@ -112,7 +112,7 @@ def test_a_cancelled_batch_still_reports_its_memory_write(tmp_path, monkeypatch)
     seen = _events(agent, monkeypatch)
     token = CancellationToken()
 
-    def execute(tool_calls, cancellation_token=None):
+    def execute(tool_calls, cancellation_token=None, **_kw):
         agent.memory_manager.write_version = 1
         token.cancel("user pressed Ctrl+C")
         return False, []
@@ -132,7 +132,7 @@ def test_a_stop_hook_continue_does_not_emit_the_same_write_twice(tmp_path, monke
     seen = _events(agent, monkeypatch)
     batches = iter([("complete_task", 1), ("complete_task", 1)])
 
-    def execute(tool_calls, cancellation_token=None):
+    def execute(tool_calls, cancellation_token=None, **_kw):
         ending, version = next(batches)
         _set_ending(agent, ending)
         agent.memory_manager.write_version = version

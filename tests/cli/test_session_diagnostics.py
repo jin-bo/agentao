@@ -2,12 +2,15 @@
 
 One layered fixture, built on disk before a real ``AgentaoCLI`` starts:
 
-- the project ``settings.json`` picks the mode,
+- the user's settings for the project (``~/.agentao/project_settings.json``)
+  pick the mode,
 - the user ``permissions.json`` loads,
 - a project ``permissions.json`` exists, which the built-in loader does not use,
 - plugin ``good`` loads one ``PreToolUse`` hook and one ``SessionStart`` hook,
   and one entry under an unsupported event is skipped,
-- plugin ``broken`` fails skill resolution, so its ``SessionEnd`` hook is absent.
+- plugin ``broken`` fails skill resolution. Its only hook entry is one agentao
+  skips, so it has no hooks and is skipped whole (a plugin with hooks would
+  fail the start, #761).
 
 Then the files change on disk, and both views must still describe the startup
 state. Neither view may dispatch a hook.
@@ -22,6 +25,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+
+from tests.support.project_settings import saved_settings, write_settings
 
 from agentao.cli.commands import handle_permission_command, handle_plan_command
 from agentao.cli.subcommands import handle_plugins_command
@@ -45,8 +50,7 @@ def _layout(tmp_path: Path, *, mode="read-only") -> SimpleNamespace:
     _write(user_rules, {"rules": [{"tool": "read_file", "action": "allow"}]})
     project_rules = project / ".agentao" / "permissions.json"
     _write(project_rules, {"rules": [{"tool": "*", "action": "allow"}]})
-    settings = project / ".agentao" / "settings.json"
-    _write(settings, {"mode": mode})
+    settings = write_settings(project, {"mode": mode})
 
     plugins = project / ".agentao" / "plugins" / "local"
     good = plugins / "good"
@@ -60,7 +64,7 @@ def _layout(tmp_path: Path, *, mode="read-only") -> SimpleNamespace:
     broken = plugins / "broken"
     _write(broken / "plugin.json", {"name": "broken", "commands": {"x": {"description": "d"}}})
     _write(broken / "hooks" / "hooks.json", {"hooks": {
-        "SessionEnd": [{"hooks": [{"type": "command", "command": "echo end"}]}],
+        "Notification": [{"hooks": [{"type": "command", "command": "echo end"}]}],
     }})
     return SimpleNamespace(
         user_rules=user_rules, project_rules=project_rules, settings=settings,
@@ -69,9 +73,15 @@ def _layout(tmp_path: Path, *, mode="read-only") -> SimpleNamespace:
 
 
 def _start_cli(tmp_path: Path):
-    with patch("agentao.cli.app.safe_load_dotenv"):
+    with patch("agentao.cli.app.load_env_files"):
         from agentao.cli import AgentaoCLI
-        return AgentaoCLI(agent_factory=partial(build_from_environment, working_directory=tmp_path))
+        # The layout's project plugins and settings describe a trusted project.
+        from agentao.trust import decide
+
+        return AgentaoCLI(agent_factory=partial(
+            build_from_environment, working_directory=tmp_path,
+            project_trust=decide(tmp_path, mode="trusted"),
+        ))
 
 
 @pytest.fixture
@@ -101,7 +111,7 @@ def test_layered_startup_state_is_reported(tmp_path, printed):
 
     perm = _permission_text(cli, printed)
     assert "Mode: read-only" in perm
-    assert f"Source: project settings ({files.settings})" in perm
+    assert f"Source: your settings for this project ({files.settings})" in perm
     assert f"user:{files.user_rules}" in perm
     assert "Found at startup, not used by the built-in loader:" in perm
     assert f"{files.project_rules}: project-scope permission file" in perm
@@ -110,7 +120,7 @@ def test_layered_startup_state_is_reported(tmp_path, printed):
     assert "PreToolUse  matcher=write_file  type=command  plugin=good" in hooks
     assert "SessionStart  matcher=*  type=command  plugin=good" in hooks
     assert "Unsupported hook event 'NotARealEvent'" in hooks
-    assert "Plugins not loaded (their hooks are absent):" in hooks
+    assert "Plugins not loaded:" in hooks
     assert "broken (" in hooks
     assert "Command 'x' has neither 'source' nor 'content'" in hooks
     # The broken plugin's hook is absent from what the runtime dispatches.
@@ -125,7 +135,7 @@ def test_views_ignore_files_changed_after_startup_and_fire_no_hook(tmp_path, pri
     perm_before = _permission_text(cli, printed)
     hooks_before = _hooks_text(cli, printed)
 
-    _write(files.settings, {"mode": "full-access"})
+    write_settings(tmp_path, {"mode": "full-access"})
     files.project_rules.unlink()
     files.user_rules.unlink()
     _write(files.good_hooks, {"hooks": {}})
@@ -146,8 +156,7 @@ def test_views_ignore_files_changed_after_startup_and_fire_no_hook(tmp_path, pri
     ({}, None),
 ])
 def test_startup_uses_the_default_for_unusable_or_missing_modes(tmp_path, printed, settings, reason):
-    path = tmp_path / ".agentao" / "settings.json"
-    _write(path, settings)
+    path = write_settings(tmp_path, settings)
     before = path.read_bytes()
     cli = _start_cli(tmp_path)
 
@@ -165,9 +174,8 @@ def test_startup_uses_the_default_for_unusable_or_missing_modes(tmp_path, printe
 
 
 def test_plan_clear_restores_and_persists_workspace_write_after_startup_fallback(tmp_path):
-    path = tmp_path / ".agentao" / "settings.json"
     replay = {"enabled": False}
-    _write(path, {"mode": "plan", "replay": replay})
+    write_settings(tmp_path, {"mode": "plan", "replay": replay})
     cli = _start_cli(tmp_path)
 
     handle_plan_command(cli, "")
@@ -178,12 +186,11 @@ def test_plan_clear_restores_and_persists_workspace_write_after_startup_fallback
     assert not cli._plan_session.is_active
     assert cli.current_mode is PermissionMode.WORKSPACE_WRITE
     assert cli.agent.permission_engine.active_mode is PermissionMode.WORKSPACE_WRITE
-    assert json.loads(path.read_text(encoding="utf-8")) == {"mode": "workspace-write", "replay": replay}
+    assert saved_settings(tmp_path) == {"mode": "workspace-write", "replay": replay}
 
 
 def test_save_settings_skips_plan_mode(tmp_path):
-    path = tmp_path / ".agentao" / "settings.json"
-    _write(path, {"mode": "read-only"})
+    path = write_settings(tmp_path, {"mode": "read-only"})
     before = path.read_bytes()
     cli = _start_cli(tmp_path)
 

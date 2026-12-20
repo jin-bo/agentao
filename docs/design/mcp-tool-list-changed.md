@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.5.18"
+---
+
 # MCP `tools/list_changed`: following a server's tool list
 
 Status: built (0.5.18). Borrowed from codex#54656 ("Honor MCP tool-list changes within a turn").

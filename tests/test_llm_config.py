@@ -20,9 +20,17 @@ import pytest
 from agentao.embedding.llm_config import (
     LLMConfigError,
     load_user_llm_config,
-    resolve_session_llm_config,
     save_user_llm_config,
 )
+from agentao.embedding.llm_config import resolve_session_llm_config as _resolve
+from agentao.trust import decide
+
+
+def resolve_session_llm_config(project_root, **kwargs):
+    """The layering under test, for a trusted project: an untrusted project's
+    ``.env`` is not a layer at all (T4, tested in ``test_project_trust_t4``)."""
+    kwargs.setdefault("project_trust", decide(project_root, mode="trusted"))
+    return _resolve(project_root, **kwargs)
 
 
 def _write_login(path: Path, **fields: str) -> Path:

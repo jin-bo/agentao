@@ -125,7 +125,7 @@ def test_mcp_tools_are_recorded_as_mcp(tmp_path):
 
 
 def test_the_clis_plan_tools_are_recorded_as_plan(tmp_path):
-    with patch("agentao.cli.app.safe_load_dotenv"), \
+    with patch("agentao.cli.app.load_env_files"), \
             patch("agentao.cli.subcommands._load_and_register_plugins"):
         from agentao.cli import AgentaoCLI
 

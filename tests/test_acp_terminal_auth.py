@@ -41,6 +41,7 @@ from agentao.acp.session_load import handle_session_load
 from agentao.acp.session_new import handle_session_new
 from agentao.acp.session_set_config_option import handle_session_set_config_option
 from agentao.embedding.llm_config import save_user_llm_config
+from agentao.trust import TrustRecord
 
 from .support.acp_agents import make_recording_factory
 
@@ -229,6 +230,7 @@ def test_a_broken_login_file_is_a_config_error_not_auth_required(home, tmp_path)
 def test_a_malformed_setting_is_a_config_error_not_auth_required(home, tmp_path):
     _login(home, provider="DEEPSEEK", api_key="sk-SECRET-2", model="m")
     project = _project(tmp_path, "p", "LLM_MAX_TOKENS=lots\n")
+    TrustRecord().allow(project)  # an untrusted project's .env is not read at all
 
     with pytest.raises(JsonRpcHandlerError) as info:
         _new(_server(_TERMINAL_CAPS), project)
@@ -306,6 +308,8 @@ def test_two_projects_in_one_process_never_share_credentials(home, tmp_path, mon
         "LLM_PROVIDER=BETA\nBETA_API_KEY=beta-key\n"
         "BETA_BASE_URL=https://beta/v1\nBETA_MODEL=beta-model\n"
     ))
+    TrustRecord().allow(alpha)
+    TrustRecord().allow(beta)
     server = _server({})
 
     a = _new(server, alpha)["sessionId"]

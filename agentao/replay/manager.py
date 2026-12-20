@@ -14,8 +14,8 @@ State machine (idempotent at every edge):
   :class:`HostReplaySink` to the host event stream.
 * ``end()`` — flushes ``SESSION_ENDED``, closes the recorder, restores
   the inner transport, detaches the host sink. Safe to call repeatedly.
-* ``reload_config()`` — re-reads ``replay`` from
-  ``.agentao/settings.json``. Toggles take effect on the next
+* ``reload_config()`` — re-reads ``replay`` from the project settings
+  (``~/.agentao/project_settings.json``). Toggles take effect on the next
   ``start()``; the currently-open instance is intentionally untouched.
 """
 

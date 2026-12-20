@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.5.18"
+---
+
 # Active-skill bodies in persistent history (#552, local half) — Design
 
 > 中文：[skill-body-in-history.zh.md](skill-body-in-history.zh.md)

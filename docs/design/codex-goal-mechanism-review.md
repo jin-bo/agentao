@@ -1,3 +1,8 @@
+---
+status: shipped
+shipped_in: "0.4.13"
+---
+
 # Codex `/goal` — Teardown + Agentao Candidate Design
 
 **Status:** Two parts. **§§1–9 — mechanism teardown** of an *external* project

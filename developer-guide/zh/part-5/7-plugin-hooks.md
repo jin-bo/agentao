@@ -308,7 +308,7 @@ agent = Agentao(..., transport=SdkTransport(on_event=on_event))
 
 Hook 调度也会被 replay 子系统记录。默认捕获 hook 元数据（事件名、规则数、outcome）；hook 的 `output_preview` 字段（command stdout 的预览）默认被截断。
 
-如果你需要在 replay 里看到完整 stdout，把 `.agentao/settings.json` 里的开关打开：
+如果你需要在 replay 里看到完整 stdout，把 `~/.agentao/project_settings.json` 中该项目 `settings` 里的开关打开：
 
 ```json
 {
@@ -355,6 +355,18 @@ Hook 调度也会被 replay 子系统记录。默认捕获 hook 元数据（事�
 - 加一条 `"matcher": { "tool_name": "agent_*" }` 的 `PreToolUse` 规则，直接拦截或审查"委派"本身。
 
 这是已知限制的说明，不是修复：子代理的 hook 分发目前没有实现。
+
+### ACP 下的插件 {#plugins-under-acp}
+
+`agentao --acp` 的会话与 CLI 和 `agentao run` 一样加载插件（0.5.28，#748）。每次 `session/new` 和 `session/load` 都加载你自己的插件、会话信任该项目时的项目插件，以及 `--acp --plugin-dir` 指定的目录。`--acp --no-plugins` 关闭加载。每个 hook payload 都带 ACP session id，包括 `PreToolUse` 和 `PostToolUse`。
+
+- **跨会话共享的状态。** `${CLAUDE_PLUGIN_DATA}` 按插件区分，不按会话区分，而编辑器可能同时运行多个会话。保存状态的 hook 必须按 `session_id` 区分，[示例 5](#check-claims) 就是这样做的。
+- **你自己的 `agent_factory`。** 给 ACP 服务端传入自定义工厂的宿主不会加载插件。如需加载，在工厂中、决定 agent 的项目信任之后调用 `agentao.embedding.plugins.register.register_plugins(agent)`。不要在那里调用 `agent._adopt_session_id`；服务端会在工厂返回后绑定 session id。
+- **插件的 MCP 服务器。** 插件服务器若与已配置的服务器或客户端 `mcpServers` 中的服务器同名，就不会被添加，该插件的其他服务器也不会；插件的 hook 和 skill 仍会加载。插件添加服务器时，会话的全部 MCP 服务器会重启一次。
+
+### 整个 hooks 文件失败
+
+插件的 hooks 配置整体失败时，插件加载在注册任何东西之前就停止。整体失败指：声明的文件不存在，文件不是合法 JSON 或顶层不是对象，`contract` 不认识或与条目不符。CLI 不会启动，ACP 会话失败，`agentao run` 以退出码 `1` 结束（0.5.28，#760）。单条被跳过的规则仍只是警告，所以为 Claude Code 编写的 hooks 仍能加载。带 hook 的插件中有 skill 或 agent 无法加载时，同样停止启动（#761）；不带 hook 的插件这样失败时整体跳过，会话继续。详见[配置参考 §11](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#11-插件-hooks--hookshooksjson)。
 
 ### 不执行的 hook 类型
 
@@ -462,6 +474,57 @@ Reasoning 模型偶尔会以空字符串结束 turn。用 Stop hook 兜一下：
 ::: info PreCompact 不能阻止压缩
 即使 hook 抛 `hook_blocking_error`，`outcome` 仍恒为 `"allow"`——这是 observe-only 的语义。如果你需要"压缩太频繁触发告警"，让 hook 把数据投递到外部 metrics 系统，由 metrics 系统判断阈值，**不要**指望 hook 自己拦下来。
 :::
+
+### 5 · 核对模型声称运行过的测试 {#check-claims}
+
+Agent 用 `find` 找了文件，随后却说“所有测试都通过了”。插件怎样让它更正？[check-claims 示例](https://github.com/jin-bo/agentao/tree/main/examples/check-claims) 为本轮保留一份简短记录，由插件决定要核对哪些声明。
+
+在 POSIX 系统上，确保 `PATH` 中的 `python3` 为 Python 3.10 或更高版本。在仓库根目录先运行离线测试。测试预设了模型回复，实际执行 Shell 命令和 hook 子进程。第二条命令为本次交互式会话加载插件。
+
+```bash
+uv run python -m pytest -q tests/test_check_claims_example.py
+uv run agentao --plugin-dir "$PWD/examples/check-claims"
+```
+
+已配置模型时，也可以执行 `uv run agentao --plugin-dir "$PWD/examples/check-claims" run --prompt "说明本轮执行了哪些检查。"`。每个 hook 都会执行本地命令，加载前请先检查插件代码。
+
+#### 各个 hook 怎样共享记录
+
+示例的 [hooks.json](https://github.com/jin-bo/agentao/blob/main/examples/check-claims/hooks/hooks.json) 使用 `claude-code@profile-1` 的嵌套格式。每个 hook 都启动新进程，运行同一个 [Python 脚本](https://github.com/jin-bo/agentao/blob/main/examples/check-claims/check_claims.py)，从标准输入读取一个 JSON 对象。
+
+| 事件 | 操作 |
+|---|---|
+| `UserPromptSubmit` | 为当前会话创建空台账。Stop 重入时继续用同一份台账。 |
+| `PostToolUse` | 在内存里对命令分类，追加一条记录，分别写入 `call: "ok"` 和检查结果。 |
+| `PostToolUseFailure` | 记录 `call: "error"` 和 `check: "unknown"`，省略错误原文。 |
+| `Stop` | 将 `last_assistant_message` 与台账对照。证据不足时要求模型更正一次。 |
+
+一次失败的 `pytest` 可以产生下面的记录。profile 将 Shell 工具称为 `Bash`。执行器看到工具正常返回，Shell 则在标准输出和标准错误**之后**报告失败。
+
+```json
+{"tool_use_id":"call-1","tool_name":"Bash","kind":"test","call":"ok","check":"failed","summary":"Exit code: 1"}
+```
+
+这条记录能支持“我运行了测试”，无法支持“所有测试都通过了”。超时、启动失败或转入后台时，结果记为未知。前台执行的 `python -c` 可以支持代码检查声明。只有识别出的 pytest 命令才能支持测试运行声明。
+
+核对“所有测试都通过了”时，插件以本轮最后一次识别出的 pytest 结果为准。重跑通过会覆盖之前的失败，之后的文件搜索不影响判断。插件无法判断两次测试的范围是否相同。
+
+插件把 `cd pkg && pytest` 等复合命令归为 `other`。如果本轮只执行了这条命令，即使 pytest 通过，插件也会要求更正。如果测试范围相同，可以使用 `pytest pkg` 这样的单条命令。
+
+首次遇到证据不足的声明时，脚本把决定写到标准输出。模型会在后续消息中收到更正理由。
+
+```json
+{"decision":"block","reason":"This turn lacks evidence for your check claim. Correct the answer. Say what ran, what failed and what you could not verify."}
+```
+
+当 `stop_hook_active` 为真时，即使模型重复原声明，脚本也放行。后续更正无法撤回客户端已经显示的文本。
+
+#### 存储与限制
+
+- 脚本在 `$CLAUDE_PLUGIN_DATA/turns` 下以 `session_id` 的哈希值命名文件。目录创建权限为 `0700`，文件为 `0600`。每次调用追加一行 JSON，不保存原始参数、输出或错误文本。
+- 脚本在放行 Stop 或收到 `SessionEnd` 时删除台账。收到 `SessionStart` 时清理超过 24 小时的旧文件。每个会话同时只运行一轮。示例依赖 hook 顺序，无需 `prompt_id`。
+- 示例只识别少量中英文说法和简单的 pytest、Python 命令。它可能漏掉改写、误判引文，或拿无关的执行记录作证，也无法核实断言数量。可按需要调整 `command_kind` 和 `needs_correction`。
+- 被拒绝的调用、回合取消和子 agent 的工具调用都可能不留记录。profile 省略了 `turn_end_reason`。在 ACP 下，安装该插件或使用 `agentao --acp --plugin-dir examples/check-claims`（[ACP 下的插件](#plugins-under-acp)）。
 
 ---
 

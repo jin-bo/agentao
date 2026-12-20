@@ -77,7 +77,7 @@ Agent 是"长尾出 bug"的典型——90% 时间好好的，10% 出现让你无
 17:18:52.031     Content (53 chars):
       print('hi')
       KEY=[REDACTED:openai_api_key]
-17:18:52.031 Tools (14 available, unchanged)        ← 工具集变化时才列出名字
+17:18:52.031 Tools (14 available, unchanged)        ← 工具定义变化时才列出名字和摘要
 17:18:53.874 ================================================================================
 17:18:53.874 [req_2] LLM RESPONSE
 17:18:53.874 ================================================================================
@@ -89,13 +89,13 @@ Token Usage:
 17:18:53.874   Completion Tokens: 6
 17:18:53.874   Total Tokens: 1406
 17:18:53.874   Cache Read Tokens: 1152
-17:18:53.874   Cache Creation Tokens: 0
+17:18:53.874   Cache Creation Tokens: not reported
 17:18:53.874   Reasoning Tokens: 0
 17:18:53.874 Assistant Response (13 chars):
   It prints hi.
 ```
 
-`Duration` 是产生这个响应的那次尝试所用的时间，从发出请求到最后一个分片。一次重试过的调用，之前那几次尝试不算在内：每次失败尝试的那一行（`retryable error`、`API call failed`、`mid-stream failure`）用 `after N ms` 标出它自己的耗时。两个缓存计数是 `Prompt Tokens` **之中**的部分，不是额外加上的。`Reasoning Tokens` 同样是 `Completion Tokens` 之中的部分，在 `anthropic-messages` 上恒为 0。三项在 provider 没给出时都为 0。到第一段推理或正文的等待时间不在日志里，在 replay 的 `llm_call_completed` 事件上（`first_reasoning_ms`、`first_token_ms`）。
+`Duration` 是产生这个响应的那次尝试所用的时间，从发出请求到最后一个分片。一次重试过的调用，之前那几次尝试不算在内：每次失败尝试的那一行（`retryable error`、`API call failed`、`mid-stream failure`）用 `after N ms` 标出它自己的耗时。两个缓存计数是 `Prompt Tokens` **之中**的部分，不是额外加上的。`Reasoning Tokens` 同样是 `Completion Tokens` 之中的部分，在 `anthropic-messages` 上恒为 0，provider 没给出时也为 0。缓存计数要么是 provider 给出的值，要么是 `not reported`（没有提供）：`Cache Read Tokens: 0` 表示本次没有读取缓存 Token，`Cache Creation Tokens: 0` 表示本次没有写入；读取 8000、写入 0 是命中了缓存，只是没有新增写入。`Model` 是 provider 给出的模型；它没给出时，这一行显示配置模型并标上 `(fallback)`。工具行比较的是完整的工具定义，而不只是工具名：参数改名或描述改变时记为 `Tools (N available, changed, <digest>): <names>`，工具列表变空时也一样，记为 `Tools (0 available, changed, …)`。这个摘要就是 replay 事件 `llm_call_started` 的 `tools_schema_hash`。自 0.5.26 起。到第一段推理或正文的等待时间不在日志里，在 replay 的 `llm_call_completed` 事件上（`first_reasoning_ms`、`first_token_ms`）。
 
 日志是增量记录的。每次请求只记新出现的消息，以及和这个客户端上一次请求相比内容变了的消息。变了的消息会重新记一遍，标为 `(rewritten)`：压缩可能就地改写消息，例如被裁剪的工具结果会写明副本保存在哪里。历史变短时，标题行会写 `history shortened from N`。每次请求末尾附带、但不存入历史的提醒，每次都会记。每次摘要请求都完整记录，且不影响对话轮次的记录，不会让下一次请求把整段历史重记一遍。要还原完整对话，从第一次请求起按顺序读各个块。内联图片只记大小摘要，不会把 base64 倒进日志。版式定义在 [`llm/_logging.py`](https://github.com/jin-bo/agentao/blob/main/agentao/llm/_logging.py)。
 
@@ -110,7 +110,7 @@ grep -nE '\[req_[0-9]+\] LLM (REQUEST|RESPONSE)' agentao.log
 # 打印一次调用：从它的请求到下一次请求
 sed -n '/\[req_5\] LLM REQUEST/,/\[req_6\] LLM REQUEST/p' agentao.log
 
-# 找出完全没有命中提示缓存的请求
+# 找出完全没有命中提示缓存的请求（明确上报为 0，不含 not reported）
 grep -n 'Cache Read Tokens: 0$' agentao.log
 
 # 累计 token（要更长的窗口，把轮转出的文件也带上）
@@ -277,7 +277,7 @@ Agentao 可以把每个 session 的运行时间线记录成 `.agentao/replays/` 
 /replay on
 ```
 
-这会写入 `.agentao/settings.json`：
+这会为这个项目保存到 `~/.agentao/project_settings.json`（下面是该项目的 `settings` 对象）：
 
 ```json
 {
@@ -288,7 +288,7 @@ Agentao 可以把每个 session 的运行时间线记录成 `.agentao/replays/` 
 }
 ```
 
-录制默认关闭。开关从下一个 session 起生效，不会动正在写的那个文件。执行 `/replay off` 后，已有 replay 文件仍可读取。`settings.json` 坏了会退回默认值，不会挡住启动。
+录制默认关闭。开关从下一个 session 起生效，不会动正在写的那个文件。执行 `/replay off` 后，已有 replay 文件仍可读取。`~/.agentao/project_settings.json` 坏了会退回默认值，不会挡住启动。项目自己的 `.agentao/settings.json` 不会被读取。
 
 `replay.max_instances` 限制 `.agentao/replays/` 下的文件数（默认 20），不影响 `.agentao/sessions/`。每个 instance 开始和结束时都会清掉最旧的文件。不是计数的值（`true`、`"abc"`、`0`）会被忽略、改用 20，`agentao doctor` 报 error；写成字符串的数字（`"50"`）或带小数的数字（`2.9` 取 2）照样生效，doctor 报 warning。规则见 [`check_max_instances`](https://github.com/jin-bo/agentao/blob/main/agentao/replay/config.py)。
 
@@ -302,7 +302,7 @@ Replay 能支持：
 
 ```bash
 /replay list            # 列出 replay instances（裸 /replay 默认也是这个）
-/replay on | /replay off  # 开关录制（写入 .agentao/settings.json）
+/replay on | /replay off  # 开关录制（保存到 ~/.agentao/project_settings.json）
 /replay show <id>       # 分组渲染
 /replay show <id> --raw
 /replay show <id> --turn <turn_id>
@@ -312,6 +312,8 @@ Replay 能支持：
 /replay prune
 /replay delete <id> | /replay delete all
 ```
+
+在 `--raw` 视图中，`llm_call_started` 行的系统提示词、工具定义或线路（`api_format`）与上一次调用不同时，行尾分别加 `Δsystem`、`Δtools` 或 `Δwire`（子代理的调用只和它自己的调用比较）。`llm_call_completed` 行在 provider 给出模型时显示 `model=<served>`；provider 给出了缓存计数就显示 `cached=N` / `cache-write=N`，包括 `cached=0`。这些只是事实，不是结论：请求什么都没变，provider 也可能淘汰缓存前缀或让它过期。0.5.26 之前写的 replay 没有新字段，所以只会显示 `Δsystem`，缓存计数也只在非 0 时显示。自 0.5.26 起。
 
 所有命令都只读到文件当前的末尾，没有 follow / 实时 tail 模式；实时观察请看正常输出和 `agentao.log`。命令细节见 [CLI · 回放与输出](/zh/cli/9-replay-output)。
 
@@ -362,7 +364,7 @@ JSON Schema 在 [`schemas/`](https://github.com/jin-bo/agentao/tree/main/schemas
 
 默认 replay 会记录 turn 边界、用户消息、assistant chunk、工具生命周期、权限决策、sub-agent 生命周期、错误、状态变化，以及紧凑的 LLM delta。
 
-Deep capture 开关位于 `.agentao/settings.json` 的 `replay.capture_flags` 下：
+Deep capture 开关位于 `~/.agentao/project_settings.json` 中该项目设置的 `replay.capture_flags` 下：
 
 | 开关 | 默认 | 风险 |
 |------|------|------|

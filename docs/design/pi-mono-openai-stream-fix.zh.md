@@ -1,3 +1,7 @@
+---
+status: review
+---
+
 # pi-mono OpenAI 兼容流修复（v0.73.1 / Unreleased）
 
 **状态：** 参考记录 + agentao 侧差距分析。2026-05-08 起草，基于 `../pi-mono` 在 v0.73.0 → v0.74.0 之间的四个相关提交。
