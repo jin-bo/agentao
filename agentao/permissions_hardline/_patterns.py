@@ -478,6 +478,42 @@ _HARDLINE_RM_ARGS_LOOKAHEAD = (
     r"(?=(?:[^\s]+\s+)*" + _HARDLINE_RM_PATHS + r")"
 )
 
+# Whole-tree targets: recursive delete with NO force flag (#769).
+#
+# The arm above needs ``-f`` because "``-r`` alone won't wipe
+# write-protected files". That does not hold here: ``rm`` asks before a
+# write-protected file only when stdin is a terminal, and the shell tool runs
+# every command with ``stdin=DEVNULL``, so ``rm -r ~`` deletes what ``rm -rf
+# ~`` does. This arm drops the force requirement, but only for a target that
+# IS a whole tree: ``/``, a system directory itself, ``/home`` / ``/Users``
+# and one user's directory under them, ``~`` / ``~user`` / ``$HOME``, each
+# with at most a trailing ``/``, ``*``, ``.*``, ``.`` or ``..``. A path one
+# level deeper (``~/proj/build``, ``/home/me/src/app/dist``,
+# ``/var/folders/xx/tmp.abc``) does not match, so ordinary cleanup with
+# ``rm -r`` keeps its old decision (ASK in workspace-write, ALLOW in
+# full-access). The broad arm above, which covers those subpaths for
+# ``rm -rf``, is unchanged.
+#
+# The token skip stops at a command separator (``;`` ``&`` ``|`` newline):
+# without the force gate, a skip that crossed ``&&`` would read
+# ``rm -r build && cd ~`` as a delete of ``~``.
+_RM_TOKEN_SKIP = r"(?:[^\s;&|\n]+\s+)*"
+_WHOLE_TREE_TAIL = r"(?:/+(?:(?:\.{1,2}|\.?\*)/*)?)?"
+_WHOLE_TREE_END = r"""(?=[\s"'`);&|]|$)"""
+_HARDLINE_RM_WHOLE_TREE = (
+    r"""["']?(?:"""
+    r"""/+(?:(?:\.{1,2}|\.?\*)/*)*"""
+    r"""|/+(?:etc|usr|var|boot|bin|sbin|lib|home|root|users)""" + _WHOLE_TREE_TAIL
+    + r"""|/+(?:home|users)/+[^/\s"'`);&|*?{[]+""" + _WHOLE_TREE_TAIL
+    + r"""|~(?:[a-zA-Z_][\w-]*|[+\-])?""" + _WHOLE_TREE_TAIL
+    + r"""|\$(?:HOME(?![a-zA-Z0-9_])|\{HOME(?:\}|[^a-zA-Z0-9_}][^}]*\}))""" + _WHOLE_TREE_TAIL
+    + r""")""" + _WHOLE_TREE_END
+)
+_HARDLINE_RM_WHOLE_TREE_LOOKAHEAD = (
+    r"(?=" + _RM_TOKEN_SKIP + _RM_RECURSIVE + r"\b)"
+    r"(?=" + _RM_TOKEN_SKIP + _HARDLINE_RM_WHOLE_TREE + r")"
+)
+
 # Raw block-device prefix shared by the ``dd`` and redirect patterns.
 # Covers Linux (``sd``, ``nvme``, ``hd``, ``mmcblk``, ``vd``, ``xvd``)
 # AND macOS/BSD (``disk``, ``rdisk``) so ``dd of=/dev/disk0 ...`` and
@@ -493,7 +529,8 @@ _HARDLINE_RAW_DEVICE = (
 _HARDLINE_PATTERNS: List[Tuple[str, str]] = [
     (
         _CMDPOS + _HARDLINE_BIN_PATH + r"rm\s+"
-        + _HARDLINE_RM_ARGS_LOOKAHEAD,
+        + r"(?:" + _HARDLINE_RM_ARGS_LOOKAHEAD
+        + r"|" + _HARDLINE_RM_WHOLE_TREE_LOOKAHEAD + r")",
         "recursive delete of root / system directory / home",
     ),
     (

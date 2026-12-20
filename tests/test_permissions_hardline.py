@@ -9,6 +9,8 @@ syntax. Split out from the original monolithic ``test_permissions.py``.
 
 import time
 
+import pytest
+
 from agentao.permissions import PermissionDecision, PermissionEngine, PermissionMode
 
 from tests.support.permissions import deny, make_engine as _engine
@@ -285,15 +287,15 @@ def test_hardline_blocks_split_rm_flags(tmp_path):
 
 
 def test_hardline_split_rm_flags_no_false_positive(tmp_path):
-    """Half-recursive/half-force is recoverable — only DENY when both
-    markers are present.
+    """Without both markers, the floor DENYs only a whole-tree target (#769).
     """
     e = PermissionEngine(project_root=tmp_path)
     e.set_mode(PermissionMode.FULL_ACCESS)
-    # -r alone (no force) won't wipe write-protected files, so the floor
-    # stays out of it.
+    # -r alone below a user's directory is ordinary cleanup: the floor stays
+    # out of it. (On a whole tree it does not: see
+    # test_hardline_recursive_delete_of_a_whole_tree_needs_no_force.)
     assert e.decide(
-        "run_shell_command", {"command": "rm -r /home/user"},
+        "run_shell_command", {"command": "rm -r /home/user/proj/build"},
     ) == PermissionDecision.ALLOW
     # -f alone (no recursive) only deletes a single file.
     assert e.decide(
@@ -1913,3 +1915,61 @@ def test_hardline_table_is_compiled_on_first_shell_decision_not_at_import(tmp_pa
     )
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert proc.stdout.split() == ["0", "deny", "1"]
+
+
+# #769: ``rm`` asks before a write-protected file only when stdin is a
+# terminal, and the shell tool runs with ``stdin=DEVNULL``, so ``rm -r ~``
+# does what ``rm -rf ~`` does. On a whole tree, the floor needs no ``-f``.
+@pytest.mark.parametrize("command", [
+    "rm -r ~",
+    "rm -r ~/",
+    "rm -r ~/*",
+    "rm -r ~/.*",
+    "rm -r ~bob",
+    "rm -R $HOME",
+    'rm -r "$HOME"',
+    "rm -r ${HOME}/",
+    "rm -r /",
+    "rm -r /*",
+    "rm -r /.",
+    "rm -r /etc",
+    "rm -r /usr/",
+    "rm -r /home",
+    "rm -r /home/user",
+    "rm -r /home/user/",
+    "rm -r /Users/me",
+    "rm --recursive /root",
+    "sudo rm -r ~",
+    "echo hi; rm -r ~",
+    "rm -r a b ~",
+])
+def test_hardline_recursive_delete_of_a_whole_tree_needs_no_force(tmp_path, command):
+    e = PermissionEngine(project_root=tmp_path)
+    e.set_mode(PermissionMode.FULL_ACCESS)
+    assert e.decide("run_shell_command", {"command": command}) == PermissionDecision.DENY
+
+
+@pytest.mark.parametrize("command", [
+    # One level below a whole tree is ordinary cleanup.
+    "rm -r ~/.cache/foo",
+    "rm -r ~/proj",
+    "rm -r /home/user/proj/build",
+    "rm -r /Users/me/proj",
+    "rm -r /var/folders/xx/tmp.abc",
+    "rm -r /tmp/x",
+    "rm -r ./build",
+    # A whole-tree path in another command of the line is not rm's operand.
+    "rm -r build && cd ~",
+    "rm -r dist && ls /etc",
+    "rm -r build; cd $HOME",
+    "rm -r build | tee ~",
+    "ls ~ && rm -r build",
+    # Not recursive, or not HOME.
+    "rm ~/x.txt",
+    "rm -f ~",
+    "rm -r $HOMEBREW_CACHE",
+])
+def test_hardline_recursive_delete_below_a_whole_tree_is_not_floored(tmp_path, command):
+    e = PermissionEngine(project_root=tmp_path)
+    e.set_mode(PermissionMode.FULL_ACCESS)
+    assert e.decide("run_shell_command", {"command": command}) == PermissionDecision.ALLOW
