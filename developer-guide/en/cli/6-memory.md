@@ -179,7 +179,8 @@ Different from `/crystallize` (chapter 5): that one creates **skills**; this one
 
 The LLM has exactly **one** memory tool: `save_memory(key, value, tags?, scope?, type?)`. It can write — it cannot list, search, or delete. Search/delete are CLI-only deliberately, so the agent can't accidentally erase its own context. (Older versions had `search_memory` and `delete_memory` tools. They were removed.)
 
-- **Scope:** a `user_` key prefix or a `user`, `preference`, `profile` or `personal` tag stores the entry in the user database. Everything else goes to the project database.
+- **Scope:** an explicit `scope` wins, and the tool description asks the agent to pass one. Without it, a `user_` key prefix or a `user`, `preference`, `profile` or `personal` tag stores the entry in the user database. Everything else goes to the project database.
+- **The result says where the entry went:** `Saved memory: <key> (scope: <scope>; store: <database file>).` It adds ", inferred from the key and tags" when the agent passed no scope, says "not persisted" for an in-memory store, and says so when a `user` entry was saved in project scope because there is no user database. Ask the agent where it saved something, and it answers from this line.
 - **Same key, new value:** saving a key again updates the entry in place. Ask the agent to "update" a memory and it overwrites the old value.
 - **Refused writes:** content over 4,000 characters, and content that looks like a credential (API keys, private keys, `password=`).
 

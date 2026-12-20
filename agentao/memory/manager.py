@@ -336,7 +336,13 @@ class MemoryManager:
         scope: Optional[str] = None,
         type: Optional[str] = None,
     ) -> str:
-        """Route a save_memory LLM tool call through the store."""
+        """Route a save_memory LLM tool call through the store.
+
+        The result names the scope the entry was saved in and where that
+        store keeps it, so the model can report the location instead of
+        guessing it (#751). It also says when the scope was inferred rather
+        than passed, and when a ``user`` scope was downgraded to ``project``.
+        """
         try:
             saved = self.upsert(
                 SaveMemoryRequest(
@@ -347,11 +353,54 @@ class MemoryManager:
                     type=type,
                 )
             )
-            return f"Saved memory: {saved.key_normalized}"
+            inferred = scope not in ("user", "project")
+            # Recomputed here rather than returned by ``upsert``, so a host
+            # subclass that overrides ``upsert`` still sees every tool save.
+            # The classifier is pure, so this is the scope ``upsert`` chose
+            # before its own downgrade.
+            wanted = self.guard.classify_scope(
+                self.guard.normalize_key(key), tags or [], scope,
+            )
+            # Only the missing user store is reported: a host ``upsert`` that
+            # moved the entry for its own reasons did not downgrade it.
+            downgraded = (
+                wanted == "user" and saved.scope == "project" and self.user_store is None
+            )
+            scope_text = saved.scope + (
+                ", inferred from the key and tags" if inferred and not downgraded else ""
+            )
+            location = self._store_location(self._store_for_scope(saved.scope))
+            result = (
+                f"Saved memory: {saved.key_normalized} "
+                f"(scope: {scope_text}; store: {location})."
+            )
+            if downgraded:
+                asked = "was requested" if scope == "user" else "was inferred from the key and tags"
+                result += (
+                    f" User scope {asked}, but this agent has no user memory "
+                    "store, so the entry was saved in project scope."
+                )
+            return result
         except SensitiveMemoryError as e:
             return str(e)
         except Exception as e:
             return f"Error saving memory: {e}"
+
+    @staticmethod
+    def _store_location(store: Any) -> str:
+        """Where ``store`` keeps its entries, in words for the model.
+
+        A SQLite store names its file; ``:memory:`` (including a store that
+        fell back to it because its file could not be opened) is said to be
+        unpersisted. A store that exposes no path is named by its class. The
+        manager reads the string the store holds and never builds a path.
+        """
+        path = getattr(store, "db_path", None)
+        if not isinstance(path, str) or not path:
+            return type(store).__name__
+        if path == ":memory:":
+            return "in memory only, not persisted; it is lost when the session ends"
+        return path
 
     # =========================================================================
     # Read operations

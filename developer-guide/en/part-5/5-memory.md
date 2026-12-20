@@ -22,7 +22,7 @@ Each `save_memory` call goes through `MemoryManager.upsert()` ([`manager.py`](ht
 
 | Field | Values | How it is set |
 |-------|--------|---------------|
-| `scope` | `user` / `project` | An explicit `scope` wins. Otherwise a `user_` key prefix or a `user`, `preference`, `profile` or `personal` tag gives `user`. Everything else is `project`. |
+| `scope` | `user` / `project` | An explicit `scope` wins. Otherwise a `user_` key prefix or a `user`, `preference`, `profile` or `personal` tag gives `user`. Everything else is `project`. The `save_memory` result names the scope used and the store's location (#751). |
 | `type` | `preference` / `profile` / `project_fact` / `workflow` / `decision` / `constraint` / `note` | An explicit `type` wins. Otherwise the first matching tag decides. With no matching tag the type is `note`. |
 | `source` | `explicit` / `auto` / `crystallized` | `explicit` for `save_memory`. `crystallized` for an approved review item. |
 | `confidence` | `explicit_user` / `inferred` / `auto_summary` | `explicit_user` when `source` is `explicit`. |

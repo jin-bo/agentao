@@ -179,7 +179,8 @@ Memory Status:
 
 LLM 只有**一个**记忆相关工具：`save_memory(key, value, tags?, scope?, type?)`。它能写 — 不能列、不能搜、不能删。这是有意为之 — 搜/删只在 CLI 端，避免 agent 误删自己的上下文。（旧版本曾有 `search_memory` 和 `delete_memory` 工具，现已移除。）
 
-- **作用域：** key 以 `user_` 开头，或 tags 含 `user`、`preference`、`profile`、`personal` 之一，条目存进用户库；其余存进项目库。
+- **作用域：** 显式传入的 `scope` 优先，工具描述也要求 agent 显式传入。不传时，key 以 `user_` 开头，或 tags 含 `user`、`preference`、`profile`、`personal` 之一，条目存进用户库；其余存进项目库。
+- **结果会说明条目存到了哪里：** `Saved memory: <key> (scope: <scope>; store: <数据库文件>).`。agent 没传 scope 时，会加上 ", inferred from the key and tags"；存储在内存中时，写明 "not persisted"；因为没有用户库而把 `user` 条目存进项目库时，也会说明。问 agent 某条记忆存在哪里，它就按这一行回答。
 - **同一个 key 存新值：** 再存一次同一个 key 会原地更新。让 agent "更新"某条记忆，它就会覆盖旧值。
 - **会被拒绝的写入：** 超过 4000 字符的内容，以及看起来像凭据的内容（API key、私钥、`password=`）。
 

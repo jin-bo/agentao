@@ -22,7 +22,7 @@
 
 | 字段 | 取值 | 怎么定 |
 |------|------|--------|
-| `scope` | `user` / `project` | 显式传的 `scope` 优先。否则 key 以 `user_` 开头，或 tags 含 `user`、`preference`、`profile`、`personal` 之一，判为 `user`；其余都是 `project`。 |
+| `scope` | `user` / `project` | 显式传的 `scope` 优先。否则 key 以 `user_` 开头，或 tags 含 `user`、`preference`、`profile`、`personal` 之一，判为 `user`；其余都是 `project`。`save_memory` 的结果会写明实际使用的 scope 和库的位置（#751）。 |
 | `type` | `preference` / `profile` / `project_fact` / `workflow` / `decision` / `constraint` / `note` | 显式传的 `type` 优先。否则按标签匹配；一个都没匹配上就是 `note`。 |
 | `source` | `explicit` / `auto` / `crystallized` | `save_memory` 写的是 `explicit`；批准的待审条目是 `crystallized`。 |
 | `confidence` | `explicit_user` / `inferred` / `auto_summary` | `source` 为 `explicit` 时是 `explicit_user`。 |
