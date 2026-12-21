@@ -436,7 +436,7 @@ Zero process overhead, injected on every turn. Good for "project-identity awaren
 This rule does not reach a sub-agent's tool calls (see [§5.7.7](#hooks-don-t-run-inside-sub-agents)). For a hard block, also add a `deny` rule to `permissions.json`.
 
 ::: tip Keep matcher timeouts low
-A `PreToolUse` hook **blocks the tool call**. Set the timeout in single-digit seconds — the hook itself shouldn't become the new bottleneck.
+A `PreToolUse` hook **blocks the tool call**. Set the timeout in single-digit seconds — the hook itself shouldn't become the new bottleneck. A hook that succeeds but takes 2s or more logs a warning to `agentao.log` with its elapsed time and command, so a slow hook can be found there.
 :::
 
 ### 3 · Force one more LLM call after an empty `Stop` (Stop + force_continue)
