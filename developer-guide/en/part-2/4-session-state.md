@@ -21,7 +21,7 @@ Every `Agentao` instance has four independent storage areas — they are **not**
 |--------|----------|---------------------|----------------------|
 | **Conversation messages** | `agent.messages` (in-memory list) | ❌ no | Host |
 | **Memory (persistent)** | `.agentao/memory.db` + `~/.agentao/memory.db` (SQLite) | ✅ yes | Agentao |
-| **Session summaries** | `session_summaries` table in project SQLite | ✅ yes | Agentao |
+| **Session summaries** | `build_from_environment()`: the project's `~/.agentao/memory/projects/*.sessions.jsonl`. Bare `Agentao(...)`: in memory. An injected `memory_manager=`: its own store | ✅ with the factory; ❌ bare | Agentao |
 | **Skill activation** | `agent.skill_manager.active_skills` (in-memory dict) | ❌ no | Host (re-activate on restore) |
 
 Rule of thumb: **if it lives on SQLite, Agentao handles it; if it lives in a Python list or dict, your host must persist it.**
@@ -133,12 +133,12 @@ As long as `working_directory` is stable across restarts for the same tenant, me
 
 ## 2.4.5 Session summaries — don't manage them
 
-When the context window fills, Agentao's compaction pipeline writes a `[Conversation Summary]` block into `agent.messages` and stores the same summary in `session_summaries` (SQLite). This is transparent:
+When the context window fills, Agentao's compaction pipeline writes a `[Conversation Summary]` block into `agent.messages` and stores the same summary in the session summary store (see [5.5 Memory](/en/part-5/5-memory#session-summaries)). This is transparent:
 
 - Compacted messages stay in `agent.messages`, so your persisted JSON still round-trips cleanly
-- On restart, you don't need to rehydrate `session_summaries` separately — the summary block is already inside `messages`
+- On restart, you don't need to rehydrate the summaries separately — the summary block is already inside `messages`
 
-**Don't touch the `session_summaries` table from host code.** It's internal plumbing for the compaction pipeline, not an integration API.
+**Don't read or write the summary file from host code.** It's internal plumbing for the compaction pipeline, not an integration API.
 
 ## 2.4.6 Restoring into an ACP server
 

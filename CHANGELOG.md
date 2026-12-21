@@ -13,7 +13,16 @@ _Targeting 0.6.0. Add entries under the relevant heading as work lands._
 
 ### Changed
 
+- **Session summaries are stored in a project JSONL file, not in `.agentao/memory.db`** (design `docs/design/file-based-memory.md` §4.7).
+  - `build_from_environment()` (the CLI, `agentao run` and ACP) appends one line per successful compaction to `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`. Sessions started anywhere in the project share it.
+  - A bare `Agentao(...)` keeps summaries in memory, and a host that passes `memory_manager=` keeps them in its manager's store, as before. With a `filesystem=` other than a plain `LocalFileSystem`, the factory keeps them in memory.
+  - Summaries 0.5.x wrote to `memory.db` stay there and no longer reach new sessions. They are not migrated.
+  - The cross-session tail is read once per session, and replay's `SESSION_SUMMARY_WRITTEN` comes from the last successful save, so a turn or a compaction reads no summary file. A failed save logs a warning and emits no event.
+- **`MemoryManager.archive_session()` returns `None`** and reads no store. **`MemoryManager.clear_all_session_summaries()` raises** when the store's clear fails, instead of returning `0`; `wipe_all()` reports that as `not_cleared`. `MemoryManager` takes a keyword-only `summary_store=`.
+
 ### Removed
+
+- **`MemoryManager.clear_session()`.** It had no production caller. Use `clear_all_session_summaries()`.
 
 ### Fixed
 

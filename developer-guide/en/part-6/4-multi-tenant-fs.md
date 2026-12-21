@@ -121,6 +121,11 @@ agent._memory_manager = MemoryManager(
 
 Even with `working_directory` isolated, `~/.agentao/memory.db` is **process-global** — two tenants' agents read/write the same user-level memory DB.
 
+Session summaries have the same trap (0.6.0). With the default `filesystem`, `build_from_environment()` appends them to `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`, keyed by the **project root** it resolves, not by `working_directory`. Tenant directories below one project (a `.git` or a configured `.agentao` above them, such as `/srv/app/.git` over `/srv/app/users/alice`) share one file: one tenant's compaction summaries reach another tenant's `<memory-stable>`, and `/clear` or `/memory clear` in one tenant's session deletes every tenant's summaries. Separate processes (Solution B) share the file too when they share `HOME`. This is by design — the CLI shares summaries across a project's subdirectories — so the isolation is the host's job:
+
+- **Inject `memory_manager=`** (Solution A). Its summaries stay in its own store, and with `user_store=None` it also leaves out the process-global user store. This is the only option that isolates both.
+- **A tenant directory outside any project** gives each tenant its own summary file, but the tenants still share `~/.agentao/memory.db`. It is not a substitute for injecting the manager.
+
 **Solution A · Capability injection** (preferred for multi-tenant in-process):
 
 ```python
@@ -146,9 +151,9 @@ The `FileSystem` Protocol (`agentao.capabilities.FileSystem`) covers all file an
 
 > To enforce a **path-domain write boundary** (some subpaths read-only) rather than just isolate, redirect or audit IO, wrap this same `filesystem=` injection point — see [Read-only subpaths inside the workspace](#read-only-subpaths-inside-the-workspace) below.
 
-**Solution B · One process per tenant** (strongest isolation, highest cost):
+**Solution B · One process per tenant** (process isolation, highest cost):
 
-Use ACP — each tenant gets its own Agentao subprocess. Cleanest isolation; most resource-intensive.
+Use ACP — each tenant gets its own Agentao subprocess. Most resource-intensive. A process boundary alone does not isolate memory: subprocesses that share `HOME` share `~/.agentao/memory.db` and the summary file above. Give each tenant its own `HOME` (Solution C, one tenant per process) or its own filesystem environment. The stock `agentao --acp --stdio` builds its agents with `build_from_environment()` and takes no `memory_manager=`; only a host that runs its own ACP server with an `agent_factory` can inject a manager per tenant.
 
 **Solution C · Mutate HOME per tenant** (discouraged):
 
@@ -319,7 +324,7 @@ class GetUserTool(Tool):
 Before deployment, answer "if two tenants use the product simultaneously, could they…":
 
 - [ ] Read each other's AGENTAO.md? (check `working_directory`)
-- [ ] Read each other's memory? (check project + global memory DB paths)
+- [ ] Read each other's memory? (check project + global memory DB paths, and the session summary file under `~/.agentao/memory/projects/`)
 - [ ] Read each other's permission rules? (check `PermissionEngine.project_root`)
 - [ ] Read each other's skills? (check SkillManager's 3 layers)
 - [ ] Share an MCP server process? (per-session `extra_mcp_servers`?)

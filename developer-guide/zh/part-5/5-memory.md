@@ -12,7 +12,7 @@
 | 类型 | 存储位置 | 作用 |
 |------|---------|------|
 | **持久化记忆** (MemoryRecord) | SQLite `memories` 表 | 偏好、事实、约定——软删除，永不物理删除 |
-| **会话摘要** (SessionSummaryRecord) | SQLite `session_summaries` 表 | 上下文压缩时由 LLM 生成的会话摘要 |
+| **会话摘要** (SessionSummaryRecord) | `~/.agentao/memory/projects/` 下本项目的 `.sessions.jsonl`，或只在内存里（见下） | 上下文压缩时由 LLM 生成的会话摘要 |
 | **召回候选** (RecallCandidate) | 仅在内存中 | 按当前用户消息打分出来的 top-k 记忆 |
 | **待审条目** (MemoryReviewItem) | SQLite `memory_review_queue` 表 | 结晶器产出的候选，等 `/memory review approve`。结晶器只读 `role: "user"` 消息。没有任何批量清除能碰到这张表——见下方清除警示 |
 
@@ -42,7 +42,19 @@
 | 当前会话 | `agent.messages` 里的 `[Conversation Summary]` 块 |
 | 以往会话 | `<memory-stable>` 里的 `<session>` 部分 |
 
-`get_cross_session_tail()` 取 `session_id` 不是当前会话的最新 3 条摘要，只保留其中最新的 800 字符（`SESSION_TAIL_CHARS`）。
+`get_cross_session_tail()` 先取最新 10 条摘要，去掉 `session_id` 是当前会话的，再把剩下的至多 3 条连起来，只保留其中最新的 800 字符（`SESSION_TAIL_CHARS`）。尾部每个会话只在第一次构建 prompt 时读一次，之后只有 `archive_session()` 或清除后才重读。轮次和压缩都不读摘要文件。
+
+摘要存在哪里（按顺序，先匹配的生效）：
+
+| 情况 | 存储 |
+|------|------|
+| 宿主传了 `memory_manager=` | 那个管理器的 `project_store`，或构造它时给的 `summary_store=` |
+| `build_from_environment()`，根目录没有项目键 | 内存 |
+| `build_from_environment()`，`filesystem` 是默认的 `None` 或恰好是 `LocalFileSystem` | `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl` |
+| `build_from_environment()`，传了别的 `filesystem=` | 内存 |
+| 直接 `Agentao(...)` | 内存：同一个 agent 的多个会话之间保留，agent 关闭就没了 |
+
+在项目根目录和它的子目录里启动的会话共用这个项目文件。文件每行一个 JSON 对象，每次压缩成功后追加一行；读不了的行会被跳过。摘要文件本身是符号链接时既不读也不写。清除就是删掉这个文件。0.5.x 写进 `.agentao/memory.db` 的摘要还留在那里，但不再被读取。
 
 当前会话 id 由 `archive_session(session_id)` 设置。CLI 和 ACP 都传入对话自己的 id，所以恢复的对话不会把自己的摘要再经尾部注入一遍。**自己恢复对话的宿主也要这样做：**
 
@@ -50,7 +62,7 @@
 agent.memory_manager.archive_session(conversation_id)
 ```
 
-不传参数时，`archive_session()` 会生成一个新的随机 id。被恢复对话自己的摘要就会被当成"以往会话"送回来，模型会看到两遍。
+不传参数时，`archive_session()` 会生成一个新的随机 id。被恢复对话自己的摘要就会被当成"以往会话"送回来，模型会看到两遍。`archive_session()` 返回 `None`，不读任何存储。
 
 ## 两个 SQLite 数据库
 
@@ -68,7 +80,7 @@ agent.memory_manager.archive_session(conversation_id)
 | 表 | 内容 |
 |----|------|
 | `memories` | 持久化记录，用 `deleted_at` 软删除 |
-| `session_summaries` | 压缩摘要（只用项目库） |
+| `session_summaries` | 0.5.x 写的压缩摘要，或宿主自己的管理器仍存在这里的摘要。工厂建的管理器不再读写这张表 |
 | `memory_review_queue` | 结晶器候选（只用项目库） |
 | `memory_events` | 内部的写操作审计日志 |
 | `schema_meta` | schema 版本和 `memories_change` 计数器 |
@@ -114,7 +126,7 @@ for problem in agent.memory_manager.take_store_problems():
 
 ### 自定义 DB 路径
 
-如果你要把多个 Agent 实例的记忆**完全隔离**（多租户），每个实例传不同的 `working_directory` 就够了——项目 DB 会落在 `<working_directory>/.agentao/memory.db`，天然隔离。
+每个实例传不同的 `working_directory`，各自就有独立的项目 DB（`<working_directory>/.agentao/memory.db`）。但这**不是**完全隔离：`build_from_environment()` 构建的 agent 仍共用 `~/.agentao/memory.db`，同一项目根目录下的工作目录还共用该项目的会话摘要文件（以及对它的清除）。多租户隔离请为每个租户注入 `memory_manager=`——见 [6.4 多租户与文件系统](/zh/part-6/4-multi-tenant-fs#用户级记忆的陷阱)。
 
 ### 禁用用户级记忆
 
@@ -254,7 +266,7 @@ save_memory(key="preference", value="user prefers TypeScript strict mode")
 | 内容 | 落到哪里 | 原因 |
 |------|----------|------|
 | `save_memory` 写入 | **父级**的管理器，包括它的用户库和宿主注入的管理器 | 长期记忆应该落在父级记忆所在的地方 |
-| 子 agent 压缩写的会话摘要 | 子 agent 的临时 store | 写进父库的话，会在 `<memory-stable>` 里被当成"以往会话"送回来 |
+| 子 agent 压缩写的会话摘要 | 子 agent 的临时 store | 写进父级的摘要文件的话，会在 `<memory-stable>` 里被当成"以往会话"送回来 |
 | 结晶器候选 | 子 agent 的临时 store | 子 agent 的 `user` 消息是父模型写的任务 prompt；一旦批准，就成了用户从没说过的记忆 |
 | 读取（`<memory-stable>`、召回） | 无 | 临时 store 是空的。子 agent 的背景交代来自 `parent_context`，里面只有父级最近的对话消息，没有任何记忆 |
 
@@ -295,7 +307,7 @@ mm.clear(scope="project")        # 只清一个作用域
 **合规价值**：给用户"查看 AI 知道关于我的什么"和"一键遗忘"的按钮，是很多 SaaS 场景的硬性要求。
 
 ::: warning `wipe_all()` 不等于抹除——做"一键遗忘"之前先读这段
-有两样东西能活过它，合规按钮这两样都得处理。
+有三样东西能活过它，合规按钮这三样都得处理。
 
 **记忆是软删除。** `wipe_all()` 只是给每一行打上 `deleted_at`；`content` 列原文
 还在，行也还在 `memory.db` 里。之后任何读路径都不会再拿到它——召回不会、提示块
@@ -306,8 +318,13 @@ mm.clear(scope="project")        # 只清一个作用域
 四类数据：它们带着被提取消息的原文摘录，清除之后依然存在，`/memory review` 照样
 列得出来。唯一的补救是 `reject_review_item(id)`，一条一条退。
 
-它**确实**清掉的：两个作用域的长期记忆（软删除），以及所有会话的会话摘要（硬
-`DELETE`）。
+**0.5.x 写进 `memory.db` 的会话摘要还留在那里。** 当 manager 的 `summary_store`
+不是它的 `project_store`（0.6.0 起工厂的默认情况），`wipe_all()` 只删摘要文件；
+旧的 `session_summaries` 行不再被读取，但不会被删除。要抹除它们，得自己
+`DELETE` 加 `VACUUM`，或者处理掉整个数据库文件。
+
+它**确实**清掉的：两个作用域的长期记忆（软删除），以及 manager 摘要存储里所有会话的会话摘要
+（JSONL 文件直接删除；SQLite 摘要存储则是硬 `DELETE`）。
 :::
 
 备份、查看或迁移记忆数据库，见 [CLI 6 · 备份与查看数据库](/zh/cli/6-memory#备份与查看数据库)。

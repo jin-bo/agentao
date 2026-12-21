@@ -424,8 +424,10 @@ mgr = MemoryManager(
 | `delete(id)` / `delete_by_title(title)` | Soft delete |
 | `clear(scope=?)` | Soft-delete all in scope |
 | `save_session_summary(...)` / `get_recent_session_summaries(...)` | Used by the compaction pipeline |
-| `archive_session(session_id=None) / clear_session()` | End-of-session house-keeping. Pass the conversation's id to `archive_session` — summaries are written under it and the cross-session tail excludes only it, so a resumed session must adopt its own id; no argument gives a fresh random id |
-| `clear_all_session_summaries()` | Drop every session summary across all sessions |
+| `archive_session(session_id=None)` | Start a session: sets its id, drops the cached tail and the last save, reads no store, returns `None`. Pass the conversation's id — summaries are written under it and the cross-session tail excludes only it, so a resumed session must adopt its own id; no argument gives a fresh random id. (`clear_session()` was removed in 0.6.0.) |
+| `clear_all_session_summaries()` | Drop every session summary across all sessions. Raises when the store's clear fails |
+| `last_saved_summary` | This session's last successfully saved `SessionSummaryRecord`, or `None` |
+| `summary_store` | Where summaries go: the `summary_store=` keyword, else `project_store` |
 | `wipe_all()` | Hard reset: memories (both scopes, **soft** delete — rows stay in the file) + every session summary. Never raises — returns a `MemoryWipeResult` whose `ok` is the success signal. Does **not** clear the review queue |
 | `get_stable_entries(...)` | Render into `<memory-stable>` system-prompt block |
 

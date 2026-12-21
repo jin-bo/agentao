@@ -14,21 +14,27 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
+from ..memory.models import SessionSummaryRecord
 from ..transport import AgentEvent, EventType
 
 if TYPE_CHECKING:  # pragma: no cover - import-time only
     from ..agent import Agentao
 
 
+def _last_saved_summary(agent: "Agentao") -> Optional[SessionSummaryRecord]:
+    """The manager's last successfully saved summary. Reads no store.
+
+    Type-checked, so a host manager without the attribute (or a mock) counts
+    as "none saved" rather than emitting from whatever it answers.
+    """
+    record = getattr(agent.memory_manager, "last_saved_summary", None)
+    return record if isinstance(record, SessionSummaryRecord) else None
+
+
 def latest_session_summary_id(agent: "Agentao") -> Optional[str]:
-    """Return the id of the most recent session summary, or ``None``."""
-    if agent.memory_manager is None:
-        return None
-    try:
-        rows = agent.memory_manager.get_recent_session_summaries(limit=1)
-    except Exception:
-        return None
-    return rows[0].id if rows else None
+    """Return the id of this session's last saved summary, or ``None``."""
+    record = _last_saved_summary(agent)
+    return record.id if record is not None else None
 
 
 def emit_context_compressed(
@@ -63,15 +69,9 @@ def emit_session_summary_if_new(
     Returns the (possibly unchanged) latest summary id so a caller can
     keep polling across multiple compression events in one turn.
     """
-    if agent.memory_manager is None:
+    current = _last_saved_summary(agent)
+    if current is None:
         return previous_summary_id
-    try:
-        rows = agent.memory_manager.get_recent_session_summaries(limit=1)
-    except Exception:
-        return previous_summary_id
-    if not rows:
-        return previous_summary_id
-    current = rows[0]
     if current.id == previous_summary_id:
         return previous_summary_id
     agent.transport.emit(AgentEvent(EventType.SESSION_SUMMARY_WRITTEN, {

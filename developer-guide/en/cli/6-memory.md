@@ -16,13 +16,14 @@ Two SQLite databases:
 
 | Scope | Path | Contents |
 |-------|------|----------|
-| Project | `.agentao/memory.db` | Project-scoped persistent memories + session summaries |
+| Project | `.agentao/memory.db` | Project-scoped persistent memories |
 | User | `~/.agentao/memory.db` | Cross-project user-scoped memories (your role, preferences, profile) |
 
 Inside each DB:
 
 - **`memories` table** — the persistent entries (`title`, `content`, `tags`, `scope`, `type`, `source`, ...)
-- **`session_summaries` table** — auto-written by the context-compaction pipeline so a previously compacted session can still inform future turns
+
+Session summaries are not in either database. The context-compaction pipeline appends them to one file per project, `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`, so a previously compacted session can still inform later sessions. Sessions started in the project's subdirectories share the file. Summaries that 0.5.x wrote to the `session_summaries` table stay there and are no longer read.
 
 Recall candidates (the "this might be relevant right now" matches injected into the next turn) are computed in-memory at query time and never stored.
 
@@ -108,7 +109,7 @@ Are you sure you want to delete ALL memories? This cannot be undone. [y/N]: y
 Successfully cleared 47 memory(ies)
 ```
 
-Confirmation required. Wipes both `memories` and `session_summaries` (soft-delete + summary table truncation respectively). Both scopes are affected — the current project's memories *and* your user-global ones — plus every session summary in this project. Other projects' own `.agentao/memory.db` files are untouched. If part of the wipe fails, the command names what survived instead of reporting success.
+Confirmation required. Soft-deletes the `memories` rows in both scopes — the current project's memories *and* your user-global ones — and deletes this project's session summary file. Other projects' memories and summaries are untouched. If part of the wipe fails, the command names what survived instead of reporting success.
 
 ::: warning "Cannot be undone" is from the agent's perspective
 The DB rows are soft-deleted, so a determined operator with a SQLite browser can recover them. But the agent will never see them again, and the CLI offers no undo button.

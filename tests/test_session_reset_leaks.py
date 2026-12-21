@@ -289,7 +289,7 @@ def test_clear_does_not_claim_success_when_summaries_survive(cli, output, monkey
 
     mgr = cli.agent.memory_manager
     mgr.save_session_summary("survivor", tokens_before=1, messages_summarized=1)
-    monkeypatch.setattr(mgr.project_store, "clear_session_summaries", _raise)
+    monkeypatch.setattr(mgr.summary_store, "clear_session_summaries", _raise)
 
     handle_clear_command(cli, "")
 

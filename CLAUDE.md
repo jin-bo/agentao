@@ -91,7 +91,7 @@ All tools inherit from `Tool` (sync) or `AsyncToolBase` (async) in `agentao/tool
 **Sub-agents execute from one registry.** At spawn, the child gets the parent's live registry, narrowed to the `tools:` list of its definition (`agents/tools/_wrapper.py::_narrow_tools`, `_inherit.py`, #238). The runtime swaps the contents **in place**, because the runner and the planner hold the registry object.
 
 - **Built-ins** are the child's own instances, bound to the parent's `filesystem` and `shell`. The write target of `save_memory` is rebound to the parent's `MemoryManager` (#260). If the rebind fails, the child gets no `save_memory`.
-- **The child's own `MemoryManager` uses a transient store** (`_child_memory_manager`, #234). A sub-agent **reads no memories**, writes no session summaries or proposals into the parent's `memory.db`, and gets its briefing from `parent_context`. To add memory reads, use a child *view* whose `close()` does not close the parent's stores.
+- **The child's own `MemoryManager` uses a transient store** (`_child_memory_manager`, #234). A sub-agent **reads no memories**, writes no session summaries into the parent's summary file and no proposals into its `memory.db`, and gets its briefing from `parent_context`. To add memory reads, use a child *view* whose `close()` does not close the parent's stores.
 - **`mcp_*`** tools are the parent's instances, on the parent's connections. The child connects nothing (#239).
 - **Skills** come from `SkillManager.child_view()` at spawn. They are derived and never re-scanned (#254). `active_skills` starts empty and stays the child's.
 - **A host tool reaches a sub-agent only if it declares `copies_to_subagents`** (default `False`), as one `copy.copy` per spawn (`docs/design/host-tool-injection.md`). The check fails closed. These are left out, each with a warning:
@@ -258,12 +258,13 @@ The skill manager discovers skills in `skills/`. Each subdirectory has a `SKILL.
 
 | Database | Path | Content |
 |---|---|---|
-| Project store | `.agentao/memory.db` | Project memories + session summaries |
+| Project store | `.agentao/memory.db` | Project memories (+ 0.5.x session summaries, no longer read) |
+| Session summaries | `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl` | One JSON line per successful compaction (`memory/summaries.py`) |
 | User store | `<home>/.agentao/memory.db` | Cross-project user memories |
 
 Data types:
 - Persistent memories: table `memories`, soft-deleted, scope `user` or `project`.
-- Session summaries: table `session_summaries`.
+- Session summaries: `MemoryManager.summary_store`. The factory picks it (`embedding/factory.py::_default_summary_store`): project JSONL with the default `filesystem` or exactly `LocalFileSystem`, else in memory; bare `Agentao(...)` keeps them in memory; a host `memory_manager=` keeps them in its own store. The tail is read once per session (`_tail_cache`), replay reads `last_saved_summary`; `archive_session()` reads no store. Design: `docs/design/file-based-memory.md` §4.7.
 - Recall candidates: in memory only.
 - Review items: table `memory_review_queue`, written by the crystallizer. **`/clear` and `/memory clear` do not reach this table.** Use `/memory review reject <id>`, one item at a time.
 
@@ -351,7 +352,7 @@ See [docs/guides/adding-components.md](docs/guides/adding-components.md). Tools 
 - **Three memory tests that pass without testing anything:**
   1. The parent's store must be at `wd/.agentao/memory.db`, the CLI's layout.
   2. A read from a `:memory:` store after `close()` sees a fresh empty schema.
-  3. Inject a swallowed failure *below* the layer that swallows it. Use the store's `clear_session_summaries`, not `MemoryManager.clear_all_session_summaries`.
+  3. Inject a failure *below* the layer under test. Use the store's `clear_session_summaries` (`mgr.summary_store`), not `MemoryManager.clear_all_session_summaries`.
 - **Old names that older docs still use:**
   - `cli.py` is now `agentao/cli/`.
   - `agentao.harness` is now `agentao.host`. The word "harness" stays for the concept.

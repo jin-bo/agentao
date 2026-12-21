@@ -1256,10 +1256,16 @@ class Agentao:
             # with both project and user stores resolved from the
             # surrounding environment, so cross-project user memory only
             # surfaces through that path.
+            # Session summaries stay in memory here: bare construction opens
+            # no summary file (design ``file-based-memory.md`` §4.1). They
+            # last across sessions of this agent and go with it.
+            from .memory.summaries import InMemorySummaryStore
+
             self._memory_manager = MemoryManager(
                 project_store=SQLiteMemoryStore.open_or_memory(
                     self.working_directory / ".agentao" / "memory.db"
                 ),
+                summary_store=InMemorySummaryStore(),
             )
             self._built_memory_manager = self._memory_manager
         self.memory_tool = SaveMemoryTool(memory_manager=self._memory_manager)

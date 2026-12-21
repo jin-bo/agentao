@@ -160,6 +160,44 @@ def discover_llm_kwargs(env: Optional[Mapping[str, str]] = None) -> Dict[str, An
     return out
 
 
+def _default_summary_store(
+    memory_root: Optional[Path], project_root: Optional[Path], filesystem: Any,
+) -> Any:
+    """The session-summary store of a manager this factory builds (design
+    ``file-based-memory.md`` §4.1 / §4.7). First match wins:
+
+    - no memory root, or a project root without a project key: in memory;
+    - ``filesystem`` is ``None`` (tools build a ``LocalFileSystem`` lazily) or
+      exactly a ``LocalFileSystem``: the project's local JSONL file;
+    - any other ``FileSystem``: in memory. The check is exact, so a subclass a
+      host wrote to restrict paths does not get a new local write path.
+
+    A host that passes ``memory_manager=`` never reaches this: its manager
+    owns its summaries.
+
+    Keyed by the project root, not ``working_directory``, on purpose: every
+    working directory under one root shares the file and its clear. A host
+    running tenants under one root isolates them by injecting a manager per
+    tenant (design §7 decision 3; multi-tenant guide). Pinned by
+    ``tests/test_session_summaries_jsonl.py``.
+    """
+    from ..capabilities.filesystem import LocalFileSystem
+    from ..memory.summaries import (
+        InMemorySummaryStore,
+        JsonlSummaryStore,
+        project_sessions_path,
+    )
+
+    if memory_root is None or project_root is None:
+        return InMemorySummaryStore()
+    if filesystem is not None and type(filesystem) is not LocalFileSystem:
+        return InMemorySummaryStore()
+    path = project_sessions_path(memory_root, project_root)
+    if path is None:
+        return InMemorySummaryStore()
+    return JsonlSummaryStore(path)
+
+
 def build_from_environment(
     working_directory: Optional[Path] = None,
     *,
@@ -387,6 +425,11 @@ def build_from_environment(
         memory_manager = MemoryManager(
             project_store=project_store,
             user_store=user_store,
+            summary_store=_default_summary_store(
+                user / "memory" if user is not None else None,
+                project_trust.project_root,
+                overrides.get("filesystem"),
+            ),
         )
         if user_problem is not None:
             memory_manager.note_store_problem("user", user_problem)
