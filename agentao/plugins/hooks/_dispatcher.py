@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,11 @@ from ._output_parsing import _cap, _OutputParsingMixin
 from ... import json_parse
 
 logger = logging.getLogger(__name__)
+
+#: A hook that succeeds but takes this long gets a warning. Failures are
+#: already logged; a slow success was the one case a log could not explain
+#: (Codex #68684 uses the same two seconds).
+_SLOW_HOOK_SECONDS = 2.0
 
 
 def _payload_session_id(payload: dict[str, Any]) -> str | None:
@@ -626,6 +632,7 @@ class PluginHookDispatcher(_OutputParsingMixin):
             else:
                 cmd = _substitute(rule.command or "", subs)
                 use_shell = True
+            started = time.monotonic()
             proc = run_captured(
                 cmd,
                 input=json.dumps(wire_payload),
@@ -661,6 +668,12 @@ class PluginHookDispatcher(_OutputParsingMixin):
         except OSError as exc:
             logger.warning("%s hook failed to run: %s (%s)", rule.event, rule.command, exc)
             return None, None
+        elapsed = time.monotonic() - started
+        if elapsed >= _SLOW_HOOK_SECONDS:
+            logger.warning(
+                "%s hook took %.1fs (timeout %ds): %s",
+                rule.event, elapsed, rule.timeout, rule.command,
+            )
         return proc, None
 
     @staticmethod
