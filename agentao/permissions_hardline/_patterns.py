@@ -452,11 +452,17 @@ _HARDLINE_RM_PATHS = (
 
 # Recursive marker: any short flag token containing ``r`` or ``R``
 # (``-r``, ``-R``, ``-rf``, ``-vR``, ``-rfv``, ...) or the long form
-# ``--recursive``.
-_RM_RECURSIVE = r"(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)"
+# ``--recursive``. GNU ``getopt_long`` accepts any unambiguous
+# abbreviation of a long option, so ``rm --rec ~`` is ``rm --recursive
+# ~`` at exec time; the long arm therefore accepts every prefix, as the
+# wrapper grammar does for ``nice --adj``. No other ``rm`` long option
+# starts with ``r`` or ``f``, so every prefix of these two is
+# unambiguous. The ``\b`` each use site appends keeps a longer word
+# (``--recx``, ``--forceful``) from matching a prefix of itself.
+_RM_RECURSIVE = r"(?:-[a-zA-Z]*[rR][a-zA-Z]*|--" + _long_flag_prefixes("recursive") + r")"
 # Force marker: any short flag token containing ``f`` or ``F`` or the
-# long form ``--force``.
-_RM_FORCE = r"(?:-[a-zA-Z]*[fF][a-zA-Z]*|--force)"
+# long form ``--force`` (any prefix, as above).
+_RM_FORCE = r"(?:-[a-zA-Z]*[fF][a-zA-Z]*|--" + _long_flag_prefixes("force") + r")"
 
 # Argument-region assertion for the rm pattern. Three zero-width
 # lookaheads scan ALL tokens after ``rm`` and require:
