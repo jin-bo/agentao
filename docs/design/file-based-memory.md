@@ -4,7 +4,7 @@ status: proposal
 
 # File-based memory (retire `save_memory`)
 
-**Status:** Proposal, nothing built. Written 2026-12-19 and revised through ten reviews to 2026-12-21. Rounds 2–5 removed machinery: one file per scope, the existing `add_run_rules`, a single migration, a separate Off mode, and creation under a host filesystem. Rounds 6–9 refined an automatic import at start. Round 10 replaced that import with an explicit `/memory import` (§4.8), split imported rows by their `scope` column, injected the allow rule only for memory files outside the workspace (§4.2, §4.4), kept a host's `memory_manager=` in legacy mode (§4.1), and stopped the stats paths from reading SQLite in file mode (§4.7). Git history has each round's changes.
+**Status:** Proposal, nothing built. Written 2026-12-19 and revised through ten reviews to 2026-12-21. Rounds 2–5 removed machinery: one file per scope, the existing `add_run_rules`, a single migration, a separate Off mode, and creation under a host filesystem. Rounds 6–9 refined an automatic import at start. Round 10 replaced that import with an explicit `/memory import` (§4.8), split imported rows by their `scope` column, injected the allow rule only for memory files outside the workspace (§4.2, §4.4), kept a host's `memory_manager=` in legacy mode (§4.1), and stopped the stats paths from reading SQLite in file mode (§4.7). Round 11 fixed boundaries only: a memory file that is a symlink is refused (§4.2), `/memory import` re-reads trust (§4.8), `/memory` no longer counts old rows (§4.6), the `0600` promise is limited to the memory branch (§4.1), and conflicting constructor arguments raise (§4.1). Git history has each round's changes.
 **Audience:** agentao maintainers; hosts that embed `Agentao` and read or write memory (chahua, dstation).
 **Origin:** #751. The model reported where a saved preference was stored without any way to know.
 **Companion:** `file-based-memory.zh.md`.
@@ -59,11 +59,13 @@ Non-goals: topic files and an index (§8), semantic recall, background extractio
 ### 4.1 Layout and modes
 
 ```
-<memory root>/                 # default ~/.agentao/memory/  (0700)
-  user.md                      # 0600
-  projects/                    # 0700
-    <name>-<hash12>.md         # 0600
+<memory root>/                 # default ~/.agentao/memory/
+  user.md
+  projects/
+    <name>-<hash12>.md
 ```
+
+The memory branch (§4.2) creates directories as `0700` and files as `0600`, under the default `LocalFileSystem` and outside the workspace. A memory file inside the workspace, or under a host `FileSystem`, is created by the normal write path and follows its policy (`0644` under umask `022`).
 
 - `<name>` is the project directory's base name, reduced to `[a-z0-9-]`. `<hash12>` is the first 12 hex digits of SHA-256 over `trust.record.project_key(agent.project_trust.project_root)`. The root comes from `trust.resolve_project_root` (the nearest directory with a `.git` or a project `.agentao`), so a session started in a subdirectory uses the same file as one started at the root. Do not key on the working directory: `project_key` resolves only the directory it is given and walks up nothing (`trust/record.py:50`). A `project_key` of `None` (an unresolvable directory) gets no project file; the user file still works.
 - Each file is free-form Markdown, usually one bullet per fact. A title line is optional. No frontmatter.
@@ -83,11 +85,12 @@ An agent runs in exactly one of three modes. The modes never mix. Session summar
 
 - **Legacy** is a compatibility arrangement for hosts that construct `Agentao` directly or bring their own manager. Nothing under the home directory is touched beyond what the host's manager does. `save_memory` is not registered; a host can add `SaveMemoryTool` (deprecated) through `extra_tools=`.
 - **A host's `memory_manager=`** keeps today's behaviour. `build_from_environment()` honours an injected manager and opens no default store (`embedding/factory.py:351-357`); without this rule, file mode would start reading the running account's `~/.agentao/memory/user.md` beside the host's own isolated store. `memory_manager=` together with `memory_dir=` raises `ValueError`.
+- **Conflicting arguments raise; none takes precedence.** `memory=False` together with `memory_dir=` or `memory_manager=` raises `ValueError` at construction.
 - **Off** is the caller's explicit choice. A caller that passes `memory=False` means no long-term memory, not a return to the SQLite one. Off mode never reads `memories`, including a committed `.agentao/memory.db` in an untrusted project.
 
 - `memory_dir=` is keyword-only (after the `*`) on both `Agentao` and `build_from_environment()`. On a bare `Agentao`, the host chose the root, so isolation is the host's responsibility, as with any path it passes.
 - A bare `Agentao(...)` keeps today's isolation: it opens only the project store under its working directory and never reads `~/.agentao/` (`agent.py:1252-1263`; `developer-guide/en/part-5/5-memory.md`, *Disable user-level memory*).
-- `SaveMemoryTool` passed in file mode raises `ValueError` at construction. A save into a table that file mode never reads would succeed and then be ignored.
+- `SaveMemoryTool` passed in file or off mode raises `ValueError` at construction. In file mode a save into a table it never reads would succeed and then be ignored; in off mode it would write long-term memory the caller turned off.
 
 Why under the home directory and not in the workspace (`.agentao/memory.md`):
 
@@ -108,7 +111,8 @@ A memory file is either **outside the workspace** (the usual case: `~/.agentao/m
 **Containment.** `file_ops.py` checks every write with `PathPolicy.for_tool(self).contain_file()`, which refuses anything outside the workspace. In file mode, the parent's write tools first test the raw path against the memory files outside the workspace:
 
 - The raw path must be absolute and, after `os.path.normpath` (and case folding where the filesystem ignores case), **equal** one of those paths. The prompt gives these exact paths. No other spelling is supported: a `~/…`, relative or symlinked-alias path is not a memory write.
-- The real target of the path (`os.path.realpath`) must equal the real path of that memory file, so a symlinked leaf that points elsewhere is refused.
+- The memory file itself must not be a symlink (`os.lstat`). Comparing `realpath(raw)` with `realpath(memory_path)` would prove nothing: when `raw` is the prompt's path, both sides follow the same link, and `LocalFileSystem.write_text` follows it too (`capabilities/filesystem.py:241`). Only the parent directory is resolved; the leaf name is kept. A symlinked memory directory (say, into a synced folder) is fine.
+- `MemoryFiles` applies the same rule wherever it opens a memory file: the prompt read shows a one-line note instead of a symlinked file's content, and reset, `.bak` and `/memory import` refuse it.
 - Anything else falls to `contain_file()`, as today.
 
 The check compares exact paths, so there is no subtree, suffix or subdirectory rule to get wrong.
@@ -176,7 +180,7 @@ The gain is limited to long-term memory. Session summaries in the project's `.ag
 
 | Command | Behaviour |
 |---|---|
-| `/memory` | Show both paths, their sizes and contents, and say whether either is over its cap. When a target file is missing and its old store has live rows of that scope, add one line: "N old entries in <db>; run /memory import". |
+| `/memory` | Show both paths, their sizes and contents, and say whether either is over its cap. Always end with one fixed line: "Memories saved by agentao 0.5.x can be imported with /memory import." It queries no database. |
 | `/memory import` | The one-time import of old SQLite memories (§4.8). |
 | `/memory clear` | Copy each file to `<file>.bak` (one copy, overwritten next time), truncate both, and clear session summaries. |
 | `/memory session` | Unchanged: session summaries. |
@@ -206,11 +210,11 @@ Two paths read `memories` today outside the prompt builder and the retriever. In
 
 Nothing is imported at start. The user runs `/memory import` once, from a project they want to migrate:
 
-1. **Trust.** In an untrusted project the command refuses and says to run `/trust allow` first. An untrusted project's `.agentao/memory.db` may have come from the repository, and the import would turn the repository's text into the user's own memory.
+1. **Trust.** The command decides trust again with `trust.redecide(agent.project_trust)`, not from the session's start-time decision: `/trust allow` saves the record but leaves `agent.project_trust` unchanged (`cli/commands/trust.py:122`). `redecide` re-reads the record and keeps a session-only grant or refusal (`trust/decision.py:295`). So an import right after `/trust allow` works, and one after `/trust revoke` refuses. In an untrusted project the command refuses and says to run `/trust allow` first. An untrusted project's `.agentao/memory.db` may have come from the repository, and the import would turn the repository's text into the user's own memory.
 2. **Sources.** The project file is filled from `<working directory>/.agentao/memory.db`, the store 0.5.x read in this directory. `user.md` is filled from `~/.agentao/memory.db`, only under the default memory root: a host-chosen root never reads the user store (§4.1).
 3. **Scope.** Each store gives only its own scope: `SELECT … FROM memories WHERE scope = ? AND deleted_at IS NULL`, `project` from the project store and `user` from the user store. Started in the home directory, the two are one database holding both scopes (`embedding/factory.py:364-372`); the filter keeps project facts out of `user.md`, which every project reads.
 4. **Existing target.** A target file that exists is skipped, not overwritten or merged. The output says so and gives the number of rows left in the store. A user who wants both merges by hand, or moves the file aside and runs the command again.
-5. **Write.** Otherwise the rows go into the target, created as in §4.2: one bullet per row (`content`, with the key in parentheses), each through `secret_scan.redact`. Rows past the 4 KB cap are still written, and the cap note (§4.3) asks the model to consolidate them.
+5. **Write.** A source with no live rows creates no target, so a later run from a subdirectory that has rows is not skipped. Otherwise the target is created with `O_EXCL` as in §4.2; an `EEXIST` skips that target, like step 4 (unlike `write_file`, which goes on to write). Under a host `FileSystem` without exclusive creation, concurrent imports are the host's concern. The rows go into the target: one bullet per row (`content`, with the key in parentheses), each through `secret_scan.redact`. Rows past the 4 KB cap are still written, and the cap note (§4.3) asks the model to consolidate them.
 6. **Report.** The output names each target path and its row count, and the number of pending review items, which are not imported.
 
 **Strict read.** The command opens each source read-only (`sqlite3` URI `mode=ro`, built with `Path.as_uri()` so spaces, non-ASCII characters, `#` and `?` are escaped). It does not use `SQLiteMemoryStore.open_or_memory()` or `MemoryManager._read_store()`, which turn an unreadable database into an empty one, nor `SQLiteMemoryStore.open()`, which creates a missing database and initialises its schema. A missing database, or one with no `memories` table (checked in `sqlite_schema`), has nothing to import. A failure to open or query is reported, and nothing is written for that target. The import creates no database and changes no schema or row.
@@ -251,7 +255,7 @@ Each release needs a `CHANGELOG.md` entry and updates to both language twins of 
 
 ## 6. Tests
 
-- **Layout.** The project file name is stable for one `project_key`, distinct for two, and absent when the key is `None`. A session started in a subdirectory of a repository uses the same file as one started at its root. The modes are `0700` / `0600`.
+- **Layout.** The project file name is stable for one `project_key`, distinct for two, and absent when the key is `None`. A session started in a subdirectory of a repository uses the same file as one started at its root. Under `LocalFileSystem`, files the memory branch creates outside the workspace are `0600` in `0700` directories; a memory file inside the workspace gets the normal mode.
 - **Modes.** A bare `Agentao(...)` touches nothing under the home directory and renders SQLite facts. `build_from_environment()` and `memory_dir=` use the files and read no `memories` row at start. `build_from_environment(memory=False)` has no memory section and reads no `memories` row, even with a populated `.agentao/memory.db`, and still keeps session summaries. `SaveMemoryTool` in file mode raises `ValueError`.
 - **Host manager.** `build_from_environment(memory_manager=m)` renders `m`'s facts as today and opens nothing under `~/.agentao/memory/`. `memory_manager=` with `memory_dir=` raises `ValueError`.
 - **No SQLite reads.** In file and off mode, context stats and the end of a turn never call `get_all_entries()`; stats show file sizes, and no `MEMORY_WRITE` is emitted.
@@ -267,7 +271,11 @@ Each release needs a `CHANGELOG.md` entry and updates to both language twins of 
 - **Import scope.** Started in the home directory, where the two stores are one database, `project` rows go only to the project file and `user` rows only to `user.md`.
 - **Import refusals.** In an untrusted project the command refuses and reads nothing. Under a host-chosen root the user store is not opened.
 - **Strict read.** Tested on `import_legacy` alone: a missing database is not created; a database without a `memories` table imports nothing; a locked or corrupt one is reported and writes nothing; the source's schema and rows are unchanged afterwards.
-- **`/memory` hint.** A missing target with live old rows shows the `/memory import` line; an existing target, or an empty store, does not.
+- **`/memory` hint.** The fixed `/memory import` line appears, and `/memory` opens no SQLite database.
+- **Symlinks.** A memory file that is a symlink is refused for writes, shown as a note in the prompt, and refused by reset, `.bak` and import. A symlinked memory directory works.
+- **Trust re-read.** In an untrusted project, `/trust allow` then `/memory import` imports. In a trusted one, `/trust revoke` then `/memory import` refuses. A session-only grant still imports in that session.
+- **Import targets.** A store with no live rows creates no file. An `EEXIST` at creation skips the target.
+- **Argument conflicts.** `memory=False` with `memory_dir=` or `memory_manager=`, and `SaveMemoryTool` in off mode, raise `ValueError`.
 - **0.5.x fix.** Shipped in 0.5.28 with its tests (`tests/test_save_memory_result.py`).
 
 ## 7. Decisions

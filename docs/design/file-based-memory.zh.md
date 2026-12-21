@@ -4,7 +4,7 @@ status: proposal
 
 # 文件形态的记忆（退役 `save_memory`）
 
-**状态：** 提案，尚未实现。2026-12-19 撰写，经十轮评审修订至 2026-12-21。第 2–5 轮减少机制：每个 scope 一个文件、复用现有的 `add_run_rules`、只迁移一次、单独的关闭模式，以及在宿主文件系统下创建文件。第 6–9 轮细化了启动时的自动导入。第 10 轮把它换成显式的 `/memory import`（§4.8），导入时按 `scope` 列分流，只为工作区之外的记忆文件注入 allow 规则（§4.2、§4.4），让宿主传入的 `memory_manager=` 保持旧模式（§4.1），并让文件模式下的统计路径不再读取 SQLite（§4.7）。每一轮的改动见 git 历史。
+**状态：** 提案，尚未实现。2026-12-19 撰写，经十轮评审修订至 2026-12-21。第 2–5 轮减少机制：每个 scope 一个文件、复用现有的 `add_run_rules`、只迁移一次、单独的关闭模式，以及在宿主文件系统下创建文件。第 6–9 轮细化了启动时的自动导入。第 10 轮把它换成显式的 `/memory import`（§4.8），导入时按 `scope` 列分流，只为工作区之外的记忆文件注入 allow 规则（§4.2、§4.4），让宿主传入的 `memory_manager=` 保持旧模式（§4.1），并让文件模式下的统计路径不再读取 SQLite（§4.7）。第 11 轮只修正边界：记忆文件本身是符号链接时拒绝（§4.2），`/memory import` 重新判断信任（§4.8），`/memory` 不再统计旧数据行（§4.6），`0600` 的承诺限定于记忆分支（§4.1），冲突的构造参数抛出异常（§4.1）。每一轮的改动见 git 历史。
 **读者：** agentao 维护者；嵌入 `Agentao` 并读写记忆的宿主（chahua、dstation）。
 **来源：** #751。模型在无从得知的情况下，报告了一条偏好的存储位置。
 **对照件：** `file-based-memory.md`。
@@ -59,11 +59,13 @@ status: proposal
 ### 4.1 目录布局与模式
 
 ```
-<记忆根目录>/                  # 默认 ~/.agentao/memory/  (0700)
-  user.md                      # 0600
-  projects/                    # 0700
-    <name>-<hash12>.md         # 0600
+<记忆根目录>/                  # 默认 ~/.agentao/memory/
+  user.md
+  projects/
+    <name>-<hash12>.md
 ```
+
+在默认的 `LocalFileSystem` 下、工作区之外，记忆分支（§4.2）以 `0700` 创建目录、以 `0600` 创建文件。工作区之内的记忆文件，或宿主 `FileSystem` 下的记忆文件，由普通写入路径创建，遵循其自身的策略（umask `022` 下为 `0644`）。
 
 - `<name>` 是项目目录名，规整为 `[a-z0-9-]`。`<hash12>` 取 `trust.record.project_key(agent.project_trust.project_root)` 的 SHA-256 前 12 位十六进制。根目录由 `trust.resolve_project_root` 决定（向上最近的含 `.git` 或项目 `.agentao` 的目录），所以从子目录启动的会话与从根目录启动的会话使用同一个文件。不要用工作目录作 key：`project_key` 只解析传入的那个目录，不向上查找（`trust/record.py:50`）。`project_key` 为 `None`（目录无法解析）时没有项目文件，用户文件照常可用。
 - 每个文件是自由格式的 Markdown，通常每条事实一个列表项。标题行可有可无。不用 frontmatter。
@@ -83,11 +85,12 @@ status: proposal
 
 - **旧模式**是为直接构造 `Agentao` 或自带 manager 的宿主做的兼容安排。除宿主自己的 manager 所做的之外，不碰主目录下的任何东西。不注册 `save_memory`；宿主可以通过 `extra_tools=` 加入 `SaveMemoryTool`（已标记 deprecated）。
 - **宿主传入的 `memory_manager=`** 保持今天的行为。`build_from_environment()` 尊重注入的 manager，不打开默认存储（`embedding/factory.py:351-357`）；没有这条规则，文件模式就会在宿主自己隔离的存储之外，开始读取运行账户的 `~/.agentao/memory/user.md`。同时传 `memory_manager=` 和 `memory_dir=` 抛出 `ValueError`。
+- **冲突的参数抛出异常，不定义隐式优先级。** `memory=False` 与 `memory_dir=` 或 `memory_manager=` 同时传入时，构造时抛出 `ValueError`。
 - **关闭**是调用方的明确选择。传 `memory=False` 的调用方要的是没有长期记忆，而不是退回 SQLite 记忆。关闭模式从不读 `memories`，包括未受信任项目里提交的 `.agentao/memory.db`。
 
 - `memory_dir=` 在 `Agentao` 和 `build_from_environment()` 上都是仅限关键字参数（放在 `*` 之后）。在裸构造的 `Agentao` 上，根目录是宿主选的，所以和宿主传入的任何路径一样，隔离由宿主负责。
 - 裸构造的 `Agentao(...)` 保持今天的隔离：只打开工作目录下的项目库，从不读 `~/.agentao/`（`agent.py:1252-1263`；`developer-guide/zh/part-5/5-memory.md`，"禁用用户级记忆"一节）。
-- 在文件模式下传入 `SaveMemoryTool`，构造时抛出 `ValueError`。否则它会成功写进一张文件模式从不读取的表，然后被无视。
+- 在文件模式或关闭模式下传入 `SaveMemoryTool`，构造时抛出 `ValueError`。文件模式下，它会成功写进一张从不读取的表，然后被无视；关闭模式下，它会写入调用方已经关闭的长期记忆。
 
 为什么放在主目录下，而不放在工作区里（`.agentao/memory.md`）：
 
@@ -108,7 +111,8 @@ status: proposal
 **路径约束。** `file_ops.py` 对每次写入调用 `PathPolicy.for_tool(self).contain_file()`，它拒绝工作区之外的一切路径。文件模式下，父代理的写工具先拿原始路径和工作区之外的记忆文件比对：
 
 - 原始路径必须是绝对路径，并且经 `os.path.normpath`（在不区分大小写的文件系统上再做大小写折叠）后**等于**其中之一。prompt 给出的就是这些确切路径。不支持其他写法：`~/…`、相对路径或经符号链接的别名路径都不算记忆写入。
-- 该路径的实际目标（`os.path.realpath`）必须等于那个记忆文件的实际路径，所以指向别处的符号链接叶子会被拒绝。
+- 记忆文件本身不能是符号链接（`os.lstat`）。比较 `realpath(raw)` 和 `realpath(memory_path)` 证明不了任何事：`raw` 就是 prompt 给出的路径时，两边跟随的是同一个链接，而 `LocalFileSystem.write_text` 也会跟随它（`capabilities/filesystem.py:241`）。只解析父目录，保留叶子文件名。记忆目录本身是符号链接（例如指向同步文件夹）没有问题。
+- `MemoryFiles` 在打开记忆文件的每一处都执行同一条规则：注入 prompt 时，用一行说明代替符号链接文件的内容；重置、`.bak` 和 `/memory import` 拒绝处理它。
 - 其他路径照旧落到 `contain_file()`。
 
 这里比较的是确切路径，所以没有子树、后缀或子目录规则可能写错。
@@ -176,7 +180,7 @@ status: proposal
 
 | 命令 | 行为 |
 |---|---|
-| `/memory` | 显示两个路径、文件大小和内容，并说明是否有文件超出上限。目标文件不存在、而对应旧库有该 scope 的有效数据行时，多显示一行："<db> 中有 N 条旧条目；执行 /memory import"。 |
+| `/memory` | 显示两个路径、文件大小和内容，并说明是否有文件超出上限。末尾总是显示一行固定文字："agentao 0.5.x 保存的记忆可以用 /memory import 导入。"不查询任何数据库。 |
 | `/memory import` | 一次性导入旧的 SQLite 记忆（§4.8）。 |
 | `/memory clear` | 把每个文件复制为 `<file>.bak`（只保留一份，下次覆盖），清空两个文件，并清空会话摘要。 |
 | `/memory session` | 不变：会话摘要。 |
@@ -206,11 +210,11 @@ status: proposal
 
 启动时不导入任何内容。用户在想要迁移的项目中执行一次 `/memory import`：
 
-1. **信任。** 在未受信任的项目中，命令拒绝执行，并提示先执行 `/trust allow`。未受信任项目的 `.agentao/memory.db` 可能来自仓库，导入会把仓库的文字变成用户自己的记忆。
+1. **信任。** 命令用 `trust.redecide(agent.project_trust)` 重新判断信任，而不是沿用会话启动时的判断：`/trust allow` 只保存记录，不更新 `agent.project_trust`（`cli/commands/trust.py:122`）。`redecide` 会重新读取记录，并保留仅本次会话的授权或拒绝（`trust/decision.py:295`）。所以 `/trust allow` 之后立即导入能成功，`/trust revoke` 之后导入会被拒绝。在未受信任的项目中，命令拒绝执行，并提示先执行 `/trust allow`。未受信任项目的 `.agentao/memory.db` 可能来自仓库，导入会把仓库的文字变成用户自己的记忆。
 2. **来源。** 项目文件来自 `<工作目录>/.agentao/memory.db`，也就是 0.5.x 在这个目录下读取的库。`user.md` 来自 `~/.agentao/memory.db`，仅在使用默认记忆根目录时：宿主选定的根目录从不读取用户库（§4.1）。
 3. **scope。** 每个库只提供自己的 scope：`SELECT … FROM memories WHERE scope = ? AND deleted_at IS NULL`，项目库取 `project`，用户库取 `user`。在主目录下启动时，两者是同一个数据库，同时存有两种 scope（`embedding/factory.py:364-372`）；这个过滤让项目事实不会进入每个项目都读取的 `user.md`。
 4. **目标已存在。** 已存在的目标文件被跳过，既不覆盖也不合并。输出会说明这一点，并给出库中留下的数据行数。用户想两边都要，就手动合并，或者把文件挪开后再执行一次。
-5. **写入。** 否则，数据行写入目标文件，按 §4.2 创建：每行数据一个列表项（`content`，key 放在括号里），每项都经过 `secret_scan.redact`。超出 4 KB 上限的行照样写入，由上限说明（§4.3）要求模型合并。
+5. **写入。** 来源没有有效数据行时，不创建目标文件，这样之后在有数据的子目录执行导入不会被跳过。否则按 §4.2 以 `O_EXCL` 创建目标文件；遇到 `EEXIST` 时，像第 4 步一样跳过该目标（这一点与 `write_file` 不同，后者会继续写入）。宿主 `FileSystem` 没有独占创建接口时，并发导入由宿主负责。数据行写入目标文件：每行数据一个列表项（`content`，key 放在括号里），每项都经过 `secret_scan.redact`。超出 4 KB 上限的行照样写入，由上限说明（§4.3）要求模型合并。
 6. **报告。** 输出写明每个目标文件的路径和数据行数，以及待审条目的数量；待审条目不导入。
 
 **严格读取。** 命令以只读方式打开每个来源（`sqlite3` URI `mode=ro`，用 `Path.as_uri()` 构造，路径中的空格、中文、`#` 和 `?` 都能正确转义）。不使用 `SQLiteMemoryStore.open_or_memory()` 或 `MemoryManager._read_store()`，它们会把读不了的库当作空库；也不使用 `SQLiteMemoryStore.open()`，它会创建不存在的库并初始化 schema。数据库不存在，或没有 `memories` 表（查 `sqlite_schema` 判断），就没有可导入的内容。打开或查询失败时报告错误，不为该目标写入任何内容。导入不创建数据库，也不修改 schema 或数据行。
@@ -251,7 +255,7 @@ status: proposal
 
 ## 6. 测试
 
-- **布局。** 同一个 `project_key` 得到稳定的项目文件名，两个不同的 key 得到不同的文件名，key 为 `None` 时没有项目文件。从仓库子目录启动的会话与从根目录启动的会话使用同一个文件。权限为 `0700` / `0600`。
+- **布局。** 同一个 `project_key` 得到稳定的项目文件名，两个不同的 key 得到不同的文件名，key 为 `None` 时没有项目文件。从仓库子目录启动的会话与从根目录启动的会话使用同一个文件。在 `LocalFileSystem` 下，记忆分支在工作区之外创建的文件为 `0600`，所在目录为 `0700`；工作区之内的记忆文件使用普通权限。
 - **模式。** 裸构造的 `Agentao(...)` 不碰主目录下的任何东西，并渲染 SQLite 中的条目。`build_from_environment()` 和 `memory_dir=` 使用文件，启动时不读任何 `memories` 行。`build_from_environment(memory=False)` 没有记忆段落，即使 `.agentao/memory.db` 中有数据也不读任何 `memories` 行，但仍保留会话摘要。文件模式下传入 `SaveMemoryTool` 抛出 `ValueError`。
 - **宿主 manager。** `build_from_environment(memory_manager=m)` 像今天一样渲染 `m` 中的条目，不打开 `~/.agentao/memory/` 下的任何东西。同时传 `memory_manager=` 和 `memory_dir=` 抛出 `ValueError`。
 - **不读 SQLite。** 文件模式和关闭模式下，上下文统计和轮次结束时都不调用 `get_all_entries()`；统计显示文件大小，不发出 `MEMORY_WRITE`。
@@ -267,7 +271,11 @@ status: proposal
 - **导入的 scope。** 在主目录下启动时，两个库是同一个数据库：`project` 行只进项目文件，`user` 行只进 `user.md`。
 - **导入的拒绝。** 在未受信任的项目中，命令拒绝执行，不读取任何内容。宿主选定的根目录下，不打开用户库。
 - **严格读取。** 针对 `import_legacy` 本身测试：不存在的库不会被创建；没有 `memories` 表的库不导入任何内容；被锁或损坏的库报告错误，不写入任何内容；来源的 schema 和数据行在导入前后一致。
-- **`/memory` 提示。** 目标文件不存在、旧库有有效数据行时，显示 `/memory import` 那一行；目标已存在或库为空时不显示。
+- **`/memory` 提示。** 固定的 `/memory import` 那一行会显示，`/memory` 不打开任何 SQLite 数据库。
+- **符号链接。** 记忆文件本身是符号链接时，写入被拒绝，prompt 中显示一行说明，重置、`.bak` 和导入都拒绝处理。记忆目录是符号链接时正常工作。
+- **重新判断信任。** 在未受信任的项目中，`/trust allow` 之后执行 `/memory import` 能导入。在受信任的项目中，`/trust revoke` 之后执行 `/memory import` 被拒绝。仅本次会话的授权在该会话中仍可导入。
+- **导入目标。** 没有有效数据行的库不创建文件。创建时遇到 `EEXIST` 跳过该目标。
+- **参数冲突。** `memory=False` 与 `memory_dir=` 或 `memory_manager=` 同时传入，以及关闭模式下传入 `SaveMemoryTool`，都抛出 `ValueError`。
 - **0.5.x 修复。** 已随测试在 0.5.28 发布（`tests/test_save_memory_result.py`）。
 
 ## 7. 决定
