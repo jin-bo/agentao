@@ -52,7 +52,7 @@ When a doc's status changes, update the frontmatter in both twins and move its l
 - [host-fs-policy](host-fs-policy.md) · `proposal` — a path-domain write boundary over the single filesystem chokepoint, shell included.
 - [host-dx-primitives](host-dx-primitives.md) · `proposal` — a typed `tool_from_function` adapter for hosts; not approved.
 - [stop-hook-turn-tool-calls](stop-hook-turn-tool-calls.md) · `partial` 0.5.28 — let a Stop hook check "ran" / "passed" claims against the turn's tool calls (#737); the plugin recipe (#749) and ACP hooks (#748) shipped, minted `prompt_id` open.
-- [file-based-memory](file-based-memory.md) · `proposal` — retire `save_memory` for one Markdown memory file per scope under `~/.agentao/memory/`, written with `write_file` / `replace`; no legacy mode, explicit `agentao memory import`; switch in 0.6.0.
+- [file-based-memory](file-based-memory.md) · `proposal` — 0.6.0 replaces `save_memory` with Markdown per scope and stores session summaries in project JSONL. Explicit SQLite import covers long-term facts only.
 - [project-trust-gate](project-trust-gate.md) · `partial` 0.5.27 — untrusted by default: project MCP servers, plugins, ACP servers, skills and `.env` wait for the user's trust in the project directory, recorded on their side; every project setting moves there too; instructions still load (T5 open). Compared with Pi Project Trust in §9.
 - [llm-api-adapters](llm-api-adapters.md) · `partial` 0.5.3 — wire adapters under `LLMClient`; Anthropic Messages and OpenAI Responses shipped, native Gemini not authorized.
 - [background-subagent-wake](background-subagent-wake.md) · `partial` 0.5.7 — deliver background sub-agent results without a sleep loop; the ACP client gate is still open.
