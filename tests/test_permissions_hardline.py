@@ -2022,6 +2022,9 @@ def test_hardline_find_exec_rm_below_a_whole_tree_is_not_floored(tmp_path, comma
     "rm --rec --for /",
     "rm --f --rec /etc",
     "rm --for --rec /home/user",
+    # Below a whole tree only the force flag floors it, so this case alone
+    # covers the abbreviated --force (#776).
+    "rm -r --for ~/proj/build",
     "sudo rm --rec $HOME",
     "echo hi; rm --rec ~",
 ])

@@ -426,7 +426,7 @@ Hook 调度也会被 replay 子系统记录。默认捕获 hook 元数据（事�
 这条规则管不到子代理的工具调用（见 [§5.7.7](#子代理里不跑-hook)）。要硬拦截，同时在 `permissions.json` 里加一条 `deny` 规则。
 
 ::: tip matcher timeout 给小一点
-PreToolUse hook 会**阻塞**工具调用——超时设到几秒级别，避免 hook 自己变成性能瓶颈。
+PreToolUse hook 会**阻塞**工具调用——超时设到几秒级别，避免 hook 自己变成性能瓶颈。hook 成功但耗时 2 秒或更久时，会在 `agentao.log` 中记一条警告，写明耗时和命令，可据此找出慢 hook。
 :::
 
 ### 3 · 空回答时再来一轮（Stop + force_continue）

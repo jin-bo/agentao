@@ -11,6 +11,8 @@ _Targeting 0.5.29. Add entries under the relevant heading as work lands._
 
 ### Added
 
+- **A slow hook is logged** (#777). A command hook that succeeds but takes 2s or more logs one warning to `agentao.log`: its event, elapsed time, timeout and command. A hook that times out, exceeds its output budget or fails to start was already logged, and is not logged twice. Before, a plugin that slowed every turn left no trace.
+
 ### Changed
 
 ### Fixed
