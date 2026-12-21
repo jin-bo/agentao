@@ -2008,3 +2008,42 @@ def test_hardline_find_exec_rm_below_a_whole_tree_is_not_floored(tmp_path, comma
     e = PermissionEngine(project_root=tmp_path)
     e.set_mode(PermissionMode.FULL_ACCESS)
     assert e.decide("run_shell_command", {"command": command}) == PermissionDecision.ALLOW
+
+
+# GNU getopt_long accepts any unambiguous abbreviation of a long option, so
+# ``rm --rec ~`` is ``rm --recursive ~`` and ``rm --rec --for /`` is
+# ``rm --recursive --force /`` at exec time. The rm markers only spelled the
+# full names, so both were ALLOW in full-access -- the same abbreviation
+# hole the wrapper grammar already closes for ``nice --adj``.
+@pytest.mark.parametrize("command", [
+    "rm --rec ~",
+    "rm --r ~",
+    "rm --recursiv /etc",
+    "rm --rec --for /",
+    "rm --f --rec /etc",
+    "rm --for --rec /home/user",
+    "sudo rm --rec $HOME",
+    "echo hi; rm --rec ~",
+])
+def test_hardline_rm_long_flag_abbreviations_are_floored(tmp_path, command):
+    e = PermissionEngine(project_root=tmp_path)
+    e.set_mode(PermissionMode.FULL_ACCESS)
+    assert e.decide("run_shell_command", {"command": command}) == PermissionDecision.DENY
+
+
+@pytest.mark.parametrize("command", [
+    # Abbreviated flags on an ordinary cleanup keep their old decision.
+    "rm --rec ~/proj/build",
+    "rm --rec --for ./build",
+    # Not a prefix of --recursive/--force: GNU rm rejects these, and the
+    # floor must not read them as the flags.
+    "rm --recx ~",
+    "rm --forceful -r ~/proj",
+    # --dir removes empty directories only; it is not --recursive.
+    "rm --dir ~",
+    "rm -d ~",
+])
+def test_hardline_rm_long_flag_lookalikes_are_not_floored(tmp_path, command):
+    e = PermissionEngine(project_root=tmp_path)
+    e.set_mode(PermissionMode.FULL_ACCESS)
+    assert e.decide("run_shell_command", {"command": command}) == PermissionDecision.ALLOW

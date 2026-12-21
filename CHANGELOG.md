@@ -15,6 +15,8 @@ _Targeting 0.5.29. Add entries under the relevant heading as work lands._
 
 ### Fixed
 
+- **The hardline floor now refuses abbreviated `rm` long flags** (#769). GNU `getopt_long` accepts any unambiguous abbreviation of a long option, so `rm --rec ~` is `rm --recursive ~` and `rm --rec --for /` is `rm --recursive --force /` at exec time; the floor's recursive/force markers only spelled the full names, so both were ALLOW in full-access. The markers now accept every prefix of `--recursive` and `--force` (no other `rm` long option starts with `r` or `f`), as the wrapper grammar already does for `nice --adj`. A longer word (`--recx`, `--forceful`) does not match, `--dir` is not read as recursive, and abbreviated flags on an ordinary cleanup (`rm --rec ~/proj/build`) keep their old decision.
+
 ## [0.5.28] — 2026-12-20
 
 ### Added
