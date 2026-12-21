@@ -1692,7 +1692,7 @@ class ContextManager:
             except Exception:
                 mcp_origins.add("*")
 
-        # --- Step 6: save session summary to SQLite --------------------------
+        # --- Step 6: save session summary (MemoryManager.summary_store) ------
         if self.memory_manager is not None and not mcp_origins:
             try:
                 self.memory_manager.save_session_summary(

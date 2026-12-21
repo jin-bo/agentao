@@ -65,32 +65,30 @@ def test_archive_starts_new_session(tmp_path):
     mgr = _make_manager(tmp_path)
     mgr.save_session_summary("A" * 300, tokens_before=1000, messages_summarized=5)
     old_id = mgr._session_id
-    result = mgr.archive_session()
-    assert result == old_id
+    assert mgr.archive_session() is None
     assert mgr._session_id != old_id
 
 
-def test_archive_returns_none_when_no_summaries(tmp_path):
+def test_archive_reads_no_store(tmp_path, monkeypatch):
     mgr = _make_manager(tmp_path)
-    result = mgr.archive_session()
-    assert result is None
+    monkeypatch.setattr(mgr.summary_store, "list_session_summaries", _boom)
+    assert mgr.archive_session("conv-1") is None
+    assert mgr._session_id == "conv-1"
 
 
-# ---------------------------------------------------------------------------
-# clear_session
-# ---------------------------------------------------------------------------
-
-def test_clear_session_removes_current_summaries(tmp_path):
+def test_archive_resets_the_tail_cache_and_the_last_save(tmp_path):
     mgr = _make_manager(tmp_path)
-    mgr.save_session_summary("content", tokens_before=100, messages_summarized=3)
-    assert len(mgr.get_recent_session_summaries()) == 1
-    mgr.clear_session()
-    assert mgr.get_recent_session_summaries() == []
+    assert mgr.get_cross_session_tail() == ""
+    assert mgr.save_session_summary("Earlier.") is not None
+    assert mgr.last_saved_summary is not None
+    assert mgr.get_cross_session_tail() == ""  # cached, and the current session's anyway
+    mgr.archive_session()
+    assert mgr.last_saved_summary is None
+    assert "Earlier." in mgr.get_cross_session_tail()
 
 
-def test_clear_session_noop_when_no_summaries(tmp_path):
-    mgr = _make_manager(tmp_path)
-    mgr.clear_session()  # should not raise
+def _boom(*args, **kwargs):
+    raise RuntimeError("boom")
 
 
 def test_new_session_flow_preserves_cross_session_recall(tmp_path):
@@ -122,23 +120,6 @@ def test_new_session_flow_preserves_cross_session_recall(tmp_path):
     assert mgr.get_recent_session_summaries() == []  # current session is empty
     tail = mgr.get_cross_session_tail()
     assert "Session A summary text." in tail
-
-
-def test_clear_session_only_removes_current_session(tmp_path):
-    """clear_session must NOT touch summaries from other sessions —
-    those are intentionally preserved for cross-session recall."""
-    mgr = _make_manager(tmp_path)
-    mgr.save_session_summary("First session summary.", tokens_before=100, messages_summarized=3)
-    mgr.archive_session()  # advances _session_id; first summary now belongs to a previous session
-    mgr.save_session_summary("Second session summary.", tokens_before=100, messages_summarized=3)
-    assert len(mgr.get_recent_session_summaries()) == 1  # current only
-
-    mgr.clear_session()  # clears current session only
-
-    # Current session is empty
-    assert mgr.get_recent_session_summaries() == []
-    # But the previous session's summary still exists in storage and surfaces via cross-session tail
-    assert "First session summary." in mgr.get_cross_session_tail()
 
 
 # ---------------------------------------------------------------------------
@@ -187,15 +168,19 @@ def test_clear_all_session_summaries_noop_when_empty(tmp_path):
     assert mgr.clear_all_session_summaries() == 0
 
 
-def test_clear_all_session_summaries_returns_zero_on_error(tmp_path, monkeypatch):
-    """Failures inside the storage layer must be swallowed and return 0."""
+def test_clear_all_session_summaries_raises_on_error_and_still_resets(tmp_path, monkeypatch):
+    """A failed clear is the caller's to report; it is not a 0. The tail
+    cache and the last save are dropped either way."""
+    import pytest
+
     mgr = _make_manager(tmp_path)
-    monkeypatch.setattr(
-        mgr.project_store,
-        "clear_session_summaries",
-        lambda **kwargs: (_ for _ in ()).throw(RuntimeError("boom")),
-    )
-    assert mgr.clear_all_session_summaries() == 0
+    mgr.save_session_summary("kept.", tokens_before=1, messages_summarized=1)
+    mgr.get_cross_session_tail()
+    monkeypatch.setattr(mgr.summary_store, "clear_session_summaries", _boom)
+    with pytest.raises(RuntimeError):
+        mgr.clear_all_session_summaries()
+    assert mgr._tail_cache is None
+    assert mgr.last_saved_summary is None
 
 
 def test_clear_all_session_summaries_wipes_explicit_session_ids(tmp_path):

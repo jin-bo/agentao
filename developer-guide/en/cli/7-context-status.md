@@ -74,7 +74,7 @@ When `/context` usage approaches the configured limit, the context manager:
 3. Replaces those messages with the summary in `agent.messages`
 4. Keeps the most recent N messages and the in-progress tool loop intact
 5. Re-injects file contents the agent recently read (the `Re-injected files` line)
-6. Writes the summary to the `session_summaries` table (see [6. Memory](./6-memory))
+6. Appends the summary to this project's session summary file (see [6. Memory](./6-memory))
 
 The summary lives both in the live message history (so the next turn sees it) and in the DB (so future sessions can reference it via memory).
 

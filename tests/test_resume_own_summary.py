@@ -10,9 +10,10 @@ the tail while the same text was already in history as
 ``[Conversation Summary]``.
 
 The memory session is now keyed by the conversation id on every path that has
-one. These tests use a real ``Agentao`` on the CLI's own layout —
-``<working_directory>/.agentao/memory.db`` — and a second ``Agentao`` on the
-same directory stands in for the restarted process.
+one. These tests use a real ``Agentao`` whose summaries go to one project JSONL
+file, as the factory's do (``<memory root>/projects/<stem>.sessions.jsonl``),
+and a second ``Agentao`` on the same file stands in for the restarted process.
+A bare ``Agentao`` keeps its summaries in memory, so the file is injected.
 """
 
 from __future__ import annotations
@@ -31,12 +32,19 @@ from .support.acp_server import make_initialized_server
 
 
 def _agent(wd: Path) -> Agentao:
+    from agentao.memory import MemoryManager, SQLiteMemoryStore
+    from agentao.memory.summaries import JsonlSummaryStore
+
     return Agentao(
         api_key="test-key",
         base_url="https://example.test/v1",
         model="test-model",
         working_directory=wd,
         logger=logging.getLogger("test-resume-own-summary"),
+        memory_manager=MemoryManager(
+            project_store=SQLiteMemoryStore(":memory:"),
+            summary_store=JsonlSummaryStore(wd / "memory" / "project.sessions.jsonl"),
+        ),
     )
 
 

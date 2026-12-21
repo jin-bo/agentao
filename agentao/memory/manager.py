@@ -29,7 +29,7 @@ from .models import (
 )
 
 if TYPE_CHECKING:
-    from ..capabilities.memory import MemoryStore
+    from ..capabilities.memory import MemoryStore, SessionSummaryStore
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +61,11 @@ class MemoryManager:
             pre-#16 behavior when ``global_root`` was ``None``), and says so
             in the log rather than silently — see :meth:`upsert`.
         guard: optional :class:`MemoryGuard`; defaults to a fresh one.
+        summary_store: where session summaries go (keyword-only). ``None``
+            keeps them in ``project_store``, so a host's own store keeps
+            owning them. The embedding factory passes a project JSONL or an
+            in-memory store (``agentao.memory.summaries``; design
+            ``file-based-memory.md`` §4.7).
     """
 
     def __init__(
@@ -68,13 +73,26 @@ class MemoryManager:
         project_store: "MemoryStore",
         user_store: Optional["MemoryStore"] = None,
         guard: Optional[MemoryGuard] = None,
+        *,
+        summary_store: Optional["SessionSummaryStore"] = None,
     ) -> None:
         self.project_store = project_store
         self.user_store = user_store
         self.guard = guard or MemoryGuard()
+        self.summary_store: "SessionSummaryStore" = (
+            summary_store if summary_store is not None else project_store
+        )
 
         # Session tracking
         self._session_id: str = uuid.uuid4().hex[:12]
+        # The cross-session tail, computed at the first prompt build of a
+        # session and kept until ``archive_session()`` or a clear: ``None``
+        # means not computed yet, ``""`` computed and empty. A turn and a
+        # compaction never read the summary store.
+        self._tail_cache: Optional[str] = None
+        # The record the last *successful* save wrote, for replay's
+        # ``SESSION_SUMMARY_WRITTEN``; reset with the tail cache.
+        self._last_saved_summary: Optional[SessionSummaryRecord] = None
 
         # Monotonic counter incremented on every mutating operation.
         # One manager is now written from more than one thread — a sub-agent's
@@ -249,7 +267,10 @@ class MemoryManager:
         calls; this exists so a host can let go of it deterministically rather than
         waiting for the collector.
         """
-        for store in (self.project_store, self.user_store):
+        stores = [self.project_store, self.user_store]
+        if all(self.summary_store is not s for s in stores):
+            stores.append(self.summary_store)
+        for store in stores:
             closer = getattr(store, "close", None)
             if closer is None:
                 continue
@@ -584,8 +605,12 @@ class MemoryManager:
         summary: str,
         tokens_before: int = 0,
         messages_summarized: int = 0,
-    ) -> None:
-        """Persist a compact summary block to SQLite. Never raises.
+    ) -> Optional[SessionSummaryRecord]:
+        """Persist one compaction summary. Never raises.
+
+        Returns the saved record, or ``None`` when the save failed (logged as
+        a warning; the compaction stays committed). Only a successful save
+        becomes :attr:`last_saved_summary`.
 
         This method does NOT crystallize. Crystallization runs beside it in
         ``ContextManager.commit_compaction()`` against the raw user messages
@@ -604,9 +629,21 @@ class MemoryManager:
                 messages_summarized=messages_summarized,
                 created_at=_now(),
             )
-            self.project_store.save_session_summary(record)
-        except Exception:
-            return
+            self.summary_store.save_session_summary(record)
+        except Exception as exc:
+            logger.warning(
+                "saving the session summary failed (%s: %s); the compaction "
+                "is kept, the summary is not persisted",
+                type(exc).__name__, exc,
+            )
+            return None
+        self._last_saved_summary = record
+        return record
+
+    @property
+    def last_saved_summary(self) -> Optional[SessionSummaryRecord]:
+        """The record of this session's last successful save, or ``None``."""
+        return self._last_saved_summary
 
     def get_recent_session_summaries(
         self,
@@ -614,80 +651,64 @@ class MemoryManager:
         limit: int = 5,
     ) -> List[SessionSummaryRecord]:
         sid = session_id or self._session_id
-        return self.project_store.list_session_summaries(session_id=sid, limit=limit)
+        return self.summary_store.list_session_summaries(session_id=sid, limit=limit)
 
-    def archive_session(self, session_id: Optional[str] = None) -> Optional[str]:
-        """Start a new session. Returns old session_id if there were summaries.
+    def archive_session(self, session_id: Optional[str] = None) -> None:
+        """Start a new session: set its id and drop the tail cache and last save.
 
-        ``session_id`` is the conversation's own id, and callers that have one
-        pass it: summaries are written under this id, and the cross-session
-        tail excludes only this id, so a manager keyed by a fresh random id
-        reads a *resumed* conversation's own summaries back as an earlier
-        session's — injected into ``<memory-stable>`` while the same text is
-        already in history as ``[Conversation Summary]``. Keyed by the
-        conversation id, resuming it (``--resume``, ``/sessions resume``, ACP
-        ``session/load``) adopts the id its summaries were written under.
-        Anything but a non-empty string falls back to a fresh random id.
+        Reads no store. ``session_id`` is the conversation's own id, and
+        callers that have one pass it: summaries are written under this id,
+        and the cross-session tail excludes only this id, so a manager keyed
+        by a fresh random id reads a *resumed* conversation's own summaries
+        back as an earlier session's — injected into ``<memory-stable>``
+        while the same text is already in history as ``[Conversation
+        Summary]``. Keyed by the conversation id, resuming it (``--resume``,
+        ``/sessions resume``, ACP ``session/load``) adopts the id its
+        summaries were written under. Anything but a non-empty string falls
+        back to a fresh random id.
         """
-        old_id = self._session_id
-        summaries = self.project_store.list_session_summaries(session_id=old_id, limit=1)
         if isinstance(session_id, str) and session_id:
             self._session_id = session_id
         else:
             self._session_id = uuid.uuid4().hex[:12]
-        if summaries:
-            return old_id
-        return None
+        self._reset_summary_state()
 
-    def clear_session(self) -> None:
-        """Delete all session summaries for the **current** session only.
-
-        Low-level primitive — does NOT advance ``_session_id``. Useful when
-        a caller wants to discard the current session's in-progress
-        summaries without starting a new session.
-
-        ``/new`` does NOT use this: it relies on
-        :meth:`archive_session` (called from
-        ``AgentaoCLI.on_session_start``) which advances the session id
-        without deleting old rows, leaving them visible to
-        :meth:`get_cross_session_tail`.
-
-        ``/clear`` does NOT use this either: it uses
-        :meth:`clear_all_session_summaries` for a hard reset.
-        """
-        try:
-            self.project_store.clear_session_summaries(session_id=self._session_id)
-        except Exception:
-            pass
+    def _reset_summary_state(self) -> None:
+        self._tail_cache = None
+        self._last_saved_summary = None
 
     def clear_all_session_summaries(self) -> int:
-        """Delete every session summary across **all** sessions.
+        """Delete every session summary across **all** sessions. **Raises** on failure.
 
         Use this for ``/clear`` and ``/memory clear`` — a hard reset that must
         also strip the cross-session tail; otherwise summaries from prior
         sessions would silently resurface in the next prompt via
         ``get_cross_session_tail()``.
 
-        Returns the number of rows deleted (0 on failure). A caller that must
-        report the outcome cannot tell those two zeros apart — ask
-        :meth:`session_summaries_remain` instead.
+        An exception from the store is the caller's to report as a failure; a
+        later empty read-back (:meth:`session_summaries_remain`) must not turn
+        it into a success. Returns the store's count when it gives one, else
+        0 (the JSONL store deletes its file without counting). The tail cache
+        and the last saved record are reset either way.
         """
         try:
-            return self.project_store.clear_session_summaries(session_id=None)
-        except Exception:
-            logger.warning("clearing all session summaries failed", exc_info=True)
-            return 0
+            count = self.summary_store.clear_session_summaries()
+        finally:
+            self._reset_summary_state()
+        if isinstance(count, int) and not isinstance(count, bool):
+            return count
+        return 0
 
     def session_summaries_remain(self) -> bool:
         """Whether any session summary, from any session, is still stored.
 
-        The check behind a hard reset's success message: a surviving row is
+        The check behind a hard reset's success message: a surviving record is
         not inert, it resurfaces in the next prompt through
         :meth:`get_cross_session_tail`. A store that cannot be read answers
         ``True`` — it cannot confirm the summaries are gone.
         """
         try:
-            return bool(self.project_store.list_session_summaries(session_id=None, limit=1))
+            return bool(self.summary_store.list_session_summaries(session_id=None, limit=1))
         except Exception:
             return True
 
@@ -753,9 +774,9 @@ class MemoryManager:
             summaries = self.clear_all_session_summaries()
             remain = self.session_summaries_remain()
         except Exception:
-            # Both of those swallow their own errors today, so this is for a
-            # subclass or an injected store that raises somewhere they do not
-            # expect — the "never raises" promise above has to be structural.
+            # A clear that raised failed, whatever a read-back says afterwards:
+            # a JSONL whose unlink failed can hold only unreadable lines and
+            # still read back empty.
             logger.warning("clearing session summaries failed", exc_info=True)
             remain = True
         if remain:
@@ -871,17 +892,44 @@ class MemoryManager:
         other path to the LLM after a restart, so this method surfaces them for
         cross-session continuity via the <memory-stable> block.
 
+        Read once per session and cached (see ``_tail_cache``): another session's
+        later writes or clear show up after the next :meth:`archive_session`.
+        A store that cannot be read leaves the tail out, with a notice.
+
         Returns empty string when there are no prior-session summaries.
         """
+        if self._tail_cache is None:
+            self._tail_cache = self._compute_cross_session_tail()
+        return self._tail_cache
+
+    def _compute_cross_session_tail(self) -> str:
         try:
-            all_recent = self._read_store(
-                "project", self.project_store,
-                lambda s: s.list_session_summaries(session_id=None, limit=10), [],
-            )
+            all_recent = self.summary_store.list_session_summaries(session_id=None, limit=10)
+        except Exception as exc:
+            if _is_database_error(exc) or isinstance(exc, OSError):
+                path = getattr(self.summary_store, "path", None) or getattr(
+                    self.summary_store, "db_path", None
+                )
+                where = f" at {path}" if path else ""
+                if self.note_store_problem(
+                    "session summaries",
+                    f"The session summary store{where} cannot be read "
+                    f"({type(exc).__name__}: {exc}). This session starts "
+                    f"without earlier sessions' summaries.",
+                ):
+                    logger.warning(
+                        "session summary store%s cannot be read (%s: %s); "
+                        "the cross-session tail is left out",
+                        where, type(exc).__name__, exc,
+                    )
+            else:
+                logger.debug("reading session summaries failed", exc_info=True)
+            return ""
+        try:
             cross = [s for s in all_recent if s.session_id != self._session_id]
             if not cross:
                 return ""
-            # most-recent-first from DB; take up to 3, reverse to chronological for display
+            # newest first from the store; take up to 3, reverse to chronological for display
             texts = [s.summary_text for s in cross[:3]]
             combined = "\n\n---\n\n".join(reversed(texts))
             if len(combined) > SESSION_TAIL_CHARS:

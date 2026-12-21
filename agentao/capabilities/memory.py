@@ -85,3 +85,21 @@ class MemoryStore(Protocol):
         self, status: Optional[str] = "pending", limit: int = 50
     ) -> List[MemoryReviewItem]: ...
     def update_review_status(self, item_id: str, status: str) -> bool: ...
+
+
+class SessionSummaryStore(Protocol):
+    """Where ``MemoryManager`` keeps session summaries. **Internal**, not host API.
+
+    The session-summary half of :class:`MemoryStore`, so an existing host
+    store satisfies it (its ``session_id`` parameters default to ``None``).
+    ``clear_session_summaries()`` is called with no argument and clears every
+    session's summaries; its return value is not relied on. Implementations:
+    ``agentao.memory.summaries`` (in-memory and project JSONL). Design:
+    ``docs/design/file-based-memory.md`` §4.7.
+    """
+
+    def save_session_summary(self, record: SessionSummaryRecord) -> None: ...
+    def list_session_summaries(
+        self, session_id: Optional[str] = None, limit: int = 20
+    ) -> List[SessionSummaryRecord]: ...
+    def clear_session_summaries(self) -> object: ...

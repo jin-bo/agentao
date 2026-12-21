@@ -74,7 +74,7 @@ Context limit set to 500,000 tokens
 3. 在 `agent.messages` 里把那段消息替换成摘要
 4. 保留最近 N 条消息 + 进行中的工具循环不动
 5. 把 agent 最近读过的文件内容重新挂回上下文（即 `Re-injected files`）
-6. 把摘要写进 `session_summaries` 表（见 [6. 记忆](./6-memory)）
+6. 把摘要追加到本项目的会话摘要文件（见 [6. 记忆](./6-memory)）
 
 摘要既存在于活的消息历史里（下一轮看得见），又存在 DB 里（未来会话能通过记忆引用）。
 

@@ -16,13 +16,14 @@ Agent 有一层持久化记忆。它在工作过程中把关于你和项目的�
 
 | 作用域 | 路径 | 内容 |
 |---|---|---|
-| Project | `.agentao/memory.db` | 项目级持久记忆 + 会话摘要 |
+| Project | `.agentao/memory.db` | 项目级持久记忆 |
 | User | `~/.agentao/memory.db` | 跨项目的用户级记忆（角色、偏好、profile） |
 
 每个 DB 内：
 
 - **`memories` 表** — 持久条目（`title` `content` `tags` `scope` `type` `source` ...）
-- **`session_summaries` 表** — 上下文压缩流水线自动写入的摘要，让被压缩过的会话仍能影响后续轮
+
+会话摘要不在这两个库里。上下文压缩流水线把它们追加到每个项目一个的文件 `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`，让被压缩过的会话仍能影响以后的会话。在项目子目录里启动的会话共用这个文件。0.5.x 写进 `session_summaries` 表的摘要还留在那里，但不再被读取。
 
 召回候选（"这条现在可能有用"的匹配集，会注入到下一轮）是查询时在内存里算出的，从不入库。
 
@@ -108,7 +109,7 @@ Are you sure you want to delete ALL memories? This cannot be undone. [y/N]: y
 Successfully cleared 47 memory(ies)
 ```
 
-需要确认。`memories` 和 `session_summaries` 一起清（前者软删除，后者表清空）。两个作用域都会清——当前项目的记忆*和*用户全局记忆——外加本项目所有会话摘要；其他项目自己的 `.agentao/memory.db` 不受影响。清除有一部分失败时，命令会列出没清掉的部分，不再照常提示成功。
+需要确认。两个作用域的 `memories` 行都会软删除——当前项目的记忆*和*用户全局记忆——同时删掉本项目的会话摘要文件；其他项目的记忆和摘要不受影响。清除有一部分失败时，命令会列出没清掉的部分，不再照常提示成功。
 
 ::: warning "Cannot be undone" 是从 agent 视角说的
 DB 行是软删，懂行的人开 SQLite 浏览器还能找回。但 agent 永远不会再看到，CLI 也没"撤销"按钮。

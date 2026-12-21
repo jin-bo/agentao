@@ -12,7 +12,7 @@ Memory lets the agent **remember across sessions** — user preferences, project
 | Type | Storage | Purpose |
 |------|---------|---------|
 | **Persistent memory** (MemoryRecord) | SQLite `memories` table | Preferences, facts, rules — soft-deleted, never physically removed |
-| **Session summary** (SessionSummaryRecord) | SQLite `session_summaries` table | LLM-generated summaries from context compression |
+| **Session summary** (SessionSummaryRecord) | The project's `.sessions.jsonl` under `~/.agentao/memory/projects/`, or in memory (see below) | LLM-generated summaries from context compression |
 | **Recall candidate** (RecallCandidate) | In-memory only | Top-k scored against the current user message |
 | **Review item** (MemoryReviewItem) | SQLite `memory_review_queue` table | Crystallizer candidates awaiting `/memory review approve`. The crystallizer reads only `role: "user"` messages. No bulk clear reaches this table — see the wipe warning below |
 
@@ -42,7 +42,19 @@ A summary reaches the model through exactly one channel:
 | The current session | `agent.messages`, as a `[Conversation Summary]` block |
 | An earlier session | The `<session>` part of `<memory-stable>` |
 
-`get_cross_session_tail()` takes the 3 newest summaries whose `session_id` is not the current one. It keeps the newest 800 characters of them (`SESSION_TAIL_CHARS`).
+`get_cross_session_tail()` takes the 10 newest summaries, drops those whose `session_id` is the current one, and joins up to 3 of the rest. It keeps the newest 800 characters of them (`SESSION_TAIL_CHARS`). The tail is read once per session, at the first prompt build, and again only after `archive_session()` or a clear. A turn or a compaction reads no summary file.
+
+Where summaries are stored (first match wins):
+
+| Case | Store |
+|------|-------|
+| The host passed `memory_manager=` | That manager's `project_store`, or the `summary_store=` it was built with |
+| `build_from_environment()`, with no project key for the root | In memory |
+| `build_from_environment()` with the default `filesystem` (`None`) or exactly a `LocalFileSystem` | `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl` |
+| `build_from_environment()` with any other `filesystem=` | In memory |
+| A bare `Agentao(...)` | In memory: kept across sessions of that agent, gone when it closes |
+
+The project file is shared by sessions started at the project root and in its subdirectories. It holds one JSON object per line, appended after each successful compaction. Lines that cannot be read are skipped. A summary file that is itself a symlink is not read or written. Clearing deletes the file. Summaries that 0.5.x wrote to `.agentao/memory.db` stay there and are no longer read.
 
 The current session id is set by `archive_session(session_id)`. The CLI and ACP pass the conversation id, so a resumed conversation keeps its own summaries out of the tail. **A host that resumes its own conversations must do the same:**
 
@@ -50,7 +62,7 @@ The current session id is set by `archive_session(session_id)`. The CLI and ACP 
 agent.memory_manager.archive_session(conversation_id)
 ```
 
-Without an argument, `archive_session()` picks a fresh random id. The resumed conversation's own summaries then come back as an "earlier session", and the model sees them twice.
+Without an argument, `archive_session()` picks a fresh random id. The resumed conversation's own summaries then come back as an "earlier session", and the model sees them twice. `archive_session()` returns `None` and reads no store.
 
 ## Two SQLite databases
 
@@ -68,7 +80,7 @@ Each database has these tables ([`storage.py`](https://github.com/jin-bo/agentao
 | Table | Holds |
 |-------|-------|
 | `memories` | Persistent records, soft-deleted with `deleted_at` |
-| `session_summaries` | Compaction summaries (project database only) |
+| `session_summaries` | Compaction summaries written by 0.5.x, or by a host manager that keeps them in this store. The factory's manager no longer reads or writes this table. |
 | `memory_review_queue` | Crystallizer candidates (project database only) |
 | `memory_events` | Internal write audit log |
 | `schema_meta` | Schema version and the `memories_change` counter |
@@ -114,7 +126,7 @@ You usually **don't touch MemoryManager directly** — Agentao handles:
 
 ### Custom DB paths
 
-For **full isolation** across agents (multi-tenant), passing distinct `working_directory` values is enough — project DBs land in `<working_directory>/.agentao/memory.db` and are naturally isolated.
+Distinct `working_directory` values give each agent its own project DB at `<working_directory>/.agentao/memory.db`. That is **not** full isolation: agents built by `build_from_environment()` still share `~/.agentao/memory.db`, and working directories under one project root share its session summary file (and its clear). For multi-tenant isolation, inject a `memory_manager=` per tenant — see [6.4 Multi-tenant & filesystem](/en/part-6/4-multi-tenant-fs#the-user-level-memory-trap).
 
 ### Disable user-level memory
 
@@ -255,7 +267,7 @@ A sub-agent gets its own `MemoryManager` on a transient `:memory:` store. The st
 | What | Where it goes | Why |
 |------|---------------|-----|
 | `save_memory` writes | The **parent's** manager, including its user store and a host-injected manager | Long-term memory belongs where the parent's memory lives |
-| Session summaries from the sub-agent's compaction | The sub-agent's transient store | In the parent's database they would come back as an "earlier session" in `<memory-stable>` |
+| Session summaries from the sub-agent's compaction | The sub-agent's transient store | In the parent's summary file they would come back as an "earlier session" in `<memory-stable>` |
 | Crystallizer candidates | The sub-agent's transient store | The sub-agent's `user` messages are prompts the parent model wrote. Approved, they would become memories the user never stated. |
 | Reads (`<memory-stable>`, recall) | None | The transient store is empty. The sub-agent's briefing comes from `parent_context`, which holds recent conversation messages and no memories. |
 
@@ -296,7 +308,7 @@ mm.clear(scope="project")        # one scope only
 **Compliance value**: "show the user what AI remembers about them" and a "forget me" button are often SaaS hard requirements.
 
 ::: warning `wipe_all()` is not erasure — read this before building "forget me"
-Two things survive it, and a compliance button has to deal with both.
+Three things survive it, and a compliance button has to deal with all three.
 
 **Memories are soft-deleted.** `wipe_all()` sets `deleted_at` on every row; the
 `content` column keeps the text and the row stays in `memory.db`. Nothing reads
@@ -309,8 +321,15 @@ candidates in `memory_review_queue` are a fourth data type: they carry excerpts
 of the messages they were extracted from, survive a wipe, and stay visible to
 `/memory review`. `reject_review_item(id)` is the only remedy, one at a time.
 
+**Summaries 0.5.x wrote to `memory.db` stay there.** When the manager's
+`summary_store` is not its `project_store` (the factory's default since 0.6.0),
+`wipe_all()` deletes only the summary file; the old `session_summaries` rows are
+no longer read but are not deleted. Erase them with your own `DELETE` plus
+`VACUUM`, or by disposing of the database file.
+
 What it *does* clear: persistent memories in both scopes (soft), and session
-summaries from every session (hard `DELETE`).
+summaries from every session in the manager's summary store (the JSONL file is
+deleted; a SQLite summary store gets a hard `DELETE`).
 :::
 
 To back up, inspect or move a memory database, see [CLI 6 · Back up and inspect the database](/en/cli/6-memory#back-up-and-inspect-the-database).

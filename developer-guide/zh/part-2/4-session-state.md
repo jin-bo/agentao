@@ -21,7 +21,7 @@
 |----|---------|--------------------|-----------|
 | **对话消息** | `agent.messages`（内存列表） | ❌ 否 | 宿主 |
 | **记忆（持久化）** | `.agentao/memory.db` + `~/.agentao/memory.db`（SQLite） | ✅ 是 | Agentao |
-| **会话摘要** | 项目 SQLite 的 `session_summaries` 表 | ✅ 是 | Agentao |
+| **会话摘要** | `build_from_environment()`：本项目的 `~/.agentao/memory/projects/*.sessions.jsonl`；直接 `Agentao(...)`：内存；注入 `memory_manager=`：它自己的存储 | ✅ 工厂构造时是；❌ 直接构造时否 | Agentao |
 | **技能激活状态** | `agent.skill_manager.active_skills`（内存字典） | ❌ 否 | 宿主（恢复时需重激活） |
 
 一句话：**落在 SQLite 的 Agentao 会管；落在 Python 列表/字典的要你自己管。**
@@ -132,12 +132,12 @@ agent = Agentao(working_directory=Path("/app/users/alice"))
 
 ## 2.4.5 会话摘要 — 别动它
 
-当上下文窗口满了，Agentao 的压缩管线会往 `agent.messages` 里写入 `[Conversation Summary]` 块，同时把同一份摘要存到 `session_summaries`（SQLite）。这一切对你透明：
+当上下文窗口满了，Agentao 的压缩管线会往 `agent.messages` 里写入 `[Conversation Summary]` 块，同时把同一份摘要存进会话摘要存储（见 [5.5 记忆](/zh/part-5/5-memory#会话摘要)）。这一切对你透明：
 
 - 被压缩的消息仍然留在 `agent.messages` 里，所以你落盘的 JSON 依然可来回复盘
-- 重启后不需要另外拉 `session_summaries`——摘要块已经嵌在 `messages` 里了
+- 重启后不需要另外拉摘要——摘要块已经嵌在 `messages` 里了
 
-**宿主代码不要直接读写 `session_summaries` 表**。那是压缩管线的内部管子，不是对接点。
+**宿主代码不要直接读写摘要文件**。那是压缩管线的内部管子，不是对接点。
 
 ## 2.4.6 还原到 ACP 服务端
 
