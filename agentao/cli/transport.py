@@ -243,6 +243,13 @@ def confirm_tool_execution(cli: AgentaoCLI, tool_name: str, tool_description: st
     ):
         return True
 
+    # One condition for the menu and the key, so "2" cannot work unlisted. A
+    # gated confirmation answers this call only: no standing grant may come
+    # out of it (``transport/confirmation.py``). Nor may one come out of plan
+    # mode: the grant moves the engine to full-access, which lifts the plan
+    # restriction while the session still says it is planning.
+    offer_session_grant = gate_note is None and not cli._plan_session.is_active
+
     end_thinking(cli, restart_status=False)
     if cli.current_status:
         cli.current_status.stop()
@@ -262,14 +269,12 @@ def confirm_tool_execution(cli: AgentaoCLI, tool_name: str, tool_description: st
             console.print(f"  • {_display(key)}: {_display(value)}")
 
         console.print("\n[bold]Choose an option:[/bold]")
-        if gate_note is None:
+        if offer_session_grant:
             console.print(" [green]1[/green]. Yes")
             console.print(" [green]2[/green]. Yes, allow all tools during this session")
             console.print(" [red]3[/red]. No")
             console.print("\n[dim]Press 1, 2, or 3 (single key, no Enter needed) · Esc to cancel[/dim]", end=" ")
         else:
-            # A gated confirmation answers this call only: no standing grant
-            # may come out of it (``transport/confirmation.py``).
             console.print(" [green]1[/green]. Yes, this call only")
             console.print(" [red]3[/red]. No")
             console.print("\n[dim]Press 1 or 3 (single key, no Enter needed) · Esc to cancel[/dim]", end=" ")
@@ -281,14 +286,14 @@ def confirm_tool_execution(cli: AgentaoCLI, tool_name: str, tool_description: st
                 if key == "1":
                     console.print("\n[green]✓ Executing tool[/green]")
                     return True
-                elif key == "2" and gate_note is None:
+                elif key == "2" and offer_session_grant:
                     from ..permissions import PermissionMode
                     from ..runtime.permission_mode import apply_permission_mode
                     if getattr(cli, "_pre_grant_mode", None) is None:
                         # What ``/sessions resume`` restores when it ends the
                         # grant (``commands/sessions.py::_drop_session_grant``).
-                        # Once per grant: a second "2" (inside ``/plan``) would
-                        # record the grant's own full-access.
+                        # Once per grant: a second "2" would record the
+                        # grant's own full-access.
                         cli._pre_grant_mode = cli.current_mode
                     cli.allow_all_tools = True
                     cli.current_mode = PermissionMode.FULL_ACCESS

@@ -24,8 +24,10 @@ Ask what to plan. When done: /plan implement · /plan clear
 
 Plan 模式开启时：
 
-- Agent 被强制切到只读 — 不能 `write_file`、`replace`、`run_shell_command`、不能联网
-- 不会弹确认 UI（因为危险工具压根够不着）
+- 拒绝写入：不能 `write_file`、`replace`。`git diff`、`ls` 等只读 shell 命令可以运行，其他 shell 命令一律拒绝
+- 联网规则与 `workspace-write` 相同：受信任的文档域名直接放行，其他域名会询问
+- 其他非只读工具一律拒绝，你的 `allow` 规则也不能放行。MCP 工具同样如此，除非服务器受信任且把该工具标为 `readOnlyHint`。`cancel_background_agent` 也会被拒绝：要停掉后台 agent，请自己用 `/agent cancel <id>`
+- 确认框只对这一次调用有效，不提供"本会话全部允许"
 - Agent 一边思考一边把计划写到 `.agentao/plan.md`
 - `/mode` 被**锁住**（会提示 "Cannot change permission mode while in plan mode"）
 

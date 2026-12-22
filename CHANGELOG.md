@@ -15,7 +15,12 @@ _Targeting 0.6.1. Add entries under the relevant heading as work lands._
 
 ### Changed
 
+- **Plan mode denies every tool that is not read-only, unless the `plan` preset itself allows it.** This applies to `/plan`, `agentao run --permission-mode plan`, ACP and `set_permission_mode("plan")`, and to sub-agents started there. An MCP or host tool that does not declare itself read-only is now unavailable in plan mode **even if your `permissions.json` or the run spec allows it**. A trusted MCP server's tool with `readOnlyHint` is not affected; for your own tool, set `is_read_only`. The built-in `cancel_background_agent` is denied too; use `/agent cancel <id>` in the CLI. Read-only shell commands, web access and the plan tools work as before. The denial reports the reason `mode-preset:plan`. Under `agentao run`, any denied call ends the run with exit code `3`, so a plan-mode run whose model calls such a tool now stops there.
+
 ### Fixed
+
+- **A tool that can write no longer runs in plan mode without a prompt.** The `plan` preset lists tools by name, so an MCP or host tool it did not know fell through to the tool's own confirmation setting. A trusted MCP tool without annotations has none, so it ran, also when a user rule said `ask`.
+- **A confirmation prompt in plan mode no longer offers "allow all tools during this session".** Answering `2` there switched the engine to `full-access` while the session still showed plan mode, and the next file write ran. The prompt now offers `1` (this call only) and `3`.
 
 ## [0.6.0] — 2026-12-22
 
