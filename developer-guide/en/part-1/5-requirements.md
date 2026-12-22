@@ -132,9 +132,13 @@ See [`docs/migration/0.3.x-to-0.4.0.md`](https://github.com/jin-bo/agentao/blob/
 
 - Agentao is currently in **0.x (Beta)**. Breaking changes can land between minor versions — pin exact versions:
   ```
-  agentao>=0.5.0,<0.6
+  agentao>=0.6.0,<0.7
   ```
-- This guide targets **v0.5.0**. Version-specific notes will be flagged inline.
+- This guide targets **v0.6.0**. Version-specific notes will be flagged inline.
+- **0.6.0 replaces SQLite long-term memory with Markdown files**: the `save_memory`
+  tool and the long-term methods of `MemoryManager` are gone, and a bare
+  `Agentao(...)` persists no memory unless you pass `memory_dir=`. Coming from
+  0.5.x, read [Hosts written for 0.5.x](/en/part-5/5-memory#hosts-written-for-0-5-x) first.
 - **0.5.0 is a removal release**: `agentao.harness`, `agentao.session` and the
   eight legacy callback kwargs on `Agentao(...)` are gone, and two changes never
   warned — `project_root` is required on `agentao.embedding.sessions`, and
@@ -165,6 +169,6 @@ Environment green — move on to Part 2 for actual integration work.
 - **3 env vars** required: `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL` (constructor args also work).
 - **Default install is embedding-only**. Add extras as needed: `[web]`, `[cli]`, `[playwright]`, `[tokenizer]`, `[full]` (everything).
 - **No inbound port** — agent is a library or stdio subprocess; outbound goes to your LLM endpoint and any tool URLs.
-- **Pin a version range** in production: `agentao>=0.5.0,<0.6`.
+- **Pin a version range** in production: `agentao>=0.6.0,<0.7`.
 
 → [Part 2 · Python In-Process Embedding](/en/part-2/)

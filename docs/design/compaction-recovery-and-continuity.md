@@ -1,14 +1,15 @@
 ---
-status: proposal
+status: shipped
+shipped_in: "0.6.0"
 ---
 
 # Context recovery and continuity across compactions (0.6.0)
 
-2026-12-22 · Stages 1 to 3 implemented, not yet released · [中文](compaction-recovery-and-continuity.zh.md)
+2026-12-22 · Stages 1 to 3 shipped in 0.6.0 · [中文](compaction-recovery-and-continuity.zh.md)
 
 **Recover from context overflow while keeping as much recently read material as possible.** Full compaction preserves the five latest tool results. Only a confirmed token overflow that cannot be resolved by the usual steps justifies clipping those results. Keep only usable summary text and confine truncated summaries to the current session. Successive compactions carry forward both ends of the previous summary and recent file paths.
 
-This proposal draws on the local report `agentao-compaction-0.6.0-2026-12-22.zh.md` from 2026-12-22. The report compared Agentao `34100cb0` with pi-mono `267cac78c`. Source references reflect the code with all three stages implemented. The figures come from baseline simulations and review reproductions. File rereads with live models remain unmeasured.
+This design draws on the local report `agentao-compaction-0.6.0-2026-12-22.zh.md` from 2026-12-22. The report compared Agentao `34100cb0` with pi-mono `267cac78c`. Source references reflect the code with all three stages implemented. The figures come from baseline simulations and review reproductions. File rereads with live models remain unmeasured.
 
 ## 1. Scope and delivery order
 
@@ -123,7 +124,7 @@ Keep the stage 1 working tree implementation. Use two remaining PRs, one for sta
 | [Persistence](../../tests/test_context_manager.py#L252-L268), [host summaries](../../tests/test_compaction_control_plane.py#L336-L354) | A response with tool calls fails even if it has text. Accept a truncated overflow body, then a complete host summary. Only the latter is saved once when eligible |
 | [File hints](../../tests/test_compaction_control_plane.py#L466-L484) | Verify both orders in §4, host-visible paths, forged lists, path newlines, cancellation and clear. Check constraints and pending work across five compactions |
 
-**Documentation.** Update [Unreleased in CHANGELOG.md](../../CHANGELOG.md#L8-L10) with each PR. Stage 2 also updates the [expected savings rule in CLAUDE.md](../../CLAUDE.md#L216). Keep the stage 1 overflow documentation and the existing host rejection conditions.
+**Documentation.** Update [CHANGELOG.md](../../CHANGELOG.md) with each PR. Stage 2 also updates the [expected savings rule in CLAUDE.md](../../CLAUDE.md#L216). Keep the stage 1 overflow documentation and the existing host rejection conditions.
 
 **Budget raised before the 0.6.0 release.** A live test on a 40K window read a guide and 32 reports. The model read files again and again, and some results had the wrong format, because the summary input had lost the guide. A simulation with that data at 1,000 characters / 10% kept 13 of 32 reports, none whole, and dropped the guide.
 
