@@ -7,7 +7,7 @@ This part has two axes: the **capability plane** gives the agent business capabi
 - **`requires_confirmation`** — Tool flag → triggers the `ask_confirmation` UI for side-effecting calls · [§5.1](/en/part-5/1-custom-tools), [§5.4](/en/part-5/4-permissions)
 - **PermissionEngine** — Tier 0 hard guards + presets + custom rules; the rule-based defense layer · [§5.4](/en/part-5/4-permissions), [G.5](/en/appendix/g-glossary#g-5-security-vocabulary)
 - **Skill** — `SKILL.md` + YAML front-matter, dynamically discovered from `skills/`; LLM-side instructions · [§5.2](/en/part-5/2-skills), [G.2](/en/appendix/g-glossary#g-2-extension-points)
-- **MemoryManager** — SQLite-backed dual-scope (`project` + `user`) persistent + session memory · [§5.5](/en/part-5/5-memory), [G.1](/en/appendix/g-glossary#g-1-core-concepts)
+- **Memory** — two Markdown files (user + project) the model edits, plus session summaries · [§5.5](/en/part-5/5-memory), [G.1](/en/appendix/g-glossary#g-1-core-concepts)
 - **Plugin Hook** — `hooks.json` rules aligned with Claude Code; intercept / inject / continue at lifecycle points · [§5.7](/en/part-5/7-plugin-hooks)
 :::
 

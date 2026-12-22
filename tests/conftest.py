@@ -12,7 +12,7 @@ import pytest
 
 # No test may read or write the developer's own ``~/.agentao``. Set here, at import and
 # before any ``agentao`` module loads, because some paths are bound at import time
-# (``skills.manager._GLOBAL_SKILLS_DIR``, ``memory.retriever._USERDICT_PATH``).
+# (``skills.manager._GLOBAL_SKILLS_DIR``).
 # ``_home_per_test`` then gives each test a home of its own. ``USERPROFILE`` is what
 # ``Path.home()`` reads on Windows.
 #
@@ -46,8 +46,8 @@ def shell_home_env() -> dict:
 def _home_per_test(monkeypatch, tmp_path_factory):
     """Start every test with an empty home directory.
 
-    ``Agentao(...)`` and ``build_from_environment()`` open ``~/.agentao/memory.db``, read
-    ``~/.agentao/memory/user.md`` into the prompt and load the user-level config, so a
+    ``Agentao(...)`` and ``build_from_environment()`` read
+    ``~/.agentao/memory/user.md`` into the prompt, write under ``~/.agentao/memory/`` and load the user-level config, so a
     shared home makes a test depend on the ones before it. ``isolated_home`` moves it on
     to ``tmp_path / "home"`` for a test that needs to know the path.
     """

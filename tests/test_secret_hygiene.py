@@ -486,35 +486,3 @@ class TestScrubDoesNotOverreach:
     def test_gemini_key_is_still_stripped(self, monkeypatch):
         monkeypatch.setenv("GEMINI_API_KEY", FAKE_KEY)
         assert "GEMINI_API_KEY" not in build_child_env()
-
-
-class TestMemoryGuardSharesTheScanner:
-    """A weaker private copy of the patterns silently let secrets into
-    memory.db, which is then re-injected into every later prompt."""
-
-    @pytest.mark.parametrize("secret", [
-        "sk-ant-" + "a" * 45,
-        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27u",
-        "AIza" + "B" * 35,
-        "xoxb-123456789012-abcdefghijkl",
-        "gho_" + "c" * 36,
-    ])
-    def test_patterns_the_local_copy_missed_are_now_caught(self, secret):
-        from agentao.memory.guards import MemoryGuard, SensitiveMemoryError
-
-        with pytest.raises(SensitiveMemoryError):
-            MemoryGuard().detect_sensitive(f"the value is {secret}")
-
-    def test_partial_private_key_header_still_detected(self):
-        """Detector-only addition: the shared pattern needs a full
-        BEGIN..END block because it substitutes; a truncated key pasted
-        into a memory should still be refused."""
-        from agentao.memory.guards import MemoryGuard, SensitiveMemoryError
-
-        with pytest.raises(SensitiveMemoryError):
-            MemoryGuard().detect_sensitive("-----BEGIN RSA PRIVATE KEY-----\nMIIE")
-
-    def test_ordinary_memory_still_saves(self):
-        from agentao.memory.guards import MemoryGuard
-
-        MemoryGuard().detect_sensitive("user prefers tabs over spaces")

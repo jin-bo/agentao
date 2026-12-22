@@ -18,9 +18,7 @@ from agentao.agents.bg_store import BgTaskStatus
 from agentao.agents.tools import CancelBackgroundAgentTool, CheckBackgroundAgentTool
 from agentao.frontmatter import parse_frontmatter
 from agentao.mcp.resource_tools import ListMcpResourcesTool, ListMcpResourceTemplatesTool
-from agentao.tools.ask_user import AskUserTool
 from agentao.tools.file_ops import MAX_LINE_LENGTH, MAX_LINES_DEFAULT, ReadFileTool
-from agentao.tools.memory import SaveMemoryTool
 
 _DEFINITIONS = Path(agentao.__file__).parent / "agents" / "definitions"
 
@@ -51,19 +49,6 @@ def test_each_listing_tool_describes_its_own_server_parameter():
     assert "resources" in resources["description"]
     assert "templates" in templates["description"]
     assert "resources" not in templates["description"]
-
-
-def test_save_memory_examples_obey_its_own_rule():
-    # The description says not to save general project context.
-    tool = SaveMemoryTool(MagicMock())
-    assert "project context" in tool.description
-    assert "project_context" not in json.dumps(tool.parameters)
-
-
-def test_save_memory_does_not_send_a_yes_no_question_to_ask_user():
-    # ask_user refuses yes/no confirmations, so save_memory must not suggest one.
-    assert "yes/no" in AskUserTool().description
-    assert "Should I remember" not in SaveMemoryTool(MagicMock()).description
 
 
 def test_bundled_agent_descriptions_match_their_tools():

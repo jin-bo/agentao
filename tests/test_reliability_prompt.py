@@ -101,8 +101,10 @@ def test_the_reasoning_requirement_section_is_retired():
 def test_reliability_before_memories():
     """Reliability Principles section appears before the Memories section (when memories exist)."""
     agent = _make_agent()
-    # Inject a memory so the Memories section is rendered
-    agent.memory_tool.execute(key="test_key", value="test_value")
+    # A memory file, so <memory-stable> renders.
+    agent.memory_files = Mock()
+    agent.memory_files.render_content.return_value = "MEMORY PROBE"
+    agent.memory_files.render_instructions.return_value = ""
     prompt = agent._build_system_prompt()
     rel_idx = prompt.find("=== Reliability Principles ===")
     mem_idx = prompt.find("<memory-stable>")
@@ -126,7 +128,10 @@ def test_stable_prefix_order():
     against a marker that may be absent, which is the shape of a test that
     cannot fail."""
     agent = _make_agent()
-    agent.memory_tool.execute(key="order_probe", value="v")
+    # A memory file, so <memory-stable> renders.
+    agent.memory_files = Mock()
+    agent.memory_files.render_content.return_value = "MEMORY PROBE"
+    agent.memory_files.render_instructions.return_value = ""
     prompt = agent._build_system_prompt()
 
     rel_idx = prompt.find("=== Reliability Principles ===")

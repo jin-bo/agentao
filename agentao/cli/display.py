@@ -67,7 +67,6 @@ _SEMANTICS: dict[str, tuple[str, str, Optional[str], Optional[str]]] = {
     "run_shell_command":      ("$", "",         "command",         None),
     "web_fetch":              ("↗", "fetch",    "url",             None),
     "web_search":             ("↗", "search",   "query",           None),
-    "save_memory":            ("◈", "remember", "key",             None),
     "activate_skill":         ("◉", "skill",    "skill_name",      "task_description"),
     "ask_user":               ("?", "ask",      "question",        None),
     "todo_write":             ("✔", "todos",    None,              None),

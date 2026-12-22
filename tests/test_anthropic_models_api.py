@@ -156,7 +156,7 @@ def test_a_field_the_endpoint_leaves_out_is_not_adopted(field, value):
 
 def test_the_reported_window_narrows_the_context_budget_and_never_widens_it():
     llm = _llm()
-    cm = ContextManager(llm, memory_tool=None, max_tokens=200_000)
+    cm = ContextManager(llm, max_tokens=200_000)
     assert (cm.effective_max_tokens, cm.reported_limit) == (200_000, None)
 
     llm.model_input_limit = 64_000
@@ -173,7 +173,7 @@ def test_the_reported_window_narrows_the_context_budget_and_never_widens_it():
 
 def test_a_mock_client_reports_no_window():
     """``MagicMock`` answers any attribute; only a positive ``int`` counts."""
-    cm = ContextManager(MagicMock(), memory_tool=None, max_tokens=200_000)
+    cm = ContextManager(MagicMock(), max_tokens=200_000)
     assert cm.reported_limit is None and cm.effective_max_tokens == 200_000
 
 

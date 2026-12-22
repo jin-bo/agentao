@@ -62,10 +62,10 @@ def test_import_agentao_memory_submodules_stay_clean():
     for sub in (
         "agentao.memory.manager",
         "agentao.memory.storage",
-        "agentao.memory.retriever",
         "agentao.memory.crystallizer",
         "agentao.memory.render",
-        "agentao.memory.guards",
+        "agentao.memory.files",
+        "agentao.memory.summaries",
         "agentao.memory.models",
     ):
         result = _run(f"""

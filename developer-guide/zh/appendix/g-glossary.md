@@ -31,7 +31,7 @@
 | Event | 事件 | 一轮中发出的 `AgentEvent`（TURN_START、TOOL_START、LLM_TEXT……） |
 | Permission engine | 权限引擎 | `PermissionEngine`——决定每次工具调用 allow / deny / ask |
 | Permission mode | 权限模式 | `READ_ONLY` / `WORKSPACE_WRITE` / `FULL_ACCESS` / `PLAN` 预设 |
-| Memory | 记忆 | 存在 SQLite 里的持久笔记（project + user 两个作用域） |
+| Memory | 记忆 | Markdown 文件里的长期笔记（用户一份、每个项目一份），以及会话摘要 |
 | Memory scope | 记忆作用域 | `project`（`working_directory` 内）vs `user`（`~/.agentao/`） |
 | MCP | MCP / Model Context Protocol | 第三方工具服务器协议（stdio / Streamable HTTP / SSE） |
 | Sandbox | 沙箱 | macOS `sandbox-exec` 对 shell 工具的封装 |
@@ -106,7 +106,7 @@
 | `CONTEXT_COMPRESSED` | 上下文压缩 |
 | `SESSION_SUMMARY_WRITTEN` | 会话摘要写入 |
 | `SKILL_ACTIVATED` / `SKILL_DEACTIVATED` | Skill 激活 / 停用 |
-| `MEMORY_WRITE` / `MEMORY_DELETE` / `MEMORY_CLEARED` | Memory 写入 / 删除 / 清空 |
+| `MEMORY_CLEARED` | Memory 清空（`MEMORY_WRITE` / `MEMORY_DELETE` 自 0.6.0 起不再发出） |
 | `MODEL_CHANGED` | 模型切换 |
 | `PERMISSION_MODE_CHANGED` / `READONLY_MODE_CHANGED` | 权限模式切换 / 只读模式切换 |
 | `PLUGIN_HOOK_FIRED` | Plugin hook 触发 |

@@ -99,7 +99,7 @@ Zed 对不支持的能力会优雅降级。
 Zed **每个 agent 实例起一个 `agentao` 子进程**，每个项目通过 `session/new` 拿独立 session。也就是：
 
 - 多个 Zed 窗口共用一个 `agentao` 进程
-- 每个 workspace 的 `.agentao/memory.db` 按 `cwd` 隔离
+- 每个项目有自己的记忆文件和会话摘要，按项目根目录区分；`~/.agentao/memory/user.md` 由所有项目共用
 - 按 session 传入 `mcpServers` 启动的 MCP 在那个 session 内独立
 
 想每 workspace 一个进程（更严格隔离，但更耗 RAM），在 Zed 那边配置每 workspace 独立 agent——具体开关名看 Zed 最新文档。

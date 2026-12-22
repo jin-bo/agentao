@@ -266,7 +266,7 @@ def test_billing_positions_in_the_list_sent(workdir, schemas):
             finally:
                 agent.close()
             found[tier, namespace] = where[f"{namespace}_list_invoices"][0]
-    assert found == {("S", "billing"): 5, ("M", "billing"): 8, ("L", "billing"): 12,
+    assert found == {("S", "billing"): 6, ("M", "billing"): 8, ("L", "billing"): 12,
                      ("S", "zz_billing"): 20, ("M", "zz_billing"): 50, ("L", "zz_billing"): 90}
 
 

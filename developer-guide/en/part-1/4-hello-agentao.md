@@ -16,7 +16,7 @@ Goal: get a minimal Python embedding running. Pure SDK path, **no custom code**.
 pip install 'agentao>=0.5.0'
 ```
 
-`pip install agentao` ships the embedding-only core. Add extras (`[web]`, `[cli]`, `[i18n]`, …) later as needed — see [1.5 Requirements](./5-requirements).
+`pip install agentao` ships the embedding-only core. Add extras (`[web]`, `[cli]`, …) later as needed — see [1.5 Requirements](./5-requirements).
 
 ## Step 2 · Configure credentials (1 minute)
 

@@ -75,12 +75,12 @@ Both commands save the current session first, then start an empty conversation. 
 
 | Command | Clears | Preserves |
 |---------|--------|-----------|
-| `/new` | Current conversation history, context counters | Long-term memory, model, discovered skills |
-| `/clear` | Current conversation history, all memories (user + project), session summaries | Model, discovered skills |
+| `/new` | Current conversation history, context counters | Long-term memory files, session summaries, model, discovered skills |
+| `/clear` | Current conversation history, the session summaries of every session in this project | Long-term memory files, model, discovered skills |
 
 Both reset permission mode to `workspace-write`. `/clear all` is a backward-compatible alias for `/clear`.
 
-Neither takes an argument. Since 0.5.17, any other argument (`/clear just the conversation`) prints a notice and does nothing: no reset, no memory wipe, no `SessionEnd` / `SessionStart` hook. Before, the argument was ignored and the command ran in full.
+Neither takes an argument. Since 0.5.17, any other argument (`/clear just the conversation`) prints a notice and does nothing: no reset, no summaries deleted, no `SessionEnd` / `SessionStart` hook. Before, the argument was ignored and the command ran in full.
 
 When to use:
 - The current task is done; you don't want its context bleeding into the next one

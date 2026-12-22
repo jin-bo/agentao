@@ -34,16 +34,16 @@ agent = Agentao(api_key=get_secret("openai/prod"))
 
 ### 3. 永远不写进记忆
 
-`MemoryGuard` 默认会拒绝明显的密钥模式，但**不要靠它兜底**。应用层自己过滤：
+记忆文件进入提示词时，Agentao 会对符合凭据模式的内容脱敏，但它不会阻止写入，文件里仍是原文。**不要靠这些模式兜底。** 如果某个租户的记忆绝不能含自由文本，就关闭它（`memory_dir=None`），或对记忆文件禁用这两个文件工具，由你自己的代码写入：
 
 ```python
-SAFE_MEMORY = re.compile(r"(?i)(prefers|uses|works with|in|on)\s[\w\s]{1,80}")
-
-class SafeSaveMemoryTool(SaveMemoryTool):
-    def execute(self, key: str, value: str, **kw) -> str:
-        if not SAFE_MEMORY.match(value):
-            return "Declined: memory content does not match safe profile schema"
-        return super().execute(key=key, value=value, **kw)
+# 两种斜杠都匹配，且忽略大小写：不区分大小写的文件系统也接受 USER.MD。
+# 如果你的 memory_dir= 用了别的目录名，请改掉 "memory"。
+MEMORY_FILES = r"(?i)[/\\]memory[/\\](user|projects[/\\][^/\\]+)\.md$"
+rules = [
+    {"tool": tool, "args": {"file_path": MEMORY_FILES}, "action": "deny"}
+    for tool in ("write_file", "replace")
+]
 ```
 
 ### 4. MCP 服务器 env 用模板展开
@@ -190,7 +190,7 @@ dict、list、tuple 的任意嵌套深度上，键名小写后**精确等于**�
 `Authorization:` 的值，以及 `api_key=` / `token=` / `password=` 这类内联键值对。
 列表会持续增加，以
 [`security/secret_scan.py`](https://github.com/jin-bo/agentao/blob/main/agentao/security/secret_scan.py)
-为准。同一套模式也守着 `.agentao/tool-outputs/*.txt`、replay 文件和 `MemoryGuard`。
+为准。同一套模式也守着 `.agentao/tool-outputs/*.txt`、replay 文件和提示词里的记忆。
 formatter 绝不抛异常：扫描器在某一行出错，那一行按原样写出，会话照常继续。
 
 把它当作纵深防御，**不是**密封：

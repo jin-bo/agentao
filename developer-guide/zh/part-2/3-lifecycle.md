@@ -75,7 +75,7 @@ agent.clear_history()
 - 清空 `self.messages`
 - 反激活所有已激活的技能
 - 清空 todo 列表
-- **不**清空记忆（MemoryManager 持久化到 SQLite，跨会话存活）
+- **不**清空记忆（记忆文件和会话摘要比会话活得久；要清除请用 `agent.clear_memory()`）
 
 典型场景：用户在你的 UI 上点"新对话"。
 

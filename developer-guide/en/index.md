@@ -68,7 +68,7 @@ features:
 
 Agentao is an **embeddable Python agent runtime** — `from agentao import Agentao` and you have a stateful, tool-using assistant inside your app. Same runtime also speaks the **ACP** stdio protocol so non-Python hosts (IDE plugins, Node, Go, Rust) can drive it without re-implementing anything.
 
-What's in the box: built-in tools (files / shell / web / search), MCP client, permission engine, multi-tenant working directories, conversation compression, SQLite-backed memory, runtime LLM swap.
+What's in the box: built-in tools (files / shell / web / search), MCP client, permission engine, multi-tenant working directories, conversation compression, long-term memory in Markdown files, runtime LLM swap.
 
 ## Pick your starting point
 

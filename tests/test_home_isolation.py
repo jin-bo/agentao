@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from agentao.memory import crystallizer, retriever
+from agentao.memory import crystallizer
 from agentao.paths import user_root
 from agentao.skills import manager as skills_manager
 from tests.conftest import _SESSION_HOME
@@ -16,7 +16,6 @@ def test_paths_bound_at_import_are_under_the_session_home():
     for path in (
         skills_manager._GLOBAL_SKILLS_DIR,
         crystallizer._GLOBAL_SKILLS_DIR,
-        retriever._USERDICT_PATH,
     ):
         assert path.is_relative_to(session_home)
 
@@ -34,6 +33,6 @@ def test_a_factory_agent_stays_in_the_test_home(tmp_path):
     agent = build_from_environment(working_directory=tmp_path)
     try:
         assert agent.memory_files.root.is_relative_to(Path.home())
-        assert (user_root() / "memory.db").exists()
+        assert (user_root() / "memory").is_dir()
     finally:
         agent.close()

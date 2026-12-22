@@ -151,7 +151,7 @@ async def _ask_mobile(user_id, name, desc, args):
 from agentao.permissions import PermissionEngine, PermissionMode
 
 READ_ONLY = {"read_file", "glob", "grep", "read_folder"}
-ALWAYS_OK = READ_ONLY | {"save_memory", "activate_skill"}
+ALWAYS_OK = READ_ONLY | {"todo_write", "activate_skill"}
 NEVER     = {"run_shell_command"}  # 完全禁用
 
 def confirm_tool(name, desc, args):

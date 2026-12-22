@@ -7,7 +7,7 @@ existing tests and any external callers continue to work.
 """
 
 from .builder import SystemPromptBuilder
-from .helpers import extract_context_hints, load_project_instructions, strip_frontmatter
+from .helpers import load_project_instructions, strip_frontmatter
 from .sections import (
     build_identity_section,
     build_reliability_section,
@@ -25,7 +25,6 @@ __all__ = [
     "build_execution_protocol_section",
     "build_untrusted_input_section",
     "build_operational_guidelines",
-    "extract_context_hints",
     "load_project_instructions",
     "strip_frontmatter",
 ]

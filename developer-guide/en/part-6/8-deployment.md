@@ -50,7 +50,7 @@ CMD ["python", "-m", "your_app.server"]
 - **Multi-stage**: final image has no `uv` or build tools
 - **Non-root**: USER 10001
 - **Read-only root**: `--read-only` + tmpfs `/tmp`
-- **HOME pointed to /tmp/agent**: memory DB doesn't land in /root/
+- **HOME pointed to /tmp/agent**: memory files don't land in /root/
 - Use `python -u` or JSON logger for unbuffered logs
 
 ## docker-compose template

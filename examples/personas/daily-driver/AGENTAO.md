@@ -11,7 +11,7 @@
 | Source code / text file | `path:line` or `path:line-line` | `agentao/agent.py:142`, `README.md:10-15` |
 | Documentation section | `path §heading` | `docs/CONFIGURATION.md §Permissions` |
 | PDF | `file.pdf p.N` | `spec.pdf p.7` |
-| Tool result | `[tool: name(args)]` | `[grep: "save_memory" in agentao/]`, `[read_file: cli.py]` |
+| Tool result | `[tool: name(args)]` | `[grep: "activate_skill" in agentao/]`, `[read_file: cli.py]` |
 | Shell output | `$ <command>` + key line | `$ uv run pytest → 3 failed` |
 | Web page | `(URL)` full link | `(https://docs.python.org/3/library/asyncio.html)` |
 | Memory | `[memory: <title>]` | `[memory: ToolRunner refactor]` |
@@ -40,7 +40,7 @@
 
 ## Memory
 
-- When the user **explicitly** states a preference, call `save_memory` directly without re-asking. For ambiguous cases, follow the default behavior: when uncertain, ask "Should I remember that?" first.
+- When the user **explicitly** states a preference, add it to the memory file directly without re-asking. For ambiguous cases, follow the default behavior: when uncertain, ask "Should I remember that?" first.
 
 ## Python
 

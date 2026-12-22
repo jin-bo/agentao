@@ -70,7 +70,7 @@ Shows all available skills.
 ```
 You: Remember that I prefer using uv for Python projects
 ```
-Saves this preference to memory using the `save_memory` tool.
+Adds this preference to `~/.agentao/memory/user.md`, a Markdown file you can also edit.
 
 ## Common Commands
 
@@ -81,14 +81,14 @@ All commands start with `/`:
   - `/model` - Show current and available models
   - `/model gpt-5.4` - Switch to GPT-4o
   - `/model claude-sonnet-4-6` - Switch to Claude Sonnet
-- `/clear` - Clear conversation history **and all memories** (including cross-project user memories and every session summary)
+- `/clear` - Clear conversation history and this project's session summaries; long-term memory files are kept
 - `/new` - Start a fresh conversation, keeping long-term memories and earlier session summaries
 - `/status` - Show conversation status (includes current model)
 - `/context` - Show context-window token usage (`/context limit <n>` to change it)
 - `/compact` - Summarize older history now into a compact block (manual compaction)
 - `/skills list` - List available skills
 - `/skills` - Turn skills on or off in a checkbox picker
-- `/memory` - Show saved memories
+- `/memory` - Show the long-term memory files (`/memory clear` empties them)
 - `/exit` or `/quit` - Exit the program
 
 **Note:** Regular messages (without `/`) are sent to the AI agent.
@@ -121,8 +121,8 @@ You: /model gpt-5.4       (switch to GPT-4o)
 You: /skills list        (list all skills)
 You: /memory             (show memories)
 You: /status             (show status and current model)
-You: /new                (fresh conversation, memories kept)
-You: /clear              (clear history and all memories)
+You: /new                (fresh conversation, all memory kept)
+You: /clear              (clear history and session summaries)
 ```
 
 ### Code Analysis
@@ -165,6 +165,6 @@ You: Use the codebase investigator to analyze the project structure
 - Read the full [README.md](../../README.md) for detailed documentation
 - Explore the different tools available with the `/help` command
 - Try activating different skills with the `/skills` command
-- Save your preferences with the `save_memory` tool
+- Ask the agent to remember your preferences, then check them with `/memory`
 
 Enjoy using Agentao!

@@ -1,11 +1,9 @@
 """MemoryStore capability protocol.
 
-Embedded hosts inject this protocol to redirect persistent-memory,
-session-summary, and review-queue persistence through their own
-storage (Redis, Postgres, in-process dict, remote API) without
-subclassing or forking :class:`agentao.memory.MemoryManager`. The
-default :class:`agentao.memory.storage.SQLiteMemoryStore` keeps
-byte-equivalent behavior with the pre-capability code.
+Embedded hosts inject this protocol to keep session summaries in their own
+storage (Redis, Postgres, in-process dict, remote API). Long-term memory left
+it in 0.6.0: that is two Markdown files (:mod:`agentao.memory.files`; design
+``docs/design/file-based-memory.md``).
 
 Concrete classes (e.g. ``SQLiteMemoryStore``) live next to the rest of
 the persistence subsystem in ``agentao/memory/``; only the abstract
@@ -31,7 +29,11 @@ if TYPE_CHECKING:
 
 
 class MemoryStore(Protocol):
-    """Persistent memory contract.
+    """Session-summary contract, plus the deprecated 0.5.x memory methods.
+
+    Since 0.6.0 agentao calls only the three session-summary methods. The
+    memory CRUD and review-queue methods are **deprecated**: nothing calls
+    them, and 0.7.0 removes them from this Protocol.
 
     Schema-less: implementations only need to round-trip the model
     dataclasses (:class:`MemoryRecord`, :class:`SessionSummaryRecord`,
@@ -45,17 +47,11 @@ class MemoryStore(Protocol):
     rows; they do NOT physically remove. Implementations that lack a
     soft-delete primitive should mark the record and filter on read.
 
-    Lifecycle: :class:`MemoryManager` does not call ``close``; the
-    factory or embedded host owns the store's lifetime.
-
-    Optional, outside this Protocol: ``change_version() -> int``, a
-    counter that advances on every memory write by *any* writer of the
-    store. ``MemoryManager.store_change_version`` probes it so the recall
-    index sees writes from other managers and processes. Without it,
-    recall sees only writes made through its own manager.
+    Lifecycle: ``MemoryManager.close()`` calls the store's ``close()`` when
+    it has one. An injected manager is the host's to close.
     """
 
-    # --- Memory CRUD -----------------------------------------------------
+    # --- Memory CRUD (deprecated in 0.6.0) --------------------------------
     def upsert_memory(self, record: MemoryRecord) -> MemoryRecord: ...
     def get_memory_by_id(self, memory_id: str) -> Optional[MemoryRecord]: ...
     def get_memory_by_scope_key(
@@ -78,7 +74,7 @@ class MemoryStore(Protocol):
     ) -> List[SessionSummaryRecord]: ...
     def clear_session_summaries(self, session_id: Optional[str] = None) -> int: ...
 
-    # --- Review queue ----------------------------------------------------
+    # --- Review queue (deprecated in 0.6.0) -------------------------------
     def upsert_review_item(self, item: MemoryReviewItem) -> MemoryReviewItem: ...
     def get_review_item(self, item_id: str) -> Optional[MemoryReviewItem]: ...
     def list_review_items(

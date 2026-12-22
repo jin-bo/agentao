@@ -34,16 +34,16 @@ agent = Agentao(api_key=get_secret("openai/prod"))
 
 ### 3. Never write into memory
 
-`MemoryGuard` rejects obvious secret patterns, but **don't rely on it**. Filter at the app layer:
+Agentao redacts credential patterns where a memory file enters the prompt, but it does not stop a write, and the file keeps the text. **Don't rely on the patterns.** If a tenant's memory must never hold free text, turn it off (`memory_dir=None`), or deny the two file tools on the memory files and write them from your own code:
 
 ```python
-SAFE_MEMORY = re.compile(r"(?i)(prefers|uses|works with|in|on)\s[\w\s]{1,80}")
-
-class SafeSaveMemoryTool(SaveMemoryTool):
-    def execute(self, key: str, value: str, **kw) -> str:
-        if not SAFE_MEMORY.match(value):
-            return "Declined: memory content does not match safe profile schema"
-        return super().execute(key=key, value=value, **kw)
+# Either slash, any case: a filesystem that ignores case also accepts USER.MD.
+# Change "memory" if your memory_dir= has another name.
+MEMORY_FILES = r"(?i)[/\\]memory[/\\](user|projects[/\\][^/\\]+)\.md$"
+rules = [
+    {"tool": tool, "args": {"file_path": MEMORY_FILES}, "action": "deny"}
+    for tool in ("write_file", "replace")
+]
 ```
 
 ### 4. MCP server env via template expansion
@@ -195,7 +195,7 @@ Stripe tokens, JWTs, `Bearer` and `Authorization:` values, and inline
 `api_key=` / `token=` / `password=` pairs. The list grows, so read it in
 [`security/secret_scan.py`](https://github.com/jin-bo/agentao/blob/main/agentao/security/secret_scan.py).
 The same patterns guard `.agentao/tool-outputs/*.txt`, replay files and
-`MemoryGuard`. The formatter never raises. If the scanner fails on a line, that
+memory in the prompt. The formatter never raises. If the scanner fails on a line, that
 line is written unredacted and the session goes on.
 
 Treat it as defense in depth, **not** a seal:

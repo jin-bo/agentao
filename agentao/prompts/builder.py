@@ -11,7 +11,7 @@ Two products, two cadences:
 - :meth:`SystemPromptBuilder.build` returns the **system message**, which
   is the stable prefix and nothing else.
 - :meth:`SystemPromptBuilder.build_volatile_tail` returns the volatile
-  content (active-skill bodies, todos, dynamic recall, plan) as one
+  content (active-skill bodies, todos, plan) as one
   ``<system-reminder>`` block, which the runtime appends to the outgoing
   request as a trailing ``user`` message and never persists.
 
@@ -24,14 +24,8 @@ Behavioral contract:
 
 - Section ordering follows the documented stable-prefix / volatile-tail
   layout for prompt-cache reuse.
-- ``_stable_block_chars`` is written onto the agent after the stable
-  memory block is rendered (the CLI status surface reads it via
-  ``getattr(cli.agent, '_stable_block_chars', 0)``), and
-  ``_stable_memory_ids`` with it — the dynamic-recall block in the tail
-  excludes whatever the stable block already showed, and the two halves
-  are now built by separate calls.
-- ``_extract_context_hints`` is called as an agent method, since tests
-  assert on it directly.
+- ``_memory_files_text`` is written onto the agent when the memory files are
+  rendered, so the runner can tell after a tool batch whether they changed.
 
 Per-section token diagnostics are emitted as one ``prompt_sections`` log
 line per system build and one ``volatile_tail_sections`` line per tail
@@ -48,6 +42,7 @@ import logging
 import re
 from typing import TYPE_CHECKING, Dict
 
+from ..memory.render import render_stable_block
 from ..plan import build_plan_prompt
 from .sections import (
     build_execution_protocol_section,
@@ -183,8 +178,7 @@ class SystemPromptBuilder:
             )
 
         # --- Stable prefix (cached across turns) ---------------------------
-        # Volatile content (active-skill bodies, todos, dynamic recall, plan
-        # suffix) is not in this message at all — it rides a request-only tail, see
+        # Volatile content (active-skill bodies, todos, plan suffix) is not in this message at all — it rides a request-only tail, see
         # ``build_volatile_tail``.
         sections["identity"] = build_identity_section(agent.working_directory)
         sections["reliability"] = build_reliability_section()
@@ -205,7 +199,7 @@ class SystemPromptBuilder:
 
         # The skills catalogue — every enabled skill, active or not, so an
         # activation leaves this message byte-identical. Ahead of stable
-        # memory because it changes less often: a ``save_memory`` rebuilds
+        # memory because it changes less often: a memory write rebuilds
         # from the memory block on, and the catalogue stays cached — on a
         # token-prefix cache, that is. A block-granular one (the opt-in
         # ``cache_control`` markers send this message as a single text block)
@@ -214,32 +208,16 @@ class SystemPromptBuilder:
         if skills_block:
             sections["available_skills"] = skills_block
 
-        # Stable memory block — last item in the stable prefix. Writes
-        # ``_stable_block_chars`` onto the agent so the CLI status surface
-        # can read it without re-rendering.
-        stable_records = agent.memory_manager.get_stable_entries()
-        cross_session_tail = agent.memory_manager.get_cross_session_tail()
-        # Only the records that fit the budget are shown. A record the budget
-        # left out stays eligible for dynamic recall below.
-        shown_records = agent.memory_renderer.fit_stable_records(
-            stable_records, session_tail=cross_session_tail,
-        )
+        # Stable memory block — last item in the stable prefix.
         # The Markdown memory files (design ``file-based-memory.md`` §4.3):
         # their paths and how to use them are instructions, their content is
         # data inside ``<memory-stable>``. The content is kept on the agent so
         # the runner can tell after a tool batch whether it changed.
         memory_files_text = agent._render_memory_files()
         agent._memory_files_text = memory_files_text
-        stable_block = agent.memory_renderer.render_stable_block(
-            shown_records, session_tail=cross_session_tail,
-            memory_files=memory_files_text,
+        stable_block = render_stable_block(
+            memory_files_text, agent.memory_manager.get_cross_session_tail(),
         )
-        agent._stable_block_chars = len(stable_block)
-        # Handed to the tail builder, which excludes these from dynamic
-        # recall. Written even when the block is empty, so a memory that
-        # *stops* being stable cannot stay excluded from recall by a set
-        # left over from an earlier build.
-        agent._stable_memory_ids = {r.id for r in shown_records}
         if agent.memory_files is not None:
             # A ``write_file`` / ``replace`` counts only when it is a built-in
             # this agent bound to the memory files: a host tool under that
@@ -263,8 +241,7 @@ class SystemPromptBuilder:
     def _build_volatile_sections(self) -> Dict[str, str]:
         """Build the volatile tail's sections. Insertion-ordered.
 
-        Order: active_skills_context? → todos? → dynamic_recall? →
-        plan_prompt?. Same relative order they had at the bottom of the
+        Order: active_skills_context? → todos? → plan_prompt?. Same relative order they had at the bottom of the
         system message before 0a moved them out of it.
 
         The skills *catalogue* is not here — it is in the stable prefix. What
@@ -275,8 +252,6 @@ class SystemPromptBuilder:
         Rebuilt per *request*, not per turn, which is the one behavioural
         gain beyond caching: a ``todo_write`` in iteration 3 is visible to
         iteration 4, where before it waited for a system-prompt rebuild.
-        Re-running dynamic recall per request is the cost of that; it is a
-        scored pass over the memory store, not an LLM call.
         """
         agent = self._agent
         sections: Dict[str, str] = {}
@@ -297,24 +272,6 @@ class SystemPromptBuilder:
         todos_block = self._todos_block()
         if todos_block:
             sections["todos"] = todos_block
-
-        # Dynamic recall (per-request; query-specific top-k candidates).
-        # Exclude entries already shown in the stable block to avoid
-        # duplication — ``_stable_memory_ids`` is written by the system
-        # build, which always precedes a tail build in the runtime. A
-        # standalone tail build (a test, a host poking at the builder) sees
-        # an empty set and may duplicate an entry: wasteful, not wrong.
-        context_hints = agent._extract_context_hints()
-        stable_ids = getattr(agent, "_stable_memory_ids", None) or set()
-        candidates = agent.memory_retriever.recall_candidates(
-            query=agent._last_user_message or "",
-            context_hints=context_hints,
-            exclude_ids=stable_ids,
-        )
-        if candidates:
-            recall_block = agent.memory_renderer.render_dynamic_block(candidates)
-            if recall_block:
-                sections["dynamic_recall"] = "\n\n" + recall_block
 
         if agent._plan_mode:
             sections["plan_prompt"] = build_plan_prompt(agent._plan_session)

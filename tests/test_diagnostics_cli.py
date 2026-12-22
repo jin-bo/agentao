@@ -491,34 +491,6 @@ class TestCollectReplay:
 # ----------------------------------------------------------------------
 
 
-class TestCollectMemoryStores:
-    def test_probe_does_not_create_files(self, isolated_wd):
-        """Doctor must be read-only — sqlite3.connect on an absent path
-        silently creates an empty file. A previous version did exactly that,
-        bootstrapping a memory DB just by running ``agentao doctor``."""
-        from agentao.cli.diagnostics_cli import _collect_memory_stores
-
-        report = DiagnosticReport()
-        _collect_memory_stores(isolated_wd, report)
-
-        section = report.sections["memory"]
-        assert section["project_status"] == "absent"
-        assert not (isolated_wd / ".agentao" / "memory.db").exists()
-        assert not (isolated_wd / ".agentao").exists()  # parent dir untouched too
-
-    def test_probe_reports_ok_when_db_exists(self, isolated_wd):
-        import sqlite3
-        from agentao.cli.diagnostics_cli import _collect_memory_stores
-
-        (isolated_wd / ".agentao").mkdir()
-        db = isolated_wd / ".agentao" / "memory.db"
-        sqlite3.connect(str(db)).close()
-
-        report = DiagnosticReport()
-        _collect_memory_stores(isolated_wd, report)
-        assert report.sections["memory"]["project_status"] == "ok"
-
-
 class TestHandleDoctor:
     def test_json_output_is_well_formed(self, isolated_wd, capsys):
         try:

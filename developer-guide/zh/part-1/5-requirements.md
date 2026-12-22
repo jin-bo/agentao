@@ -26,9 +26,6 @@ pip install agentao
 # 用 web_fetch 工具 —— 加 beautifulsoup4（web_search 只需要一个搜索 key）
 pip install 'agentao[web]'
 
-# 按词做中文记忆召回 —— 加 rjieba
-pip install 'agentao[i18n]'
-
 # CLI 用户（`agentao` 命令行）—— 加 rich/prompt-toolkit/readchar/pygments
 pip install 'agentao[cli]'
 
@@ -97,7 +94,6 @@ Agentao 通过 OpenAI 兼容接口调用 LLM。你至少需要**一组凭据**�
 # CLI / 交互 UI（P0.9 把这些从默认核心里拆出来）
 pip install 'agentao[cli]'       # rich + prompt-toolkit + readchar + pygments
 pip install 'agentao[web]'       # beautifulsoup4 —— web_fetch 必需
-pip install 'agentao[i18n]'      # rjieba —— 按词的中文记忆召回
 
 # 较重的可选能力
 pip install 'agentao[playwright]'  # 本地无头 Chromium —— web_fetch 的 JS 渲染
@@ -105,7 +101,7 @@ pip install 'agentao[playwright]'  # 本地无头 Chromium —— web_fetch 的 
 pip install 'agentao[tokenizer]'   # tiktoken —— 精确 token 计数
 
 # 元 extras
-pip install 'agentao[full]'        # cli + web + i18n + playwright + tokenizer
+pip install 'agentao[full]'        # cli + web + playwright + tokenizer
 ```
 
 > `[pdf]` / `[excel]` / `[image]` / `[crypto]` / `[google]` 这几个 extras 已在
@@ -116,11 +112,8 @@ pip install 'agentao[full]'        # cli + web + i18n + playwright + tokenizer
 > 不装 `[web]` 时注册阶段就会**跳过** `web_fetch`——LLM 在工具列表里看不到它，
 > 避免 model 调一个会失败的工具。`web_search` 不需要 `[web]`，但需要一个搜索
 > key（`TAVILY_API_KEY`、`JINA_API_KEY`，或 `DEEPSEEK_API_KEY` 加指向
-> `api.deepseek.com` 的 `DEEPSEEK_BASE_URL`），没有 key 时跳过。不装 `[i18n]` 时 CJK 记忆
-> 召回改为按相邻两字切分（一次性 warning）：仍能召回，只是多一些误匹配；装了 `jieba`
-> 则用 jieba。PyPy、Windows on ARM64 以及其他没有 `rjieba` wheel 的平台（FreeBSD、Linux riscv64 等）上，`[i18n]` 改装 `jieba`。
-> free-threaded CPython 3.13t 上 `rjieba` 要从源码编译、需要 Rust；没有 Rust 就改装 `jieba`。musl Linux（Alpine）的 ppc64le 和 s390x 也一样。日文假名和
-> 韩文始终按相邻两字切分。Latin 查询完全跳过分词器，零成本。`[cli]` 是
+> `api.deepseek.com` 的 `DEEPSEEK_BASE_URL`），没有 key 时跳过。`[i18n]` 自 0.6.0 起为空
+> （它只服务于已移除的记忆召回），保留它是为了让现有的依赖文件仍能安装。`[cli]` 是
 > 跑 `agentao` 命令行的必需 extras——裸装运行 `agentao` 会输出友好提示
 > `pip install agentao[cli]` 并 exit 2。0.5.9 起有两个例外：`agentao --acp` 和
 > `agentao --login` 裸装即可运行（没有 `rich` 时登录用纯终端提示），ACP Registry
@@ -163,7 +156,7 @@ python -c "from agentao.transport import SdkTransport; print('OK')"
 
 - **Python ≥ 3.10** 必需，推荐 3.11 / 3.12。
 - **3 个环境变量必填**：`OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL`（也可走构造器参数）。
-- **默认装包只含嵌入核心**，按需加 extras：`[web]` / `[i18n]` / `[cli]` / `[playwright]` / `[tokenizer]` / `[full]`（全装）。
+- **默认装包只含嵌入核心**，按需加 extras：`[web]` / `[cli]` / `[playwright]` / `[tokenizer]` / `[full]`（全装）。
 - **不监听任何入站端口**——Agentao 要么是库、要么是 stdio 子进程；出站只会去你的 LLM 端点和工具 URL。
 - **生产环境务必锁定版本范围**：`agentao>=0.5.0,<0.6`。
 

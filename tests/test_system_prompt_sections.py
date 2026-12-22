@@ -67,8 +67,10 @@ STABLE_PREFIX_MARKERS = [
 def test_stable_prefix_order_full():
     """All stable-prefix markers appear in the documented order."""
     agent = _make_agent()
-    # Inject a memory so <memory-stable> renders as the trailing marker.
-    agent.memory_tool.execute(key="order_probe", value="v")
+    # A memory file, so <memory-stable> renders.
+    agent.memory_files = Mock()
+    agent.memory_files.render_content.return_value = "MEMORY PROBE"
+    agent.memory_files.render_instructions.return_value = ""
     prompt = agent._build_system_prompt()
 
     last = -1
@@ -100,8 +102,11 @@ def test_the_volatile_blocks_are_not_in_the_system_message():
     """
     skill = _seed_project_skill()
     agent = _make_agent()
+    # A memory file, so <memory-stable> renders.
+    agent.memory_files = Mock()
+    agent.memory_files.render_content.return_value = "MEMORY PROBE"
+    agent.memory_files.render_instructions.return_value = ""
     # Force renderable volatile content
-    agent.memory_tool.execute(key="suffix_probe", value="v")
     agent.todo_tool.execute(todos=[
         {"content": "step one", "status": "pending"},
     ])
@@ -112,7 +117,6 @@ def test_the_volatile_blocks_are_not_in_the_system_message():
     for marker in (
         "=== Active Skills ===",
         "=== Current Task List ===",
-        "<memory-context>",
         "=== PLAN MODE ===",
     ):
         assert marker not in prompt, (

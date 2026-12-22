@@ -100,7 +100,6 @@ NO_FILE_OR_SHELL = [
     {"tool": "write_file", "action": "deny"},
     {"tool": "replace", "action": "deny"},
     {"tool": "run_shell_command", "action": "deny"},
-    {"tool": "save_memory", "action": "deny"},   # writes .agentao/memory.db
 ]
 
 class ConfidenceGatedEngine(PermissionEngine):

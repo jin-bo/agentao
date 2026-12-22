@@ -367,52 +367,39 @@ PermissionEngine(
 
 ## A.5 记忆
 
+### `Agentao.clear_memory()`（0.6.0）
+
+`agent.clear_memory() -> MemoryWipeResult` 清空 Markdown 记忆文件，并删除 manager 存储里的会话摘要。永不抛异常，请看 `ok`。字段：`files_cleared`（路径）、`session_summaries_cleared`（布尔）、`not_cleared`（路径，或 `"session summaries"`）。不动会话历史。`agent.memory_files` 是 `MemoryFiles` 对象，长期记忆关闭时为 `None`。见 [5.5](/zh/part-5/5-memory#在宿主里做记忆管理界面)。
+
 ### `MemoryManager`（0.3.0 / #16 起）
 
 ```python
 MemoryManager(
-    project_store: MemoryStore,                   # 必传，预先构造好的 store
-    user_store: MemoryStore | None = None,        # 跨项目；None 表示禁用用户作用域
-    guard: MemoryGuard | None = None,
+    project_store: MemoryStore | None = None,   # 保存会话摘要
+    user_store: MemoryStore | None = None,      # 仍接受，0.6.0 起不使用
+    *,
+    summary_store: SessionSummaryStore | None = None,  # 优先于 project_store
 )
 ```
 
-构造器接收预先构造好的 `MemoryStore` 实例（嵌入式工厂负责构造并传入）。基于路径的构造下沉到 store 层：
-
-```python
-from agentao.memory import MemoryManager, SQLiteMemoryStore
-
-mgr = MemoryManager(
-    project_store=SQLiteMemoryStore.open_or_memory(workdir / ".agentao" / "memory.db"),
-    user_store=SQLiteMemoryStore.open(home / ".agentao" / "memory.db"),
-)
-```
-
-- `project_store` —— 必传的项目作用域 `MemoryStore`（工厂用 `SQLiteMemoryStore.open_or_memory(...)`，目录写不进去会降级到 `:memory:` 而不是炸掉）
-- `user_store` —— 可选的跨项目 store（工厂用 `SQLiteMemoryStore.open(...)`；传 `None` 完全禁用用户作用域，user-scope 写入会下移到 project）
-- `guard` —— 可选 `MemoryGuard`，落盘前过滤敏感内容
+0.6.0 起 manager 只管会话摘要。没有任何 store 时，摘要放在内存里。长期记忆在 Markdown 文件里（`memory_dir=`）。
 
 | 方法 | 作用 |
 |------|------|
-| `upsert(req)` | 新增/更新一条记忆 |
-| `save_from_tool(...)` | `save_memory` 工具内部调用 |
-| `get_entry(id)` / `get_all_entries(scope=?)` | 读 |
-| `search(query, scope=?)` / `filter_by_tag(tag, scope=?)` | 搜索 |
-| `delete(id)` / `delete_by_title(title)` | 软删除 |
-| `clear(scope=?)` | 整个作用域软删除 |
 | `save_session_summary(...)` / `get_recent_session_summaries(...)` | 压缩流水线用 |
-| `archive_session(session_id=None)` | 开始一个会话：设置会话 id，丢掉缓存的尾部和上次保存的记录，不读任何存储，返回 `None`。传会话自己的 id——摘要按它写入，跨会话尾部也只排除它，所以恢复的会话必须沿用自己的 id；不传参数得到一个新的随机 id。（`clear_session()` 已在 0.6.0 移除。） |
-| `clear_all_session_summaries()` | 清掉所有会话的所有摘要。存储清除失败时抛出异常 |
+| `archive_session(session_id=None)` | 开始一个会话：设置会话 id，丢掉缓存的尾部和上次保存的记录，不读任何存储，返回 `None`。传会话自己的 id：摘要按它写入，跨会话尾部也只排除它，所以恢复的会话必须沿用自己的 id；不传参数得到一个新的随机 id。（`clear_session()` 已在 0.6.0 移除。） |
+| `clear_all_session_summaries()` | 清掉所有会话的所有摘要。只有确认删除时才返回 `True`；永不抛异常 |
+| `get_cross_session_tail()` | 进入 `<memory-stable>` 的以往会话摘要 |
 | `last_saved_summary` | 本会话最近一次成功保存的 `SessionSummaryRecord`，没有则为 `None` |
-| `summary_store` | 摘要的去处：关键字参数 `summary_store=`，否则是 `project_store` |
-| `wipe_all()` | 硬清除：两个作用域的记忆（**软**删除，行仍留在库文件里）+ 所有会话摘要。永不抛异常，返回 `MemoryWipeResult`，成功信号是 `ok`。**不清** review queue |
-| `get_stable_entries(...)` | 注入 `<memory-stable>` 系统提示块 |
+| `summary_store` | 摘要的去处 |
+| `take_store_problems()` | 打不开或读不了的存储的提示，每条只返回一次 |
+| `close()` | 释放存储 |
 
 ### `MemoryStore`（Protocol，0.3.0 / #16）
 
 ```python
 class MemoryStore(Protocol):
-    # 记忆 CRUD
+    # 记忆 CRUD（0.6.0 弃用，0.7.0 移除）
     def upsert_memory(self, record: MemoryRecord) -> MemoryRecord: ...
     def get_memory_by_id(self, memory_id: str) -> Optional[MemoryRecord]: ...
     def get_memory_by_scope_key(self, scope: str, key_normalized: str) -> Optional[MemoryRecord]: ...
@@ -425,16 +412,14 @@ class MemoryStore(Protocol):
     def save_session_summary(self, record: SessionSummaryRecord) -> None: ...
     def list_session_summaries(self, session_id=None, limit=20) -> List[SessionSummaryRecord]: ...
     def clear_session_summaries(self, session_id=None) -> int: ...
-    # 复审队列
+    # 复审队列（0.6.0 弃用，0.7.0 移除）
     def upsert_review_item(self, item: MemoryReviewItem) -> MemoryReviewItem: ...
     def get_review_item(self, item_id: str) -> Optional[MemoryReviewItem]: ...
     def list_review_items(self, status="pending", limit=50) -> List[MemoryReviewItem]: ...
     def update_review_status(self, item_id: str, status: str) -> bool: ...
 ```
 
-15 个方法，schema-less。实现这套 Protocol 即可把记忆后端换成 Redis / Postgres / 进程内 dict / 远端 API。默认 `SQLiteMemoryStore` 与 #16 之前的实现字节级一致。
-
-可选、不在 Protocol 内：`change_version() -> int`，store 中的记忆被**任何**写入方（另一个 manager、另一个进程）写入时都会递增的计数器。`MemoryRetriever` 用它在这类写入后刷新召回索引。没有这个方法（或返回值不是 `int`）的 store 照常可用，只是召回只能看到经自己的 `MemoryManager` 写入的内容。`SQLiteMemoryStore` 用数据库文件里的触发器实现它。
+Agentao 只调用三个会话摘要方法。其余方法已弃用：0.6.0 起 Agentao 内部不再调用。
 
 ### `SQLiteMemoryStore`
 
@@ -443,7 +428,7 @@ SQLiteMemoryStore.open(path)              # 严格；磁盘出错抛
 SQLiteMemoryStore.open_or_memory(path)    # 宽容；出错降级到 ":memory:"
 ```
 
-两个 classmethod 取代了原本 `MemoryManager.__init__` 的 try/except。项目 store 用 `open_or_memory`（宁可在内存里也别把 Agent 启动炸掉），用户 store 用 `open`（写不进去就该禁用，而不是默默把写入路由到项目作用域）。
+SQLite 实现的 `MemoryStore`，供想把会话摘要存进自己数据库的宿主使用。Agentao 自己不再打开它。
 
 ## A.6 MCP
 

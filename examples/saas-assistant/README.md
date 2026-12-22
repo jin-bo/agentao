@@ -9,9 +9,9 @@ Corresponds to [Part 7.1 of the developer guide](../../developer-guide/en/part-7
 - **Session pool** — one `Agentao` per `(tenant_id, session_id)` pair, cached in memory
 - **SSE streaming** — `agent.astream()` text deltas relayed to a `StreamingResponse`, closed with `aclosing` so an abandoned response cancels the turn. The agent's transport is never swapped per request. Tool activity is not in this stream; a UI that wants it reads `agent.events()`.
 - **Custom tools** — `ListProjectsTool` (read-only) and `CreateTaskTool` (`requires_confirmation=True`) wrapped around an in-memory product store
-- **Deny-by-rule posture** — `workspace-write` plus `deny` rules for `write_file` / `replace` / `run_shell_command` / `save_memory` (the built-ins whose `is_read_only` is `False`). Read-only mode would also deny `create_task`: it blocks every tool that is not read-only, before any rule is consulted.
+- **Deny-by-rule posture** — `workspace-write` plus `deny` rules for `write_file` / `replace` / `run_shell_command` (the built-ins whose `is_read_only` is `False`). Read-only mode would also deny `create_task`: it blocks every tool that is not read-only, before any rule is consulted.
 - **Cancellation wiring** — client-disconnect watcher + explicit `/cancel` endpoint both fire the same `CancellationToken`
-- **Per-tenant isolation** — `working_directory=/data/tenants/{tenant}/{session}` keeps memory/logs scoped
+- **Per-tenant isolation** — `working_directory=/data/tenants/{tenant}/{session}` keeps logs scoped, and `memory_dir=` keeps memory files and session summaries in the same directory instead of the shared `~/.agentao/memory/`
 
 ## How to run
 

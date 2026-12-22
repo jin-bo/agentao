@@ -192,7 +192,7 @@ class ToolRunner:
         what enforces it. A caller that set only the engine's mode (ACP
         ``session/set_mode``, an embedded host calling ``set_mode``, a
         sub-agent's engine snapshot) got the empty preset alone, so writes
-        and shell fell through to ASK and ``save_memory`` ran.
+        and shell fell through to ASK.
 
         Public because it is the supported read of the *effective* posture:
         ``readonly_mode`` answers only for the flag, and the sub-agent

@@ -50,7 +50,7 @@ You drop into a chat REPL. Type a normal sentence to talk to the agent. Type `/`
 > The CLI is a thin REPL on top of the Agentao harness.
 > Slash commands manipulate the **session** (history, model, mode, plan, memory).
 > Plain messages are sent to the **agent** (tools, skills, MCP, ACP).
-> Everything you see in the terminal — confirmation prompts, streaming events, tool results, memory recall — is exactly what an embedding host receives through the event stream.
+> Everything you see in the terminal — confirmation prompts, streaming events, tool results — is exactly what an embedding host receives through the event stream.
 
 If you understand the CLI, you already understand most of what an embedder builds against.
 

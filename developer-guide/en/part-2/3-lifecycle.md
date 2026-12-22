@@ -74,7 +74,7 @@ Effects:
 - Clears `self.messages`
 - Deactivates any active skills
 - Empties the todo list
-- **Does not** clear memory (MemoryManager persists to SQLite across sessions)
+- **Does not** clear memory (the memory files and session summaries outlive the conversation; use `agent.clear_memory()`)
 
 Typical trigger: "new conversation" button in your UI.
 

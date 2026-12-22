@@ -97,13 +97,14 @@ def test_cancel_reports_cancelled_status() -> None:
     """
 
     def _slow_llm_call(self, msgs, tools, token):  # noqa: ANN001
-        # ``_llm_call`` is sync — chat() runs in arun's executor thread
-        # and never awaits the return value. A blocking sleep keeps the
-        # asyncio task in a cancellable running state until the test
-        # issues POST /cancel; the awaited future raises
-        # CancelledError, propagates back through arun, and lands in
-        # _runner's CancelledError handler.
-        time.sleep(5.0)
+        # ``_llm_call`` is sync: chat() runs in arun's executor thread.
+        # Block until the test issues POST /cancel, then return, as a real
+        # request does when the token fires. A fixed sleep would race the
+        # 5s that a cancelled ``arun`` waits for its turn to finish. The
+        # bound only keeps a broken cancel from hanging the test.
+        give_up = time.monotonic() + 10.0
+        while not token.is_cancelled and time.monotonic() < give_up:
+            time.sleep(0.01)
         return _fake_llm_response()
 
     with patch("agentao.agent.Agentao._llm_call", _slow_llm_call):

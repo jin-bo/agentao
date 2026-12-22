@@ -23,7 +23,7 @@
 | 5 | ACP 子代理 | `.agentao/acp.json` *（仅受信任项目，§12）* | — *（仅项目级）* | `acp_client/config.py` | [CLI 8 · `/acp`](../../developer-guide/zh/cli/8-mcp-acp-plugins.md) / [开发者指南 3.4](../../developer-guide/zh/part-3/4-reverse-acp-call.md) |
 | 6 | 禁用 skill 列表 | `.agentao/skills_config.json` | — | `skills/manager.py` | [开发者指南 5.2](../../developer-guide/zh/part-5/2-skills.md) |
 | 7 | 项目说明 | `AGENTAO.md`（cwd），不存在时读 `AGENTS.md` | — | `prompts/helpers.py::load_project_instructions` | [开发者指南 5.6](../../developer-guide/zh/part-5/6-system-prompt.md) |
-| 8 | 记忆库 | `.agentao/memory.db` | `~/.agentao/memory.db` | `memory/manager.py::MemoryManager` | [开发者指南 5.5](../../developer-guide/zh/part-5/5-memory.md) |
+| 8 | 记忆文件 | — | `~/.agentao/memory/` | `memory/files.py`、`memory/summaries.py` | [开发者指南 5.5](../../developer-guide/zh/part-5/5-memory.md) |
 | 9 | Run spec（`agentao run`） | `--spec` 传入的任意路径（或 stdin） | — | `cli/run_models.py::RunSpec`、`cli/run_template.py::render_spec` | [run-spec-parameters.zh.md](../design/run-spec-parameters.zh.md) |
 | 10 | 插件 hooks | `<plugin>/hooks/hooks.json`，或经插件 manifest 的 `hooks` 声明/内联 | — *（随插件走）* | `embedding/plugins/manager.py`（发现）→ `plugins/hooks/_parser.py`（解析） | 见下文 §11；Developer Guide §5.7 |
 | 11 | LLM 登录配置（ACP session） | — | `~/.agentao/llm.json` *（由 `agentao --login` 写入）* | `embedding/llm_config.py::resolve_session_llm_config` | 见下文 §2a；[开发者指南 3.2 · 提供方配置与登录](../../developer-guide/zh/part-3/2-agentao-as-server.md) |
@@ -203,9 +203,9 @@
 **内置 preset** 在 `permissions.py::_PRESET_RULES`，按上述顺序追加在自定义规则之后（或在 `full-access` / `plan` 下放在前面）：
 
 - `workspace-write` —— 自动放行 `write_file` / `replace`，但目标位于任意层级的 `.git` 或 `.agentao` 目录下（或是 `.git` 文件）时改为 ask：`.git/config` 能让下一次 `git status` 执行命令（`core.fsmonitor`），`.agentao/` 里有 MCP server、hook 和插件。凭据文件同样 ask，不限层级：`.env` 与 `.env.*`（`.env.example`、`.sample`、`.template`、`.dist` 除外）、`*.pem`、`*.key`。只读 shell（`ls`、`cat`、`grep`、`head`、`tail`、`wc`、`diff`、`du`、`df`、`ps`、`pwd`、`which`、`echo`、`git status|log|diff|show|…`）仅在命令不含 shell 运算符、引号、反斜杠、括号、glob/花括号字符（cmd 下还不能含 `%`、`^`、`!`，PowerShell 下不能含 `@`；0.5.23 起），且 git 命令不带 `--output`、`--ext-diff`、`--textconv`（含其缩写）时才放行，其余 ask。git 配置中已有的驱动仍可能由这些 git 命令触发；拒绝任意选项写法的递归强制 `rm`（`-rf`、`-fr`、`-r -f`、`--recursive --force`；0.5.23 起）/ `sudo` / `mkfs` / `dd if=`；放行受信任文档站点（`.github.com`、`.docs.python.org`、`.wikipedia.org`、`.pypi.org`、`.readthedocs.io`、`r.jina.ai`）；屏蔽 SSRF 目标（`localhost`、`127.0.0.1`、`0.0.0.0`、`169.254.169.254`、`.internal`、`.local`、`::1`）；其余 → ask。
-- `read-only` —— preset 为空；`ToolRunner` 用 `tool.is_read_only` 直接短路，拒绝所有非只读工具。无论模式来自 runner 的标志（CLI、`agentao run`），还是只设了引擎（ACP 的 `session/set_mode`、嵌入宿主调用 `set_mode`），都会生效。只读工具是各读取类工具，外加只改会话状态的 `activate_skill` 和 `todo_write`；`save_memory` 会写 SQLite，因此被拒绝。
+- `read-only` —— preset 为空；`ToolRunner` 用 `tool.is_read_only` 直接短路，拒绝所有非只读工具。无论模式来自 runner 的标志（CLI、`agentao run`），还是只设了引擎（ACP 的 `session/set_mode`、嵌入宿主调用 `set_mode`），都会生效。只读工具是各读取类工具，外加只改会话状态的 `activate_skill` 和 `todo_write`。
 - `full-access` —— 单条 `{"tool": "*", "action": "allow"}`。
-- `plan` —— 拒绝所有写入与记忆改动；放行只读 shell allowlist；web 规则与 `workspace-write` 相同。
+- `plan` —— 拒绝所有写入；放行只读 shell allowlist；web 规则与 `workspace-write` 相同。
 
 完整的规则分类、示例、运行期语义 → [开发者指南 5.4](../../developer-guide/zh/part-5/4-permissions.md)。
 
@@ -426,20 +426,19 @@ prompt 组成规则与约定见 [开发者指南 5.6](../../developer-guide/zh/p
 
 ---
 
-## 9. 记忆库（`memory.db`）
+## 9. 记忆文件
 
-- **路径。**
-  - 项目：`<cwd>/.agentao/memory.db`
-  - 用户：`~/.agentao/memory.db`
-- **格式。** SQLite；schema 由 `memory/manager.py::MemoryManager` 拥有。**不要手编辑**。
-- **删除是软删除，所以库文件不会变小。** `/memory delete`、`/memory clear` 和 `MemoryManager.wipe_all()` 都只是打上 `deleted_at`；行里的 `content` 原文还在 `memory.db` 里，只是任何读路径都不会再返回它。只有你自己 `DELETE` 加 `VACUUM`、或者直接处理掉这个文件，那些字节才真的消失 —— 要在清除之上建「抹除」承诺的话，这条是关键。
-- **长期记忆文件也不在这里**（0.6.0）。`build_from_environment()` 开启两个由模型用文件工具编辑的 Markdown 文件：`~/.agentao/memory/user.md` 和 `~/.agentao/memory/projects/<name>-<hash12>.md`。裸构造的 `Agentao(...)` 不开启，传了 `memory_manager=`、或 `filesystem=` 不恰好是 `LocalFileSystem` 的工厂调用也不开启；`memory_dir=` 可以换一个根目录，`None` 表示关闭。每个文件在 prompt 里最多显示 4 KB，并已脱敏。见[开发者指南 5.5](../../developer-guide/zh/part-5/5-memory.md#markdown-记忆文件)。
-- **会话摘要不在这里**（0.6.0）。`build_from_environment()` 把它们追加到 `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`，每行一个 JSON 对象，项目里任何位置启动的会话共用；裸构造的 `Agentao(...)` 除非传了 `memory_dir=`，只放在内存里；注入的 `memory_manager=` 放在它自己的存储里。清除就是删掉这个文件。0.5.x 写进 `session_summaries` 表的摘要还留在库里，但不再被读取。见[开发者指南 5.5](../../developer-guide/zh/part-5/5-memory.md#会话摘要)。
-- **优先级。** 两个 DB 独立读取；prompt 渲染器都会看到。Project 不会覆盖 user。
-- **没有配置 user store 时。** user scope 的写入会改存为 `project` —— 裸构造的 `Agentao(...)` 一直是这个行为，因为它的 manager 只带 project store。但不再无声：显式的 `scope="user"` 记 warning，推断出来的（`user_` 前缀的 key、`preference` / `profile` 标签）以 debug 记进 `agentao.log`。两条都不写 key 和 value。想要 user scope，就给 manager 传 `user_store=` —— `agentao.embedding.build_from_environment()` 就是这么做的。（#260）
-- **子代理也写这里 —— 但一个字也不从这里读。** 子代理的 `save_memory` 走**父级**的 manager，所以它存下的记忆落在同一批库、同一个 scope 里；宿主注入过 manager 的话也会经过它（#260）。它记忆的其余部分都归自己：自 #234 起它建在 transient（`:memory:`）库上，**会话摘要**与结晶器的审阅提案都留在那里，随它一起丢弃 —— 在此之前这两样都落进上面那个项目库，因为子代理的默认值打开的正是同一个文件。那个库同时也是空的，这是同一个决定的读侧：**子代理没有 `<memory-stable>` 块，也没有召回**，只靠父级最近的**对话消息**（`parent_context`）交代背景，而那里面不含任何记忆 —— 所以它能存下一条自己读不回来的长期记忆。#234 之前子代理写进项目库的行没有任何来源标记；`/clear` 与 `/memory clear` 会清掉全部会话摘要和全部长期记忆，但都碰不到审阅队列。（#234）
+都在 `~/.agentao/memory/` 下，或宿主传的 `memory_dir=` 下：
 
-完整 schema、表结构、生命周期 → [开发者指南 5.5](../../developer-guide/zh/part-5/5-memory.md)。
+- **`user.md` 和 `projects/<name>-<hash12>.md`**：长期记忆，纯 Markdown。可以手工编辑，也可以让模型用文件工具编辑。`build_from_environment()` 会开启它们。裸构造的 `Agentao(...)` 不开启，传了 `memory_manager=`、或 `filesystem=` 不恰好是 `LocalFileSystem` 的工厂调用也不开启；`memory_dir=` 可以换一个根目录，`None` 表示关闭。每个文件在 prompt 里最多显示 4 KB，并已脱敏。
+- **`projects/<name>-<hash12>.sessions.jsonl`**：会话摘要，每行一个 JSON 对象，项目里任何位置启动的会话共用。裸构造的 `Agentao(...)` 除非传了 `memory_dir=`，只放在内存里；注入的 `memory_manager=` 放在它自己的存储里。
+- **文件名**来自项目根目录的路径，所以移动项目后会从新文件开始。
+- **优先级。** 两个 Markdown 文件都会显示，项目文件不覆盖 `user.md`。
+- **清除。** `/clear` 删除本项目的摘要文件。`/memory clear` 在确认后还会清空两个 Markdown 文件，不留备份。
+- **子代理**不共用以上任何内容：它的摘要在内存里，也看不到记忆文件。
+- **不再打开 `memory.db`**（0.6.0）。0.5.x 写的项目 `.agentao/memory.db` 和 `~/.agentao/memory.db` 还留在磁盘上，里面的内容都不会到达模型。
+
+详情 → [开发者指南 5.5](../../developer-guide/zh/part-5/5-memory.md)。
 
 ---
 

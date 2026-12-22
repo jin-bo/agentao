@@ -275,7 +275,7 @@ def test_the_dry_run_measures_every_cell_and_sends_nothing(workdir, connections,
     out = capsys.readouterr().out
     assert connections == []
     assert "6 cells x 5 runs = 30 runs" in out and "no request sent" in out
-    for tier, tools, position in (("S", 20, 5), ("M", 50, 8), ("L", 90, 12)):
+    for tier, tools, position in (("S", 20, 6), ("M", 50, 8), ("L", 90, 12)):
         assert f"| {tier} | en | {tools} |" in out and out.count(f"| {position} |") >= 2
 
 
@@ -359,7 +359,7 @@ def test_a_run_records_the_models_own_first_choice(workdir, schemas):
     # agentao's own digest, the one LLM_CALL_STARTED and agentao.log carry.
     assert record["tools_schema_hashes_sent"] == [record["tools_schema_hash"]]
     assert record["cache_read_tokens_reported"] in ("all", "none", "partial")
-    assert record["declared_count"] == 20 and record["positions"]["billing_list_invoices"][0] == 5
+    assert record["declared_count"] == 20 and record["positions"]["billing_list_invoices"][0] == 6
     score = record["score"]
     assert score["selection"]["first_namespace"] == "unknown" and score["selection"]["selection_failure"]
     assert score["outcome"] == "correct" and score["recovered"]

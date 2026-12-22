@@ -42,7 +42,6 @@ plan 模式激活时不能 `/mode` — 先 `/plan implement` 或 `/plan clear` �
 
 - `write_file`、`replace` — 任何文件改动
 - `run_shell_command` — 任何命令，包括只读的
-- `save_memory` — 它写 SQLite，会话结束后仍然存在
 
 不问直接放：
 

@@ -229,7 +229,7 @@ def test_a_system_message_between_a_call_and_its_results_lands_after_them():
 def test_a_history_the_last_overflow_rung_opened_on_an_assistant_gets_a_user_turn():
     """§6.3, built by the real rung: ``apply_minimal_history`` steps back to
     the assistant that made the calls, so the window opens on it."""
-    manager = ContextManager(_llm(), memory_tool=None)
+    manager = ContextManager(_llm())
     history = [
         {"role": "user", "content": "start"},
         {"role": "assistant", "content": "", "tool_calls": [

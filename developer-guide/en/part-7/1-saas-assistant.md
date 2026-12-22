@@ -165,7 +165,6 @@ async def get_or_create_agent(session_id, workdir, tenant_id):
         {"tool": "write_file", "action": "deny"},
         {"tool": "replace", "action": "deny"},
         {"tool": "run_shell_command", "action": "deny"},
-        {"tool": "save_memory", "action": "deny"},
     ])
     engine.set_mode(PermissionMode.WORKSPACE_WRITE)
     agent = Agentao(
@@ -208,7 +207,7 @@ Each row below is a real production incident. Skim them before you ship — the 
 | Day-2 bug | Root cause | Fix |
 |-----------|------------|-----|
 | Cross-tenant data leak | Tool captured `tenant_id` at construction time, but pool reused an agent for another tenant | One agent per `(tenant_id, session_id)` — never share across tenants |
-| "My tasks vanished!" | `clear_history()` called when the SDK reset, but backend memory DB retained user-wide notes and bled into another session | Use project-scope memory only; if you mount user-scope, key it by `tenant_id+user_id` |
+| "My tasks vanished!" | `clear_history()` called when the SDK reset, but shared memory files kept another user's notes and bled into this session | Give each tenant its own `memory_manager=` or `memory_dir=` ([6.4](/en/part-6/4-multi-tenant-fs#the-user-level-memory-trap)) |
 | Agent "hangs" forever | No per-chat timeout | Wrap `chat()` in `asyncio.wait_for` ([6.7 Control 3](/en/part-6/7-resource-concurrency#control-3-·-per-turn-timeout)) |
 | SSE stream stops mid-reply | Frontend reconnect buffers didn't match server; browser idle kill | Send periodic `: keep-alive\n\n` every 15s |
 | Confirm modal blocks forever | `confirm_tool` ran on the event-loop thread | See [4.5 Web modal](/en/part-4/5-tool-confirmation-ui#pattern-b-·-web-modal-async-backend) — use `asyncio.run_coroutine_threadsafe` |

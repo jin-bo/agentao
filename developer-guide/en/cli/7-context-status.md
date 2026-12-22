@@ -76,7 +76,7 @@ When `/context` usage approaches the configured limit, the context manager:
 5. Re-injects file contents the agent recently read (the `Re-injected files` line)
 6. Appends the summary to this project's session summary file (see [6. Memory](./6-memory))
 
-The summary lives both in the live message history (so the next turn sees it) and in the DB (so future sessions can reference it via memory).
+The summary lives both in the live message history (so the next turn sees it) and in the summary file (so later sessions in this project can see it).
 
 **The request of the turn in progress survives.** If the cut lands inside a turn, the request that started the turn goes back after the summary, word for word, with a note that tells the model to continue the work. This also applies to the last overflow step, which keeps no summary. A request larger than 10% of the context window keeps its start and its end, and states how much is missing. Images are not kept. A `/compact` after the model has answered keeps no copy. The next compaction after a later request drops the copy. You do not need a prefix for this: `[PIN]` no longer has a special meaning.
 
@@ -146,7 +146,7 @@ When something feels off, run both:
 |---------|-------------|
 | Each turn is slow | `/context` — usage % and last compact time |
 | Bills spiking | `/context` for tokens, `/status` for active skills (each adds prompt size) |
-| Agent forgot something obvious | `/memory status` (chapter 6) — recall errors > 0? |
+| Agent forgot something obvious | `/memory` (chapter 6): is it in the file, and before the 4 KB cut? |
 | Tool calls keep failing | `/status` permission mode + `/mcp` / `/acp` (chapter 8) |
 
 ## Pitfalls
@@ -160,7 +160,7 @@ When something feels off, run both:
 
 | Want to… | Read |
 |----------|------|
-| Inspect what memory is bloating context | [6. Memory](./6-memory) → `/memory status` |
+| See how much memory goes into context | [6. Memory](./6-memory) → `/memory` |
 | Tune compaction thresholds in config | [10. Configuration Reference](./10-config-reference) |
 | Understand the embedded compaction API | [Part 4 · Event Layer](/en/part-4/) |
 

@@ -10,7 +10,7 @@ _PRESERVE = ContextManager.MICROCOMPACT_PRESERVE_RECENT  # 5
 
 
 def _cm():
-    cm = ContextManager(llm_client=Mock(), memory_tool=Mock(), max_tokens=200_000)
+    cm = ContextManager(llm_client=Mock(), max_tokens=200_000)
     cm._encoding = None  # force heuristic, no tiktoken needed
     return cm
 

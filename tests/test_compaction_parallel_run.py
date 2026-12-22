@@ -32,7 +32,7 @@ def _cm(max_tokens=200_000):
     llm = Mock()
     llm.logger = Mock()
     llm.model = "test-model"
-    cm = ContextManager(llm, Mock(), max_tokens=max_tokens)
+    cm = ContextManager(llm, max_tokens=max_tokens)
     cm._summarize_formatted = lambda formatted, **kwargs: "SUMMARY"
     return cm
 

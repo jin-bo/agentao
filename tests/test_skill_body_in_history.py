@@ -442,17 +442,13 @@ def test_a_413_compaction_loads_the_body_again(tmp_path, monkeypatch):
 
 
 def test_a_loaded_body_is_not_the_users_words(tmp_path):
-    """Crystallization and the summarizer's originating request skip it."""
-    from agentao.memory.crystallizer import MemoryCrystallizer
-
+    """The summarizer's originating request skips it."""
     agent = _agent(tmp_path, body="Always run the linter before you commit.")
     try:
         agent.skill_manager.activate_skill("demo-skill", "t")
         agent.messages.append({"role": "user", "content": "please fix the build"})
         _sync(agent)
         assert agent.messages[-1]["content"].startswith("<system-reminder>\nSkill loaded:")
-        proposals = MemoryCrystallizer().extract_from_user_messages(agent.messages)
-        assert proposals == []
         rendered = agent.context_manager._format_for_summary(agent.messages)
     finally:
         agent.close()
@@ -634,21 +630,6 @@ def test_minimal_history_does_not_keep_only_several_loaded_bodies(tool_exchange)
     assert ContextManager._minimal_history_start(messages, 0) == len(messages)
 
 
-def test_context_hints_skip_a_loaded_body():
-    from agentao.prompts.helpers import extract_context_hints
-    from agentao.skills.manager import _STATE_LOADED, _STATE_OPEN
-
-    loaded = {
-        "role": "user",
-        "content": f'{_STATE_OPEN}{_STATE_LOADED}"x"\n  - /skills/x/ref.md\n</system-reminder>',
-    }
-    hints = extract_context_hints([{"role": "user", "content": "edit app.py"}, loaded])
-    assert hints == ["app.py"]
-    # Notes do not take slots in the last-ten window.
-    many = [{"role": "user", "content": "edit app.py"}] + [loaded] * 12
-    assert extract_context_hints(many) == ["app.py"]
-
-
 def test_get_active_skills_leaves_out_the_runtime_caches(tmp_path):
     agent = _agent(tmp_path)
     try:
@@ -682,7 +663,7 @@ def test_a_full_compaction_does_not_keep_only_loaded_bodies(ratio):
     llm = Mock()
     llm.logger = Mock()
     llm.model = "test-model"
-    cm = ContextManager(llm, Mock(), max_tokens=200_000)
+    cm = ContextManager(llm, max_tokens=200_000)
     cm.keep_recent_token_ratio = ratio
 
     # Old work large enough that the cut sheds its minimum (#629).
@@ -718,7 +699,7 @@ def test_a_full_compaction_never_cuts_on_a_trailing_note():
     llm = Mock()
     llm.logger = Mock()
     llm.model = "test-model"
-    cm = ContextManager(llm, Mock(), max_tokens=200_000)
+    cm = ContextManager(llm, max_tokens=200_000)
 
     messages = []
     for i in range(12):
