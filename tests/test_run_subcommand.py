@@ -54,6 +54,7 @@ def _build_args(**overrides: Any) -> argparse.Namespace:
         max_iterations=overrides.get("max_iterations"),
         skills=overrides.get("skills"),
         replay=overrides.get("replay"),
+        memory=overrides.get("memory"),
         trust_project=overrides.get("trust_project", False),
     )
 

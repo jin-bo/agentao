@@ -39,6 +39,8 @@ Agent 把长期记忆放在两个 Markdown 文件里。你和 agent 编辑的是
 
 看起来像凭据的字符串在提示词里会被脱敏，文件本身保持原样。
 
+要让 `agentao run` 不使用记忆，传 [`--no-memory`](./12-non-interactive#长期记忆-memory、-no-memory)。
+
 ## `/memory`：查看文件
 
 ```text

@@ -90,6 +90,7 @@ skills: [string]               # appended to discovered active skills
 thinking: string               # thinking depth (0.5.15): minimal | low | medium
                                # | high, another level the model takes, or "off"
 replay: boolean                # enable ReplayManager for this run
+memory: boolean                # default true; false = no long-term memory (0.6.1)
 output:
   format: text | json
 ```
@@ -109,6 +110,14 @@ CLI flags only override spec values when explicitly provided (argparse defaults 
 | `openai-responses` | `reasoning.effort` | As on `openai-completions` |
 
 `off` removes an explicit level, for example one that `LLM_EXTRA_BODY` set, so the provider's default behaviour applies. It does not promise to turn the model's reasoning off: a model that reasons by default keeps doing so. Write it quoted, `thinking: "off"`. YAML reads a bare `off`, `false` or `no` as the boolean `false`, and a spec takes that as `off` too. `true` and numbers are refused (exit `2`). A quoted `"false"` or `"no"` stays a string, so it is sent as a level. More than one word exits `2`. A host LLM client with no `extra_body` dict to write into exits `1` (`runtime_error`). The result envelope's `thinking` gives the level in the field the wire reads (a `reasoning_effort` left over on another wire is not it), from `thinking` or from `LLM_EXTRA_BODY`. It does not say the request is free of another wire's field: one that the host set in `LLM_EXTRA_BODY` is sent as it is. It is left out when no level was set. There is no auto-recovery: a model that rejects the level fails every request. `LLM_EXTRA_BODY` stays the way to send any other provider field.
+
+#### Long-term memory (`memory`, `--no-memory`)
+
+A run uses [long-term memory](./6-memory) as an interactive session does. The memory files and the summaries of earlier sessions are in its system prompt, in every permission mode. In `workspace-write` the model can write the memory files without approval, and a successful compaction saves a summary for later sessions.
+
+For a batch step that must not depend on earlier runs, pass `--no-memory` or set `memory: false` in the spec (0.6.1). The flag wins over the spec. The run then neither reads nor saves memory files or session summaries, the prompt does not mention them, and no rule allows a write to them.
+
+This turns off memory only. Your other user-level configuration (skills, plugins, `mcp.json`, `permissions.json`, `~/.env`) still applies. It is not a sandbox either: a shell command that the permission rules allow can still reach the files. `agentao -p` has no such flag; use `agentao run --no-memory --prompt "..."`.
 
 #### Interaction policy (`interaction_policy`, `--interaction-policy`)
 

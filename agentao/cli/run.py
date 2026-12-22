@@ -152,6 +152,11 @@ def _attach_run_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_const", const=False,
     )
     parser.add_argument(
+        "--no-memory", dest="memory", action="store_const", const=False, default=None,
+        help="Run without long-term memory: do not read or save the memory "
+             "files or session summaries under ~/.agentao/memory/.",
+    )
+    parser.add_argument(
         "--trust-project", dest="trust_project", action="store_true", default=False,
         help="Trust the project's MCP servers, plugins, ACP servers and skills for "
              "this run only, without saving the decision (CI on your own checkout).",
@@ -336,6 +341,8 @@ def _apply_cli_overrides(spec: RunSpec, args: argparse.Namespace) -> RunSpec:
         overrides["thinking"] = args.thinking
     if args.replay is not None:
         overrides["replay"] = bool(args.replay)
+    if getattr(args, "memory", None) is not None:
+        overrides["memory"] = args.memory
     if args.output_format is not None:
         existing = spec.output.model_dump() if spec.output is not None else {}
         existing["format"] = args.output_format
@@ -839,6 +846,9 @@ def _run_pipeline_with_token(
         replay_config=replay_config,
         bg_store=None,
     )
+    # Only an explicit ``False``: the factory's default applies to an absent key.
+    if spec.memory is False:
+        factory_kwargs["memory_dir"] = None
     if spec.model is not None:
         factory_kwargs["model"] = spec.model
     if spec.base_url is not None:
