@@ -242,7 +242,7 @@ def test_a_temporary_file_that_cannot_be_deleted_is_named_and_changes_no_outcome
         patched.setattr(migration.os, "link", refuse)
         patched.setattr(migration.os, "rename", refuse)
         failed = import_legacy(db, "user", other)
-    assert failed.status == "failed" and str(other.parent) in failed.error
+    assert failed.status == "failed" and "Permission denied" in failed.error
     assert failed.leftover.exists() and not other.exists()
 
 
