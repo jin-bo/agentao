@@ -613,8 +613,8 @@ def test_acp_json_null_is_a_config_error_not_an_absent_file(tmp_path):
 
 
 def test_two_factory_starts_from_a_subdirectory_keep_the_project_root(tmp_path, user_skills, monkeypatch):
-    """The first start writes ``<sub>/.agentao/memory.db``; that runtime state
-    must not make ``<sub>`` the root, untrusted, at the second start."""
+    """Runtime state in ``<sub>/.agentao/`` after the first start (0.5.x wrote
+    ``memory.db`` there on every start) must not make ``<sub>`` the root, untrusted, at the second start."""
     from agentao.embedding import build_from_environment
 
     for key, value in (("OPENAI_API_KEY", "offline"), ("OPENAI_BASE_URL", OFFLINE["base_url"]),
@@ -633,8 +633,8 @@ def test_two_factory_starts_from_a_subdirectory_keep_the_project_root(tmp_path, 
             assert "demo" in agent.skill_manager.list_available_skills(), start
         finally:
             agent.close()
-        if start == 1:  # the state that used to move the root is really there
-            assert (sub / ".agentao" / "memory.db").exists()
+        (sub / ".agentao").mkdir(exist_ok=True)
+        (sub / ".agentao" / "memory.db").touch()
 
 
 def test_a_dot_agentao_with_configuration_is_still_a_root(tmp_path):

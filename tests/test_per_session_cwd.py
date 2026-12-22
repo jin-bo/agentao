@@ -366,18 +366,6 @@ def test_agentao_working_directory_is_frozen_when_explicit(stub_llm_env, tmp_pat
         agent.close()
 
 
-def test_agentao_memory_manager_bound_to_session_cwd(stub_llm_env, tmp_path):
-    agent = _make_agent(working_directory=tmp_path)
-    try:
-        # After Issue #16, MemoryManager has no notion of a root path —
-        # the SQLite store's ``db_path`` is the load-bearing artifact.
-        # Verify the project store is rooted under the session cwd.
-        db_path = Path(agent._memory_manager.project_store.db_path)
-        assert db_path == tmp_path.resolve() / ".agentao" / "memory.db"
-    finally:
-        agent.close()
-
-
 def test_agentao_loads_project_instructions_from_session_cwd(stub_llm_env, tmp_path):
     (tmp_path / "AGENTAO.md").write_text("## Session-specific instructions\nhello\n", encoding="utf-8")
 
@@ -424,25 +412,6 @@ def test_agentao_registers_tools_with_session_cwd(stub_llm_env, tmp_path):
 # ---------------------------------------------------------------------------
 # Multi-session isolation (the acceptance criterion for Issue 05)
 # ---------------------------------------------------------------------------
-
-def test_two_agentao_instances_do_not_share_memory_db(stub_llm_env, tmp_path):
-    dir_a = tmp_path / "session_a"
-    dir_b = tmp_path / "session_b"
-    dir_a.mkdir()
-    dir_b.mkdir()
-
-    agent_a = _make_agent(working_directory=dir_a)
-    agent_b = _make_agent(working_directory=dir_b)
-    try:
-        db_a = Path(agent_a._memory_manager.project_store.db_path)
-        db_b = Path(agent_b._memory_manager.project_store.db_path)
-        assert db_a != db_b
-        assert db_a == dir_a.resolve() / ".agentao" / "memory.db"
-        assert db_b == dir_b.resolve() / ".agentao" / "memory.db"
-    finally:
-        agent_a.close()
-        agent_b.close()
-
 
 def test_two_agentao_instances_report_different_cwd_in_system_prompt(stub_llm_env, tmp_path):
     dir_a = tmp_path / "session_a"
@@ -625,57 +594,6 @@ def test_llm_client_anchors_relative_log_to_cwd_at_construction(
 # before any session could be created — breaking plain CLI boot and every
 # ACP ``session/new`` spawn.
 # ---------------------------------------------------------------------------
-
-def test_agentao_survives_user_memory_db_sqlite_error(
-    stub_llm_env, tmp_path, monkeypatch
-):
-    """``Agentao()`` must boot when the user memory DB cannot be opened.
-
-    After Issue #16, the user-store fault is injected by patching
-    :class:`SQLiteMemoryStore.__init__` directly; the factory's
-    ``open(...)`` call propagates the error and disables the user store.
-    """
-    import sqlite3
-
-    from agentao.memory import SQLiteMemoryStore
-
-    # Point HOME at a writable tmp dir so the test is hermetic, but still
-    # fault-inject a sqlite3.OperationalError on the user-scope path so the
-    # factory hits the exact crash path reported by the user.
-    home = tmp_path / "home"
-    home.mkdir()
-    _relocate_home(monkeypatch, home)
-    user_db = str(home / ".agentao" / "memory.db")
-
-    real_init = SQLiteMemoryStore.__init__
-
-    def fake_init(self, db_path):
-        if db_path == user_db:
-            raise sqlite3.OperationalError("unable to open database file")
-        real_init(self, db_path)
-
-    monkeypatch.setattr(SQLiteMemoryStore, "__init__", fake_init)
-
-    from agentao.embedding import build_from_environment
-
-    # Construction must succeed; user store is disabled, project store is live.
-    agent = build_from_environment(working_directory=tmp_path)
-    try:
-        mgr = agent._memory_manager
-        assert mgr.user_store is None
-        assert mgr.project_store is not None
-
-        # And a user-scoped save is downgraded to project scope (the
-        # ``MemoryManager.upsert`` fallback path) — covers the regression
-        # previously asserted by ``test_user_store_sqlite_error_leaves_user_store_none``
-        # in ``test_memory_manager.py`` before #16.
-        mgr.save_from_tool("downgraded_pref", "value", ["user", "preference"])
-        project_entries = mgr.get_all_entries(scope="project")
-        assert any(e.title == "downgraded_pref" for e in project_entries)
-        assert mgr.get_all_entries(scope="user") == []
-    finally:
-        agent.close()
-
 
 def test_acp_session_new_survives_user_memory_db_sqlite_error(
     stub_llm_env, tmp_path, monkeypatch

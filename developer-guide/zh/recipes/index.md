@@ -56,7 +56,7 @@
 
 ### …让记忆按租户严格隔离
 
-→ **[5.5 记忆系统](/zh/part-5/5-memory)** 讲作用域（项目 + 用户）和优雅降级；**[6.4 多租户与文件系统](/zh/part-6/4-multi-tenant-fs)** 讲跨租户陷阱。要么禁用用户作用域，要么按 `tenant_id+user_id` 索引条目。
+→ **[5.5 记忆系统](/zh/part-5/5-memory)** 讲记忆存在哪里；**[6.4 多租户与文件系统](/zh/part-6/4-multi-tenant-fs)** 讲跨租户陷阱。为每个租户注入 `memory_manager=` 或传 `memory_dir=`。
 
 ### …用 Docker 部署但不让 runtime 镜像变胖
 

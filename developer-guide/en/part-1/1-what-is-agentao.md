@@ -25,7 +25,7 @@ agentao --acp --stdio
 
 - **Built-in tools** — file read/write/edit, shell, web fetch, search, glob/grep, MCP bridge
 - **Permissions** — rule-based engine + interactive confirm before risky actions
-- **Memory** — SQLite-backed, project + user scopes, persists across sessions
+- **Memory** — Markdown files the agent and the user both edit, one for the user and one per project; persists across sessions
 - **Sessions** — conversation compression, working-directory isolation, multi-instance friendly
 - **Two embedding paths** — direct Python import (shortest), or stdio JSON-RPC (any language)
 - **LLM portability** — OpenAI / Anthropic / Gemini / DeepSeek / vLLM / any OpenAI-compatible endpoint

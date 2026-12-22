@@ -395,7 +395,7 @@ from agentao.host.protocols import (
 | `FileSystem` | 文件系统 IO 的协议（`read_bytes`、`read_partial`、`open_text`、`write_text`、`list_dir`、`glob`、`stat`、`exists`、`is_dir`、`is_file`）。`write_text` 带一条原子性要求——见下文。 |
 | `ShellExecutor` | Shell 执行 + 后台句柄的协议。 |
 | `MCPRegistry` | 运行时使用的 MCP 服务器/工具发现协议。 |
-| `MemoryStore` | 持久化记忆存储后端的协议。 |
+| `MemoryStore` | 宿主自己保存会话摘要的存储协议。其中长期记忆和复审队列的方法已弃用：0.6.0 不再调用，0.7.0 移除。 |
 | `FileEntry`、`FileStat` | `FileSystem` 实现返回的值类型。 |
 | `ShellRequest`、`ShellResult`、`BackgroundHandle` | `ShellExecutor` 实现的值类型。`ShellResult.stdout_omitted_bytes` / `stderr_omitted_bytes`（默认 `0`）表示某个流有多少字节没有保留，`stdout_omitted_at` / `stderr_omitted_at`（默认 `0`）表示它们在 `stdout` / `stderr` 中的字节偏移——`0` 表示在最前面，所以只保留尾部的执行器只需设置字节数。本地执行器每个流保留开头和末尾各 512 KiB，工具会在缺口所在的位置标出。`ShellRequest.cancellation_token`（默认 `None`）是这一轮的 `CancellationToken`：它触发时，本地执行器终止整个进程树，并返回 `ShellResult.cancelled=True`（默认 `False`）；忽略它的执行器照旧把命令运行到结束或超时。 |
 | `LaunchRequest` 及其成员 `LegacyLaunch` / `WindowsLaunch` | `ShellRequest.launch` 携带的内容——见下文。 |
@@ -663,7 +663,7 @@ for ev in events:
 | 子 Agent（原始） | `AGENT_START`、`AGENT_END` |
 | 交互 | `TOOL_CONFIRMATION`、`ASK_USER_REQUESTED`、`ASK_USER_ANSWERED` |
 | 历史 | `BACKGROUND_NOTIFICATION_INJECTED`、`COMPACTION_STARTED`、`CONTEXT_COMPRESSED`、`COMPACTION_SETTLED`、`SESSION_SUMMARY_WRITTEN`、`IMAGES_REMOVED` |
-| Memory | `MEMORY_WRITE`、`MEMORY_DELETE`、`MEMORY_CLEARED` |
+| Memory | `MEMORY_CLEARED`（`MEMORY_WRITE` 和 `MEMORY_DELETE` 自 0.6.0 起不再发出） |
 | Runtime 状态 | `SKILL_ACTIVATED`、`SKILL_DEACTIVATED`、`MODEL_CHANGED`、`PERMISSION_MODE_CHANGED`、`READONLY_MODE_CHANGED`、`PLUGIN_HOOK_FIRED` |
 | 错误 | `ERROR` |
 

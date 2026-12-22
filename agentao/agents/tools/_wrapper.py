@@ -33,8 +33,6 @@ from ...transport.sdk import SdkTransport
 from ..bg_store import BackgroundTaskStore
 from ._complete import CompleteTaskTool, TaskComplete
 from ._inherit import (
-    _PARENT_MEMORY_TARGET_TOOL,
-    _bind_parent_memory_target,
     _child_memory_manager,
     _child_skill_manager,
     _copy_declared_host_tool,
@@ -638,7 +636,7 @@ class AgentToolWrapper(Tool):
             child_session_id=child_session_id,
         )
         # Everything after construction runs under ``finally``: the sub-agent
-        # holds resources of its own (its memory stores), and nothing else
+        # holds resources of its own (its memory manager), and nothing else
         # releases them, since it is a local the parent's ``close()`` does not
         # reach. The ``try`` opens here rather than around ``chat()`` because
         # the setup in ``_drive_sub_agent`` can raise too.
@@ -729,7 +727,7 @@ class AgentToolWrapper(Tool):
 
         # Built here, so a constructor that raises does not leak it: to
         # ``Agentao`` it is injected, and an injected manager is the caller's.
-        child_memory = _child_memory_manager(agent_name)
+        child_memory = _child_memory_manager()
         try:
             sub_agent = Agentao(
                 api_key=api_key,
@@ -767,11 +765,8 @@ class AgentToolWrapper(Tool):
                     skill_manager if skill_manager is not None
                     else _child_skill_manager(self._skill_manager_getter, agent_name)
                 ),
-                # A memory store of the child's own: transient, unread, and
-                # discarded with it (#234). Left to the default it opened the
-                # parent's project ``memory.db``, and its compaction wrote both a
-                # session summary and crystallized proposals into it — see
-                # ``_child_memory_manager`` for why the read side goes with them.
+                # An in-memory summary store of the child's own, discarded
+                # with it (#234): see ``_child_memory_manager``.
                 memory_manager=child_memory,
                 # The parent's background-task store, so the sub-agent's own
                 # ``check_background_agent`` / ``cancel_background_agent`` query
@@ -834,14 +829,8 @@ class AgentToolWrapper(Tool):
         the rest:
 
         - **a built-in**: the sub-agent's own instance, bound to its own
-          transport and todo list. ``save_memory`` is the exception — its write
-          target is rebound to the parent's ``MemoryManager``, because a
-          long-term memory has to land where the parent's memories land, user
-          store and host injection included (#260). The rest of the child's
-          memory stays its own: its session id, the session summaries and
-          crystallized proposals its own compaction writes, and the transient
-          store its ``close()`` releases — which is also why it reads no
-          memories at all (#234);
+          transport and todo list, without the parent's exception for the
+          memory files;
         - **an MCP tool**: the parent's instance, which calls through the
           parent's connection, so the sub-agent opens none;
         - **an agent tool**: left out, so a sub-agent cannot spawn another;
@@ -894,13 +883,7 @@ class AgentToolWrapper(Tool):
                     )
                 kept.append((tool, "mcp"))
             elif origin == "builtin" and name in own.tools and own.origin(name) == "builtin":
-                own_tool = own.tools[name]
-                if name == _PARENT_MEMORY_TARGET_TOOL and not _bind_parent_memory_target(
-                    own_tool, tool, agent_name,
-                ):
-                    left_out.append(name)
-                else:
-                    kept.append((own_tool, "builtin"))
+                kept.append((own.tools[name], "builtin"))
             elif origin == "host":
                 copied = _copy_declared_host_tool(tool, name, agent_name)
                 if copied is None:
@@ -927,11 +910,8 @@ class AgentToolWrapper(Tool):
             logger.warning(
                 "Sub-agent '%s' lists tools it does not get: %s. A sub-agent gets "
                 "built-in and MCP tools, plus host tools that declare "
-                "`copies_to_subagents`; agent and plan tools are left out, and so "
-                "is '%s' when its write target cannot be rebound to the parent's "
-                "memory manager (a separate warning above says which).",
+                "`copies_to_subagents`; agent and plan tools are left out.",
                 agent_name, ", ".join(sorted(left_out)),
-                _PARENT_MEMORY_TARGET_TOOL,
             )
         unavailable = sorted(set(requested) - set(self._all_tools) - {complete.name})
         if unavailable:

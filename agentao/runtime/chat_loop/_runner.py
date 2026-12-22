@@ -1,20 +1,19 @@
 """``ChatLoopRunner`` — the inner chat loop body executed by ``Agentao.chat()``.
 
 The loop reads and mutates the same agent state (``messages``,
-``context_manager``, ``_last_session_summary_id``, ``_last_user_message``,
-``_llm_call_seq`` / ``_llm_call_last_msg_count``) — no shadow copies. The
-agent retains the per-turn lifecycle (cancellation token, replay
+``context_manager``, ``_last_session_summary_id``, ``_llm_call_seq`` /
+``_llm_call_last_msg_count``) — no shadow copies. The agent retains the per-turn lifecycle (cancellation token, replay
 begin_turn/end_turn, ``_current_token`` bookkeeping) and delegates the
 loop body here.
 
 Plugin-hook dispatch and pre-LLM compaction live in sibling mix-in
 modules so the file you're reading is mostly the long ``run()`` method
 plus the three helpers it calls (``_inject_background_notifications``,
-``_call_llm_with_overflow_recovery``, ``_emit_skill_and_memory_diffs``).
+``_call_llm_with_overflow_recovery``, ``_emit_skill_diffs``).
 
 **``messages_with_system`` is the persistent prefix, never the request.**
 The seven assembly sites in this file all build ``[system] + agent.messages``
-and nothing else. The volatile tail (skills, todos, dynamic recall, plan —
+and nothing else. The volatile tail (skills, todos, plan —
 stage 0a of ``docs/design/llm-api-adapters.md`` §2.3) is appended in exactly
 one place, ``_call_llm_with_overflow_recovery``'s ``_send``, which is the
 only code in the package that calls ``agent._llm_call``. That is what keeps
@@ -321,12 +320,12 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
           - ``"proceed"``  — fall straight through to the next LLM call
             (max-iter ``continue`` / ``new_instruction`` actions).
           - ``"loop"``     — normal end of a tool-call iteration; carries the
-            refreshed skill/memory bookkeeping back into the loop.
+            refreshed active-skill set back into the loop.
         """
 
         __slots__ = (
             "action", "value", "messages_with_system",
-            "system_prompt", "active_skills", "memory_version",
+            "system_prompt", "active_skills",
         )
 
         def __init__(
@@ -337,14 +336,12 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
             messages_with_system=None,
             system_prompt=None,
             active_skills=None,
-            memory_version=None,
         ) -> None:
             self.action = action
             self.value = value
             self.messages_with_system = messages_with_system
             self.system_prompt = system_prompt
             self.active_skills = active_skills
-            self.memory_version = memory_version
 
     # Per-site differences in Stop-hook handling. The four sites
     # (max-iterations / doom-loop / length-truncation / final-response)
@@ -411,7 +408,6 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         """
         agent = self._agent
         system_reminder = turn_reminder(datetime.now())
-        agent._last_user_message = user_message
 
         hook_outcome = self._dispatch_user_prompt_submit(user_message)
         if hook_outcome.early_return is not None:
@@ -466,7 +462,7 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         else:
             agent.add_message("user", system_reminder + user_message)
 
-        # Build system prompt (injects all memories)
+        # Build system prompt (carries the memory files)
         system_prompt = agent._build_system_prompt()
 
         messages_with_system = [
@@ -483,13 +479,12 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         # Reset doom-loop counter for this chat() invocation
         agent.tool_runner.reset()
 
-        # System prompt dirty-flag: only rebuild when skills or memories change.
+        # System prompt dirty-flag: only rebuild when skills or memory files change.
         # Since 0.4.27 the system message no longer reads the *active* set —
         # the catalogue lists active skills too — so an activation rebuilds a
         # byte-identical string. The active set stays in the flag because the
         # same comparison drives the skill-diff events.
         current_active_skills = frozenset(agent.skill_manager.get_active_skills().keys())
-        current_memory_version = agent.memory_manager.write_version
 
         iteration = 0
         assistant_message = None
@@ -522,10 +517,9 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
             # decision as recomputing — without the redundant second estimate.
             # One volatile-tail build per iteration, shared by the threshold
             # estimate, the request itself and the anchor arithmetic below.
-            # Building it again for the request would spend a second
-            # memory-recall pass and could hand the estimate a different tail
-            # than the request carried, which is the one thing the anchor
-            # subtraction cannot tolerate.
+            # Building it again for the request could hand the estimate a
+            # different tail than the request carried, which is the one thing
+            # the anchor subtraction cannot tolerate.
             #
             # Skill bodies first: they are history, so the estimate and the
             # compaction below must see them, and the tail's pointer to them
@@ -542,7 +536,7 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
             )
             # Taken after microcompaction: it replaces the list but never
             # clips an MCP skill's activation result, so a pointer survives
-            # it, and rebuilding would spend a recall pass for nothing.
+            # it, and rebuilding would be wasted.
             history_before = agent.messages
             messages_with_system, system_prompt = self._maybe_full_compress(
                 messages_with_system, system_prompt, tokens=est_tokens,
@@ -557,7 +551,7 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
                 if tail_points_into_history(tail_msg):
                     # The tail points at a skill's body in history, which the
                     # compaction may have removed (#552). A tail without a
-                    # pointer is still right: no recall pass.
+                    # pointer is still right.
                     tail_msg, tail_tokens = self._volatile_tail()
             messages_with_system = self._inject_background_notifications(
                 messages_with_system, system_prompt,
@@ -676,7 +670,6 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
                         messages_with_system=messages_with_system,
                         system_prompt=system_prompt,
                         active_skills=current_active_skills,
-                        memory_version=current_memory_version,
                     )
                 else:
                     self._consecutive_length_truncations = 0
@@ -687,7 +680,6 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
                         messages_with_system=messages_with_system,
                         system_prompt=system_prompt,
                         active_skills=current_active_skills,
-                        memory_version=current_memory_version,
                     )
                 if step.action == "return":
                     return step.value
@@ -698,7 +690,6 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
                 # carries none and leaves it as it was.
                 if step.active_skills is not None:
                     current_active_skills = step.active_skills
-                    current_memory_version = step.memory_version
                 if step.action == "continue":  # batch-ending Stop-hook re-entry
                     iteration = 0
                     continue
@@ -858,7 +849,6 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         messages_with_system: list,
         system_prompt: str,
         active_skills: frozenset,
-        memory_version: int,
     ) -> "ChatLoopRunner._Step":
         """Record a length-truncated tool-call message without executing it.
 
@@ -967,7 +957,6 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
             messages_with_system=messages_with_system,
             system_prompt=system_prompt,
             active_skills=active_skills,
-            memory_version=memory_version,
         )
 
     def _handle_tool_calls(
@@ -979,13 +968,12 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         messages_with_system: list,
         system_prompt: str,
         active_skills: frozenset,
-        memory_version: int,
     ) -> "ChatLoopRunner._Step":
         """Serialize, execute, and account for one batch of tool calls.
 
         Returns a ``"return"`` / ``"continue"`` step when the doom-loop
         Stop-hook fires, otherwise a ``"loop"`` step carrying the
-        refreshed skill/memory bookkeeping. Raises ``AgentCancelledError``
+        refreshed active-skill set. Raises ``AgentCancelledError``
         if cancellation landed during execution.
         """
         agent = self._agent
@@ -1026,34 +1014,26 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         # stop, ``complete_task`` and doom-loop endings used to return before
         # it, so they skipped both halves:
         #
-        # 1. Skill/memory events first. A ``save_memory`` or skill activation
-        #    in this batch already took effect, so its event fires even when
-        #    the batch was cancelled — the event reports what happened.
+        # 1. Skill events first. A skill activation in this batch already
+        #    took effect, so its event fires even when the batch was cancelled — the event reports what happened.
         # 2. Then the cancel. A cancel wins over every ending, including an
         #    answer ``complete_task`` already produced: the user asked to stop,
         #    and the other calls of a cancelled batch may be incomplete, so an
         #    answer built on them is not one to hand back as a success.
         new_active_skills = frozenset(agent.skill_manager.get_active_skills().keys())
-        new_memory_version = agent.memory_manager.write_version
-        bookkeeping_changed = (
-            new_active_skills != active_skills
-            or new_memory_version != memory_version
-        )
-        if bookkeeping_changed:
-            self._emit_skill_and_memory_diffs(
+        skills_changed = new_active_skills != active_skills
+        if skills_changed:
+            self._emit_skill_diffs(
                 prev_active=active_skills,
                 new_active=new_active_skills,
-                prev_memory_version=memory_version,
-                new_memory_version=new_memory_version,
             )
             active_skills = new_active_skills
-            memory_version = new_memory_version
         if token.is_cancelled:
             raise AgentCancelledError(token.reason)
         # A write to a memory file goes through the ordinary file tools and
-        # changes no version, so the files' rendered content is compared
-        # instead (design ``file-based-memory.md`` §4.3). Not an event.
-        if bookkeeping_changed or agent._memory_files_changed():
+        # sets no flag, so the files' rendered content is compared (design
+        # ``file-based-memory.md`` §4.3). Not an event.
+        if skills_changed or agent._memory_files_changed():
             # Rebuilt before the endings too: a Stop hook that forces the turn
             # to continue re-enters with this prompt.
             system_prompt = agent._build_system_prompt()
@@ -1075,7 +1055,7 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
                 final_msg=final_msg_hook,
                 system_prompt=system_prompt,
                 incomplete_reason=INCOMPLETE_HOOK_STOP,
-            ), active_skills, memory_version)
+            ), active_skills)
         _raw_complete = getattr(agent.tool_runner, "last_task_complete", None)
         if isinstance(_raw_complete, str):
             # ``complete_task`` is the sub-agent's answer, so the turn ends on it
@@ -1100,7 +1080,7 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
                 final_msg=final_msg_done,
                 system_prompt=system_prompt,
                 incomplete_reason=None if answer else INCOMPLETE_NO_OUTPUT,
-            ), active_skills, memory_version)
+            ), active_skills)
         if doom_triggered:
             doom_content = (assistant_msg.get("content") or "").strip()
             assistant_content_doom = (
@@ -1126,7 +1106,7 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
                 final_msg=final_msg_doom,
                 system_prompt=system_prompt,
                 incomplete_reason=INCOMPLETE_DOOM_LOOP,
-            ), active_skills, memory_version)
+            ), active_skills)
         messages_with_system = [
             {"role": "system", "content": system_prompt}
         ] + agent.messages
@@ -1135,7 +1115,6 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
             messages_with_system=messages_with_system,
             system_prompt=system_prompt,
             active_skills=active_skills,
-            memory_version=memory_version,
         )
 
     def _handle_final_response(
@@ -1214,16 +1193,14 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
     def _with_bookkeeping(
         step: "ChatLoopRunner._Step",
         active_skills: frozenset,
-        memory_version: int,
     ) -> "ChatLoopRunner._Step":
-        """Carry the post-batch skill/memory bookkeeping on an ending's step.
+        """Carry the post-batch active-skill set on an ending's step.
 
         The batch endings refresh the bookkeeping before they run (#632). On
         a Stop-hook ``continue`` the loop goes on, so it must start from the
         refreshed values, or the next batch would emit the same diff again.
         """
         step.active_skills = active_skills
-        step.memory_version = memory_version
         return step
 
     def _resolve_stop_hook(
@@ -1599,8 +1576,7 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         replaced history, a tail that carries an active-skills pointer is
         built again: an active MCP skill's block reads as a pointer to its
         ``activate_skill`` result while that result is in history (#552),
-        and a compaction can remove it. A tail without one is kept, so no
-        recall pass is spent for nothing. The
+        and a compaction can remove it. A tail without one is kept. The
         tokens of the tail actually sent are left on
         ``self._sent_tail_tokens`` for the caller's anchor.
         """
@@ -2231,16 +2207,14 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
         return _image_part_count(message) > 0
 
     # ------------------------------------------------------------------
-    # Skill / memory diff replay events
+    # Skill diff replay events
     # ------------------------------------------------------------------
 
-    def _emit_skill_and_memory_diffs(
+    def _emit_skill_diffs(
         self,
         *,
         prev_active: frozenset,
         new_active: frozenset,
-        prev_memory_version: int,
-        new_memory_version: int,
     ) -> None:
         agent = self._agent
         for activated in sorted(new_active - prev_active):
@@ -2254,15 +2228,6 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
             try:
                 agent.transport.emit(AgentEvent(EventType.SKILL_DEACTIVATED, {
                     "skill": deactivated,
-                }))
-            except Exception:
-                pass
-        if new_memory_version != prev_memory_version:
-            try:
-                agent.transport.emit(AgentEvent(EventType.MEMORY_WRITE, {
-                    "version_before": prev_memory_version,
-                    "version_after": new_memory_version,
-                    "total_entries": len(agent.memory_manager.get_all_entries()),
                 }))
             except Exception:
                 pass

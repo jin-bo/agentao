@@ -23,7 +23,6 @@ from agentao.compaction.request import (
     turn_reminder,
 )
 from agentao.context_manager import ContextManager, PrepareRejected
-from agentao.memory.crystallizer import MemoryCrystallizer
 
 REMINDER = turn_reminder(datetime(2026, 11, 9, 2, 40, 4))
 CONSTRAINT = "HARD CONSTRAINT: never touch prod"
@@ -37,7 +36,7 @@ def _make_cm(max_tokens=200_000, memory_manager=None):
     llm.logger = Mock()
     llm.model = "test-model"
     return ContextManager(
-        llm, Mock(), max_tokens=max_tokens, memory_manager=memory_manager,
+        llm, max_tokens=max_tokens, memory_manager=memory_manager,
     )
 
 
@@ -516,21 +515,3 @@ def test_crystallize_evidence_quotes_the_goal_not_the_reminders():
     ]
     cli = SimpleNamespace(agent=SimpleNamespace(messages=messages))
     assert collect_crystallize_evidence(cli).user_goals == ["Fix the login bug."]
-
-
-def test_a_kept_request_is_not_crystallized_twice():
-    memory = Mock()
-    cm = _make_cm(memory_manager=memory)
-    request = _request("I prefer fish shell")
-    history = cm.commit_compaction(_prep(cm, _one_turn(request=request)), "s1")
-    for i in range(20):
-        history += _exchange(100 + i)
-    cm.commit_compaction(_prep(cm, history), "s2")
-
-    first, second = [c.args[0] for c in memory.crystallize_user_messages.call_args_list]
-    assert request in first
-    assert not any(is_kept_request(m) for m in second)
-    assert not any(
-        "fish shell" in str(p.evidence)
-        for p in MemoryCrystallizer().extract_from_user_messages(second)
-    )

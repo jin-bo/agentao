@@ -99,7 +99,7 @@ Zed falls back gracefully on unsupported capabilities.
 Zed spawns **one `agentao` subprocess per agent instance**, and creates separate sessions via `session/new` for each project. That means:
 
 - Multiple Zed windows share one `agentao` process
-- Each workspace's `.agentao/memory.db` is isolated by `cwd`
+- Each project has its own memory file and session summaries, keyed by the project root; `~/.agentao/memory/user.md` is shared by all of them
 - MCP servers spawned via per-session `mcpServers` are scoped to that session
 
 If you prefer one process per workspace (tighter isolation, higher RAM), configure Zed to spawn a separate agent per workspace — consult Zed's own docs for the latest toggle name.

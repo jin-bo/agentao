@@ -25,7 +25,7 @@ def _agent(summary="a summary", controller=None, history=None):
     llm = Mock()
     llm.logger = Mock()
     llm.model = "test-model"
-    cm = ContextManager(llm, Mock(), max_tokens=200_000)
+    cm = ContextManager(llm, max_tokens=200_000)
     order = []
 
     def summarize(_formatted, *, cancellation_token=None, accept_truncated=False):

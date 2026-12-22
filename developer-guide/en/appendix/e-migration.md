@@ -9,7 +9,7 @@ If you've already built agents with another framework, the mental model of Agent
 | Agent unit | `AgentExecutor` (+ chain / graph) | `ConversableAgent` | `Agent` role | `Agentao` instance |
 | Tool | `BaseTool` | function with docstring | `tool` decorator | `Tool` ABC |
 | Multi-agent | LangGraph | `GroupChat` | `Crew` | spawn another `Agentao` or use ACP reverse call |
-| Memory | `ConversationBufferMemory` / vector stores | `memory` on agent | `memory` on agent | `MemoryManager` (SQLite, project+user) |
+| Memory | `ConversationBufferMemory` / vector stores | `memory` on agent | `memory` on agent | Markdown memory files (project + user) and session summaries |
 | Streaming | callbacks / LCEL `astream` | `register_hook` | event hooks | `agent.astream()` for text; `Transport` + `AgentEvent` for everything else |
 | Tool approval | HITL via `interrupt` | `a_human_input_mode` | `human_input=True` | `Transport.confirm_tool` |
 | External model context | MCP adapter | function calling | n/a | first-class MCP (stdio + Streamable HTTP + SSE) |
@@ -27,7 +27,7 @@ If you've already built agents with another framework, the mental model of Agent
 
 - **No LCEL / graph** — Agentao is a single execution loop, not a composable pipeline. If you were building a DAG of chains, collapse it into one system prompt + tools. Branching logic belongs in the LLM, not the framework.
 - **No retrievers-as-tools glue** — write a thin custom tool that wraps your existing retriever's `.get_relevant_documents()` call.
-- **Memory is not a vector store** — Agentao memory is structured key/value SQLite. If you relied on vector recall, keep your vector DB; expose it as an MCP server or custom tool and let the LLM call it.
+- **Memory is not a vector store**: Agentao memory is two short Markdown files shown in the prompt. If you relied on vector recall, keep your vector DB; expose it as an MCP server or custom tool and let the LLM call it.
 - **Agents run forever by default** — LangChain has `max_iterations`; Agentao has it too (`max_iterations=` on `chat()`) but defaults to 100. Turn it down for cost control.
 
 ### Migration recipe
@@ -78,7 +78,7 @@ If you've already built agents with another framework, the mental model of Agent
 2. For `Process.sequential`: write a host-side function that calls `agent.chat("step 1 …")`, inspects output, then `agent.chat("step 2 …")`.
 3. For `Process.hierarchical`: the manager becomes host code; worker agents become either additional `Agentao` instances (isolated) or skills (if they just change tone/approach).
 4. Port tools.
-5. Migrate `memory=True` to the `MemoryManager` (see [5.5](/en/part-5/5-memory)).
+5. Replace `memory=True` with `memory_dir=` (see [5.5](/en/part-5/5-memory)).
 
 ## E.5 Decision matrix — when to move
 

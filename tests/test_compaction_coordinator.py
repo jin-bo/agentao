@@ -35,7 +35,7 @@ def _make_cm(max_tokens=200_000, memory_manager=None):
     llm.logger = Mock()
     llm.model = "test-model"
     return ContextManager(
-        llm, Mock(), max_tokens=max_tokens, memory_manager=memory_manager,
+        llm, max_tokens=max_tokens, memory_manager=memory_manager,
     )
 
 
@@ -508,28 +508,17 @@ def test_prepare_rejects_short_history_without_counting_it():
 
 
 def test_prepare_writes_nothing_to_the_memory_store():
-    """A cancelled compaction must leave no irreversible trace.
-
-    ``crystallize_user_messages`` used to run *before* summarization, so a
-    summarization that then returned nothing had already written to the
-    store. It belongs to commit now, and this is the assertion that says so.
-    """
+    """A cancelled compaction must leave no irreversible trace."""
     mem = Mock()
     cm = _make_cm(memory_manager=mem)
     prep = cm.prepare_compaction(
         _history(), trigger="auto", kind="full", reason="compression_threshold",
     )
     assert not isinstance(prep, PrepareRejected)
-    mem.crystallize_user_messages.assert_not_called()
     mem.save_session_summary.assert_not_called()
 
 
-def test_a_failed_summarization_no_longer_crystallizes():
-    """The deliberate behaviour change this split carries.
-
-    Before, crystallize ran at the old line 582 and summarization at 588, so
-    a failed summarization had still written to the store.
-    """
+def test_a_failed_summarization_writes_nothing():
     mem = Mock()
     cm = _make_cm(memory_manager=mem)
     cm._summarize_formatted = lambda _formatted, *, cancellation_token=None, accept_truncated=False: ""
@@ -540,22 +529,7 @@ def test_a_failed_summarization_no_longer_crystallizes():
 
     assert out.status == "failed"
     assert out.detail == "summary_empty"
-    mem.crystallize_user_messages.assert_not_called()
     mem.save_session_summary.assert_not_called()
-
-
-def test_a_successful_summarization_still_crystallizes_the_raw_window():
-    mem = Mock()
-    cm = _make_cm(memory_manager=mem)
-    cm._summarize_formatted = lambda _formatted, *, cancellation_token=None, accept_truncated=False: "a summary"
-
-    out = cm._run_compaction(
-        _history(), is_auto=True, reason="compression_threshold",
-    )
-
-    assert out.status == "success"
-    mem.crystallize_user_messages.assert_called_once()
-    mem.save_session_summary.assert_called_once()
 
 
 def test_an_empty_summary_still_increments_the_failure_counter():

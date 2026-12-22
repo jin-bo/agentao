@@ -68,7 +68,7 @@ features:
 
 Agentao 是一个**可嵌入的 Python Agent 运行时**——`from agentao import Agentao` 之后，你的应用就拥有一个有状态、能调用工具的助手。同一份运行时还可以通过 **ACP** stdio 协议被非 Python 宿主（IDE 插件、Node、Go、Rust）驱动，不需要重新造轮子。
 
-开箱内容：内置工具（文件 / Shell / Web / 搜索）、MCP 客户端、权限引擎、多租户工作目录、对话压缩、SQLite 持久化记忆、运行时切换 LLM。
+开箱内容：内置工具（文件 / Shell / Web / 搜索）、MCP 客户端、权限引擎、多租户工作目录、对话压缩、Markdown 文件形式的长期记忆、运行时切换 LLM。
 
 ## 按你的角色选起点
 

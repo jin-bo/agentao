@@ -42,7 +42,6 @@ Refused without asking (before any permission rule is consulted, so no rule can 
 
 - `write_file`, `replace` — any file mutation
 - `run_shell_command` — every command, including read-only ones
-- `save_memory` — it writes SQLite and outlives the session
 
 Allowed without asking:
 

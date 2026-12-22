@@ -19,7 +19,6 @@ _TOOL_ALIASES: dict[str, str] = {
     "web_fetch": "WebFetch",
     "web_search": "WebSearch",
     "list_directory": "LS",
-    "save_memory": "SaveMemory",
     "ask_user": "AskUser",
     "todo_write": "TodoWrite",
     "plan_save": "PlanSave",

@@ -9,7 +9,7 @@ import threading
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, AsyncGenerator, Callable, Dict, Iterable, List, Optional, Sequence, Set, TypeVar, Union, TYPE_CHECKING
+from typing import Any, AsyncGenerator, Callable, Dict, Iterable, List, Optional, Sequence, TypeVar, Union, TYPE_CHECKING
 
 from .llm import LLMClient
 from .llm.client import KEEP_BASE_URL as _KEEP_BASE_URL
@@ -22,7 +22,7 @@ from .runtime import ChatLoopRunner, ToolRunner, run_llm_call, run_turn
 from .runtime import model as _runtime_model
 from .runtime import permission_mode as _runtime_permission_mode
 from .runtime.tool_executor import ASYNC_CANCEL_REASON
-from .tools import ToolRegistry, SaveMemoryTool, TodoWriteTool
+from .tools import ToolRegistry, TodoWriteTool
 from .tooling import (
     apply_enabled_tools,
     init_mcp,
@@ -37,7 +37,6 @@ from .cancellation import CancellationToken
 from .plan import PlanSession
 from .prompts import (
     SystemPromptBuilder,
-    extract_context_hints,
     load_project_instructions,
 )
 from .prompts.helpers import ProjectInstructionsOrigin, existing_project_instruction_files
@@ -54,7 +53,7 @@ if TYPE_CHECKING:
     from .capabilities import FileSystem, MCPRegistry, ShellExecutor
     from .mcp import McpClientManager  # type-only; MCP SDK is heavy
     from .trust import ProjectTrust, TrustDecision
-    from .memory import MemoryManager
+    from .memory import MemoryManager, MemoryWipeResult
     from .replay import ReplayConfig, ReplayManager  # type-only — replay no longer in core surface
     from .host.models import ActivePermissions, HostEvent
     from .host.stream import TextDelta  # noqa: F401
@@ -495,12 +494,6 @@ class Agentao:
         self._tool_image_latch: set = set()
         try:
             self._init_skill_and_memory(skill_manager, memory_manager)
-            self._last_user_message: str = ""
-            self._stable_block_chars: int = 0  # size of last rendered <memory-stable> block
-            # Ids rendered in the last <memory-stable> block. The volatile tail's
-            # dynamic-recall pass excludes them; the two are built by separate
-            # calls, so the set is handed over on the agent (see prompts/builder.py).
-            self._stable_memory_ids: Set[str] = set()
             # The memory files' content as the last system prompt showed it;
             # the runner compares a fresh render with it after each tool
             # batch (``_memory_files_changed``).
@@ -523,7 +516,6 @@ class Agentao:
             # Initialize context manager
             self.context_manager = ContextManager(
                 llm_client=self.llm,
-                memory_tool=self.memory_tool,
                 max_tokens=max_context_tokens,
                 memory_manager=self._memory_manager,
             )
@@ -1255,12 +1247,11 @@ class Agentao:
         skill_manager: Optional[SkillManager],
         memory_manager: Optional["MemoryManager"],
     ) -> None:
-        """Wire the skill manager, memory store, and memory tooling.
+        """Wire the skill manager, the memory files and the memory manager.
 
-        Both subsystems honour host injection: a pre-loaded
-        ``SkillManager`` skips the disk auto-discovery scan, and an
-        injected ``MemoryManager`` (CLI/ACP factory) carries both project
-        and user stores — bare construction falls back to project scope.
+        Both managers honour host injection: a pre-loaded ``SkillManager``
+        skips the disk auto-discovery scan, and an injected
+        ``MemoryManager`` keeps its session summaries in its own store.
         """
         # When the host has constructed and pre-loaded its own
         # ``SkillManager``, skip the auto-discovery scan entirely.
@@ -1271,9 +1262,8 @@ class Agentao:
                 working_directory=self.project_trust.project_root,
                 project_trust=self.project_trust,
             )
-        from .memory import MemoryManager, MemoryRetriever, SQLiteMemoryStore
+        from .memory import MemoryManager
         from .memory.files import MemoryFiles
-        from .memory.render import MemoryPromptRenderer
 
         self.memory_files: Optional[MemoryFiles] = None
         if self._memory_root is not None:
@@ -1286,11 +1276,6 @@ class Agentao:
         if memory_manager is not None:
             self._memory_manager = memory_manager
         else:
-            # Pure-injection / bare-construction path: project scope only.
-            # The CLI / ACP factory passes an explicitly-built MemoryManager
-            # with both project and user stores resolved from the
-            # surrounding environment, so cross-project user memory only
-            # surfaces through that path.
             # Session summaries go to the project JSONL under ``memory_dir``
             # when one is given and the filesystem is local; otherwise they
             # stay in memory, lasting across sessions of this agent (design
@@ -1298,17 +1283,11 @@ class Agentao:
             from .memory.summaries import default_summary_store
 
             self._memory_manager = MemoryManager(
-                project_store=SQLiteMemoryStore.open_or_memory(
-                    self.working_directory / ".agentao" / "memory.db"
-                ),
                 summary_store=default_summary_store(
                     self._memory_root, self.project_trust.project_root, self.filesystem,
                 ),
             )
             self._built_memory_manager = self._memory_manager
-        self.memory_tool = SaveMemoryTool(memory_manager=self._memory_manager)
-        self.memory_retriever = MemoryRetriever(self._memory_manager)
-        self.memory_renderer = MemoryPromptRenderer()
 
     def _bind_memory_write_target(self) -> None:
         """Let this agent's own ``write_file`` / ``replace`` reach the memory
@@ -1374,9 +1353,7 @@ class Agentao:
         if recorded is None:
             return
         engine, rules = recorded
-        dropped = [r for r in rules if r.get("tool") == name]
-        engine.rules[:] = [r for r in engine.rules if not any(r is d for d in dropped)]
-        engine._active_cache = None
+        engine.remove_rules([r for r in rules if r.get("tool") == name])
         self._memory_write_rules = (engine, [r for r in rules if r.get("tool") != name])
 
     def _render_memory_files(self) -> str:
@@ -1661,11 +1638,35 @@ class Agentao:
 
     @memory_manager.setter
     def memory_manager(self, manager: "MemoryManager") -> None:
-        """Replace the memory manager and keep all dependent helpers in sync."""
+        """Replace the memory manager, for the context manager too."""
         self._memory_manager = manager
-        self.memory_tool.memory_manager = manager
-        self.memory_retriever._manager = manager
         self.context_manager.memory_manager = manager
+
+    def clear_memory(self) -> "MemoryWipeResult":
+        """Clear all of this agent's memory. Never raises; read ``ok``.
+
+        Empties the Markdown memory files (when ``memory_dir=`` is on), then,
+        even if one failed, deletes every session summary in the memory
+        manager's store: with the default store, those of every session of
+        this project. Each part is confirmed by reading it back. The
+        conversation is not touched. No backup is kept. Behind ``/memory
+        clear``; design ``file-based-memory.md`` §4.6.
+        """
+        from .memory.models import MemoryWipeResult
+
+        cleared: List[str] = []
+        failed: List[str] = []
+        if self.memory_files is not None:
+            cleared, failed = self.memory_files.clear()
+        try:
+            summaries = self.memory_manager.clear_all_session_summaries() is True
+        except Exception:
+            # A host's own manager; ``MemoryManager`` itself does not raise.
+            _logger.warning("clearing session summaries failed", exc_info=True)
+            summaries = False
+        if not summaries:
+            failed.append("session summaries")
+        return MemoryWipeResult(tuple(cleared), summaries, tuple(failed))
 
     def _load_project_instructions(self) -> Optional[str]:
         # Implementation lives in :mod:`agentao.prompts.helpers`. Kept as a
@@ -1742,9 +1743,6 @@ class Agentao:
                     self._built_mcp_manager = None
                     if self.mcp_manager is mcp_manager:
                         self.mcp_manager = None
-                # The memory stores hold no connection between calls on a file backing,
-                # but a transient ``:memory:`` store does, and a host that is done with an
-                # agent should not have to wait for the collector to get it back.
                 memory_manager = self._built_memory_manager
                 if memory_manager is not None:
                     try:
@@ -1916,7 +1914,7 @@ class Agentao:
         this method stays as a thin entry point so existing callers and
         tests keep working unchanged.
 
-        Active-skill bodies, todos, dynamic recall and the plan prompt are
+        Active-skill bodies, todos and the plan prompt are
         **not** in the returned string; they ride the request-only tail built
         by :meth:`_build_volatile_tail`. The available-skills *catalogue* is
         here — it lists active skills too, so an activation does not change it.
@@ -1926,19 +1924,13 @@ class Agentao:
     def _build_volatile_tail(self) -> str:
         """Build the request-only volatile tail, or ``""`` when empty.
 
-        One ``<system-reminder>`` block carrying active-skill bodies, todos,
-        dynamic recall and the plan prompt. The chat loop appends it to the
+        One ``<system-reminder>`` block carrying active-skill bodies, todos
+        and the plan prompt. The chat loop appends it to the
         *outgoing request* as a trailing ``user`` message and never to
         ``self.messages`` — see
         :meth:`agentao.prompts.SystemPromptBuilder.build_volatile_tail`.
         """
         return SystemPromptBuilder(self).build_volatile_tail()
-
-    def _extract_context_hints(self) -> List[str]:
-        # Implementation lives in :mod:`agentao.prompts.helpers`. Kept as a
-        # thin facade so ``SystemPromptBuilder`` and tests that call this
-        # as an agent method keep working.
-        return extract_context_hints(self.messages)
 
     @property
     def compaction_coordinator(self) -> "CompactionCoordinator":
@@ -2242,7 +2234,7 @@ class Agentao:
             ] + self.messages
             # The volatile tail is part of what the next request costs, so it
             # gets its own bucket. Leaving it out would report the
-            # skills/todos/recall tokens as having vanished when 0a moved them
+            # skills/todos tokens as having vanished when 0a moved them
             # out of the system prompt — they did not, they moved messages.
             tail_text = self._build_volatile_tail()
             bd_full = self.context_manager.estimate_tokens_breakdown(
@@ -2254,7 +2246,6 @@ class Agentao:
                 "system": 0, "messages": 0, "tail": 0, "tools": 0, "total": 0,
             }
         stats["token_breakdown"] = bd_full
-        memory_count = len(self.memory_manager.get_all_entries())
 
         if not self.messages:
             summary = "No conversation history\n"
@@ -2268,7 +2259,9 @@ class Agentao:
             else f"Temperature: {self.llm.temperature}\n"
         )
         summary += f"Active skills: {len(self.skill_manager.get_active_skills())}\n"
-        summary += f"Saved memories: {memory_count}\n"
+        if self.memory_files is not None:
+            files = ", ".join(f"{p.name} {state}" for p, state in self.memory_files.describe())
+            summary += f"Memory files: {files}\n"
         todos = self.todo_tool.get_todos()
         if todos:
             done = sum(1 for t in todos if t["status"] == "completed")

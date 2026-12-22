@@ -15,7 +15,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, List, Optional, Set
+from typing import Any, Iterable, List, Optional, Set, Tuple
 from xml.sax.saxutils import escape
 
 from .summaries import _make_private_dirs, is_default_filesystem, project_stem
@@ -267,6 +267,68 @@ class MemoryFiles:
                 if fd != -1:
                     os.close(fd)
         return self._filesystem.read_partial(path, MEMORY_FILE_MAX_BYTES + _REDACT_MARGIN_BYTES)
+
+    def describe(self) -> List[Tuple[Path, str]]:
+        """Each file's path and its size or state, for people.
+
+        Opens each file: one that exists but cannot be read, and so is not in
+        the prompt, must not be described by its size alone.
+        """
+        result: List[Tuple[Path, str]] = []
+        for path in self.paths():
+            try:
+                if self.local and os.path.islink(path):
+                    state = "symbolic link, not read"
+                elif self.local:
+                    with open(path, "rb") as fh:
+                        state = f"{os.fstat(fh.fileno()).st_size:,} bytes"
+                else:
+                    self._filesystem.read_partial(path, 1)
+                    state = f"{self._filesystem.stat(path).size:,} bytes"
+            except FileNotFoundError:
+                state = "not created yet"
+            except Exception as exc:
+                state = f"unreadable ({type(exc).__name__})"
+            result.append((path, state))
+        return result
+
+    # ------------------------------------------------------------------
+    # Clearing
+    # ------------------------------------------------------------------
+
+    def clear(self) -> Tuple[List[str], List[str]]:
+        """Empty each existing file. Returns ``(cleared, not cleared)`` paths.
+
+        Through the agent's ``FileSystem``, and confirmed by reading the file
+        back. A missing file is in neither list and is not created. A symbolic
+        link is not written through, so it is reported as not cleared. Never
+        raises; ``agentao.log`` has the reason for each failure.
+        """
+        from ..capabilities.filesystem import LocalFileSystem
+
+        fs = self._filesystem if self._filesystem is not None else LocalFileSystem()
+        cleared: List[str] = []
+        failed: List[str] = []
+        for path in self.paths():
+            try:
+                if self.local and os.path.islink(path):
+                    raise OSError("the memory file is a symbolic link")
+                try:
+                    fs.read_partial(path, 1)
+                except FileNotFoundError:
+                    continue
+                fs.write_text(path, "")
+                if fs.read_partial(path, 1):
+                    raise OSError("the memory file is not empty after the clear")
+            except Exception as exc:
+                logger.warning(
+                    "clearing memory file %s failed (%s: %s)",
+                    path, type(exc).__name__, exc,
+                )
+                failed.append(str(path))
+            else:
+                cleared.append(str(path))
+        return cleared, failed
 
     # ------------------------------------------------------------------
     # Prompt

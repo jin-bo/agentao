@@ -1,8 +1,9 @@
 """``/clear`` and ``/new`` — end the current session and start a fresh one.
 
-The two differ in exactly one respect: ``/clear`` also wipes persistent
-memories and session summaries, ``/new`` preserves them. They were
-previously two inline blocks in ``run_loop`` whose reset sequences were
+The two differ in exactly one respect: ``/clear`` also deletes the project's
+session summaries, ``/new`` keeps them. Neither touches the long-term memory
+files; only ``/memory clear`` does (design ``file-based-memory.md`` §4.6). They
+were previously two inline blocks in ``run_loop`` whose reset sequences were
 byte-identical apart from that pair of calls — so any future change to
 what "reset" means had to be made twice, correctly, to keep them in step.
 One implementation, one flag.
@@ -14,8 +15,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ...permissions import PermissionMode
-from .._globals import console
-from .._utils import MEMORY_WIPE_RACE_NOTE, refuse_arguments, wipe_all_memories
+from .._globals import console, logger
+from .._utils import refuse_arguments
 
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
@@ -23,14 +24,29 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class _ResetOutcome:
-    # Parts of the memory wipe still in place (``/clear`` only).
-    not_cleared: list[str]
+    # Whether the session summaries were confirmed deleted (``/clear`` only).
+    summaries_cleared: bool
     # Background agents still pending or running, now detached from the
     # conversation: they finish, but report only through ``/agents``.
     detached_agents: int
 
 
-def _reset_session(cli: AgentaoCLI, *, clear_memories: bool) -> _ResetOutcome:
+def _clear_summaries(cli: AgentaoCLI) -> bool:
+    """Delete the project's session summaries. True only when confirmed.
+
+    Never raises: ``/clear`` calls this mid-reset, and a raise there would
+    abandon the reset after the history is gone but before the permission mode
+    is restored. The answer is compared with ``True``: a custom runtime's
+    manager may answer with something else.
+    """
+    try:
+        return cli.agent.memory_manager.clear_all_session_summaries() is True
+    except Exception:
+        logger.warning("clearing session summaries failed", exc_info=True)
+        return False
+
+
+def _reset_session(cli: AgentaoCLI, *, clear_summaries: bool) -> _ResetOutcome:
     """Close the current session and open a new one.
 
     Order matters: ``on_session_end`` must run against the *old* session id
@@ -65,9 +81,7 @@ def _reset_session(cli: AgentaoCLI, *, clear_memories: bool) -> _ResetOutcome:
     # here, after the session has already been reset.
     bg_store = getattr(cli.agent, "bg_store", None)
     detached_agents = 0 if bg_store is None else bg_store.count_in_flight()
-    not_cleared: list[str] = []
-    if clear_memories:
-        _, _, not_cleared = wipe_all_memories(cli.agent.memory_manager)
+    summaries_cleared = clear_summaries and _clear_summaries(cli)
 
     cli._staged_images = []
     cli.last_response = None
@@ -77,70 +91,56 @@ def _reset_session(cli: AgentaoCLI, *, clear_memories: bool) -> _ResetOutcome:
     cli._apply_mode(PermissionMode.WORKSPACE_WRITE, cause="cli-reset")
     cli.on_session_start(source="clear")
     return _ResetOutcome(
-        not_cleared=not_cleared,
+        summaries_cleared=summaries_cleared,
         detached_agents=detached_agents,
     )
 
 
-def _print_detached(count: int, *, memories_wiped: bool) -> None:
-    """Report the background agents that outlived the reset.
-
-    ``memories_wiped`` adds the part ``/clear`` in particular cannot promise —
-    see ``_utils.MEMORY_WIPE_RACE_NOTE``, which ``/memory clear`` prints for
-    the same reason. ``/new`` keeps memories, so there the sentence would name
-    a loss that did not happen; and a ``/clear`` whose wipe *failed* passes
-    ``False`` too, because the caller has just said those memories are still
-    there and "the wipe holds as of now" would contradict it.
-    """
+def _print_detached(count: int) -> None:
+    """Report the background agents that outlived the reset."""
     if not count:
         return
     console.print(
         f"[warning]{count} background agent(s) still running from the previous "
         f"session. They will not report into this one — check /agents --all once they finish.[/warning]"
     )
-    if memories_wiped:
-        console.print(f"[warning]One of them {MEMORY_WIPE_RACE_NOTE}[/warning]")
 
 
 def handle_clear_command(cli: AgentaoCLI, args: str = "") -> None:
-    """Handle /clear — reset the session *and* drop all memories."""
+    """Handle /clear — reset the session and delete the session summaries."""
     # ``/clear all`` is a documented alias (``help_text.py``).
     if refuse_arguments(args, "/clear takes no arguments; nothing was cleared. To reset "
-                              "the session and keep memories, use /new.", allowed=("all",)):
+                              "the session and keep its summaries, use /new.", allowed=("all",)):
         return
     from .trust import confirm_session_switch
     if not confirm_session_switch(cli):
         return
-    outcome = _reset_session(cli, clear_memories=True)
-    if outcome.not_cleared:
+    outcome = _reset_session(cli, clear_summaries=True)
+    if not outcome.summaries_cleared:
         console.print(
-            f"\n[error]Session reset, but these could not be cleared: "
-            f"{', '.join(outcome.not_cleared)}. They will still reach the next "
-            f"prompt. See agentao.log.[/error]"
+            "\n[error]Session reset, but the session summaries could not be "
+            "cleared. They may still reach the next prompt. See agentao.log.[/error]"
         )
     else:
-        console.print("\n[success]Session and all memories cleared.[/success]")
-    _print_detached(
-        outcome.detached_agents,
-        # Only when the wipe actually landed: with ``memories`` in
-        # ``not_cleared`` the message above has already said they are still
-        # in place, and promising a wipe "as of now" would contradict it.
-        memories_wiped="memories" not in outcome.not_cleared,
-    )
+        console.print(
+            "\n[success]Session and session summaries cleared. Long-term memory "
+            "is kept; /memory clear clears it.[/success]"
+        )
+    _print_detached(outcome.detached_agents)
     console.print("[info]Permission mode reset to workspace-write.[/info]\n")
 
 
 def handle_new_command(cli: AgentaoCLI, args: str = "") -> None:
-    """Handle /new — reset the session, keep long-term memories."""
+    """Handle /new — reset the session, keep all memory."""
     if refuse_arguments(args, "/new takes no arguments; the session was not reset."):
         return
     from .trust import confirm_session_switch
     if not confirm_session_switch(cli):
         return
-    outcome = _reset_session(cli, clear_memories=False)
+    outcome = _reset_session(cli, clear_summaries=False)
     console.print(
-        "\n[success]New session started. Long-term memories and earlier "
+        "\n[success]New session started. Long-term memory and earlier "
         "session summaries preserved.[/success]"
     )
-    _print_detached(outcome.detached_agents, memories_wiped=False)
+    _print_detached(outcome.detached_agents)
     console.print("[info]Permission mode reset to workspace-write.[/info]\n")

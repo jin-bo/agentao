@@ -144,7 +144,7 @@ Four host→Agentao injection slots cover every IO surface tools touch. Replace 
 | `filesystem` | `FileSystem` | `LocalFileSystem` | Tool registration → `tool.filesystem` on every file/search tool |
 | `shell` | `ShellExecutor` | `LocalShellExecutor` | Tool registration → `tool.shell` on the shell tool |
 | `mcp_registry` | `MCPRegistry` | `None`: reads `<wd>/.agentao/mcp.json` and `~/.agentao/mcp.json`, the same files as the factory's `FileBackedMCPRegistry` | `Agentao.__init__` reads `list_servers()` once during MCP init |
-| `memory_manager` (wraps `MemoryStore`) | `MemoryStore` | `SQLiteMemoryStore` under `<wd>/.agentao/memory.db` | Held on `agent._memory_manager`; the `save_memory` tool delegates here |
+| `memory_manager` (wraps `MemoryStore`) | `MemoryStore` | An in-memory store; with `memory_dir=`, a project JSONL file | Held on `agent.memory_manager`; compaction saves session summaries here. Only the three summary methods are called |
 
 ```python
 from agentao import Agentao
@@ -178,7 +178,7 @@ Inject pre-built managers when you don't want Agentao to construct them from def
 
 | Param | Replaces |
 |-------|----------|
-| `memory_manager` | The default `MemoryManager` opening `<wd>/.agentao/memory.db`. Yours to close: `agent.close()` leaves it open |
+| `memory_manager` | The default `MemoryManager`, which keeps session summaries in memory, or in a project JSONL file with `memory_dir=`. Yours to close: `agent.close()` leaves it open |
 | `skill_manager` | The bundled-skill auto-discovery scan |
 | `mcp_manager` | `.agentao/mcp.json` discovery + lifecycle. Yours to disconnect: `agent.close()` leaves it connected. **Mutually exclusive with `extra_mcp_servers=` and `mcp_registry=`** |
 | `mcp_registry` | `load_mcp_config(...)` source. Use `InMemoryMCPRegistry` for programmatic registration. **Mutually exclusive with `mcp_manager=`** |
@@ -320,8 +320,8 @@ What it does, in order ([`embedding/factory.py`](https://github.com/jin-bo/agent
 | 5 | Reads `~/.agentao/permissions.json` and builds `PermissionEngine(project_root=wd, user_root=~/.agentao)` with its rules. Its `shell` block picks the shell executor | **Fails closed**: a file that exists but is unreadable or invalid raises `PermissionConfigError`. Dropping it would turn a `deny` rule into an ask, or into no prompt at all for an `mcp_*` tool. `<wd>/.agentao/permissions.json` is never loaded, only warned about |
 | 6 | Wires the opt-in subsystems: `BackgroundTaskStore(persistence_dir=wd)`, `SandboxPolicy(project_root=wd)`, `replay_config` from the `replay` block of those settings, and `enable_builtin_agents` from step 2 | A malformed replay block means no replay |
 | 7 | Uses `FileBackedMCPRegistry(project_root=<project root>, user_root=~/.agentao, project_trust=<step 1a>)` unless you pass `mcp_registry=` or `mcp_manager=` | — |
-| 8 | Opens memory: the project store at `<wd>/.agentao/memory.db` and the user store at `~/.agentao/memory.db`. Turns on the Markdown memory files at `~/.agentao/memory/` (unless you pass `memory_manager=`, your own `filesystem=` or `memory_dir=`) and creates that directory and `projects/` with mode `0700`. Session summaries go to the project's `.sessions.jsonl` under the same root, created at the first summary. When step 5 built the engine, it allows writes to the two memory files ([5.5](/en/part-5/5-memory#markdown-memory-files)) | The project store falls back to an in-memory database. If the user store cannot be opened, the session has none: existing user memories are not read, and a new user-scope write is saved to the project store, with a log entry ([5.5](/en/part-5/5-memory#graceful-degradation)) |
-| 9 | Calls `Agentao(...)` with all of the above as explicit keywords. **Your overrides win** over everything discovered | If construction raises, the factory closes the memory stores it opened |
+| 8 | Sets up memory. Turns on the Markdown memory files at `~/.agentao/memory/` (unless you pass `memory_manager=`, your own `filesystem=` or `memory_dir=`) and creates that directory and `projects/` with mode `0700`. Session summaries go to the project's `.sessions.jsonl` under the same root, created at the first summary. When step 5 built the engine, it allows writes to the two memory files ([5.5](/en/part-5/5-memory#markdown-memory-files)) | A directory that cannot be created logs a warning, and the session goes on ([5.5](/en/part-5/5-memory#a-store-that-cannot-be-read)) |
+| 9 | Calls `Agentao(...)` with all of the above as explicit keywords. **Your overrides win** over everything discovered | If construction raises, the factory closes the memory manager it built |
 
 An explicit `None` for `bg_store`, `sandbox_policy` or `replay_config` disables that subsystem. `permission_mode=` is applied to the engine from step 5, so the user's rules stay. The CLI and ACP `session/new` build their agents through this factory.
 
@@ -331,7 +331,7 @@ An explicit `None` for `bg_store`, `sandbox_policy` or `replay_config` disables 
 |---------|-------|-------------------|
 | `project_instructions=None` | `<wd>/AGENTAO.md` | `project_instructions=` |
 | `skill_manager=None` | `~/.agentao/skills/`, `<wd>/.agentao/skills/`, `<wd>/skills/`, `<wd>/.agentao/skills_config.json`. It also copies the bundled skills into `~/.agentao/skills/` on first run | `skill_manager=` |
-| `memory_manager=None` | Opens `<wd>/.agentao/memory.db` (project scope only) | `memory_manager=` |
+| `memory_manager=None` | Keeps session summaries in memory; opens no file | `memory_manager=`, `memory_dir=` |
 | `mcp_registry=None` | `<wd>/.agentao/mcp.json` and `~/.agentao/mcp.json` | `mcp_registry=` or `mcp_manager=` |
 | `logger=None` (with `llm_client=None`) | Creates and writes `<wd>/agentao.log` | `logger=` or `llm_client=` ([6.6](/en/part-6/6-observability#take-over-agentao-s-logger)) |
 

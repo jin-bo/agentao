@@ -31,7 +31,7 @@ Canonical EN ↔ ZH terms used in this guide. If you find a translation that doe
 | Event | 事件 | One `AgentEvent` emitted during a turn (TURN_START, TOOL_START, LLM_TEXT, …) |
 | Permission engine | 权限引擎 | `PermissionEngine` — decides allow / deny / ask per tool call |
 | Permission mode | 权限模式 | `READ_ONLY` / `WORKSPACE_WRITE` / `FULL_ACCESS` / `PLAN` presets |
-| Memory | 记忆 | Persistent notes stored in SQLite (project + user scopes) |
+| Memory | 记忆 | Long-term notes in Markdown files (one for the user, one per project), and session summaries |
 | Memory scope | 记忆作用域 | `project` (inside `working_directory`) vs `user` (`~/.agentao/`) |
 | MCP | MCP / Model Context Protocol | Third-party tool server protocol (stdio / Streamable HTTP / SSE) |
 | Sandbox | 沙箱 | macOS `sandbox-exec` profile wrapping the shell tool |
@@ -106,7 +106,7 @@ Full reference in [Part 4.2](/en/part-4/2-agent-events). This table fixes the tr
 | `CONTEXT_COMPRESSED` | 上下文压缩 |
 | `SESSION_SUMMARY_WRITTEN` | 会话摘要写入 |
 | `SKILL_ACTIVATED` / `SKILL_DEACTIVATED` | Skill 激活 / 停用 |
-| `MEMORY_WRITE` / `MEMORY_DELETE` / `MEMORY_CLEARED` | Memory 写入 / 删除 / 清空 |
+| `MEMORY_CLEARED` | Memory 清空 (`MEMORY_WRITE` / `MEMORY_DELETE`: not emitted since 0.6.0) |
 | `MODEL_CHANGED` | 模型切换 |
 | `PERMISSION_MODE_CHANGED` / `READONLY_MODE_CHANGED` | 权限模式切换 / 只读模式切换 |
 | `PLUGIN_HOOK_FIRED` | Plugin hook 触发 |

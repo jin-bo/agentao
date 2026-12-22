@@ -7,12 +7,10 @@ Two leaks, both in the shared reset path (``cli/commands/reset.py``):
    (``runtime/chat_loop/_runner.py::_inject_background_notifications``), and
    nothing on the reset path touched the queue — so a task launched before a
    reset reported, result preview included, into the conversation after it.
-2. **A failed memory wipe reported as success.** ``clear_all_session_summaries``
-   swallows its error and answers 0, the same 0 as "nothing to delete", and
-   ``/clear`` printed "all memories cleared" regardless. A surviving summary is
+2. **A failed summary deletion reported as success.** A surviving summary is
    not inert: ``get_cross_session_tail`` puts it back in the next prompt. And a
-   raise from ``MemoryManager.clear()`` abandoned the reset half-way, after the
-   history was gone but before the permission mode was restored.
+   raise in the middle would abandon the reset after the history is gone but
+   before the permission mode is restored.
 """
 
 from __future__ import annotations
@@ -184,64 +182,8 @@ def test_clear_history_stops_old_tasks_reaching_the_next_turn(tmp_path, bg_store
 # ── the memory wipe: never report a failure as success ──────────────────────
 
 
-def _manager(tmp_path):
-    from agentao.memory import MemoryManager, SQLiteMemoryStore
-
-    return MemoryManager(
-        project_store=SQLiteMemoryStore.open_or_memory(tmp_path / "memory.db"),
-    )
-
-
 def _raise(*_a, **_k):
     raise RuntimeError("database is locked")
-
-
-def test_wipe_reports_nothing_left_on_success(tmp_path):
-    from agentao.cli._utils import wipe_all_memories
-
-    mgr = _manager(tmp_path)
-    mgr.save_session_summary("s", tokens_before=1, messages_summarized=1)
-
-    _, summaries, not_cleared = wipe_all_memories(mgr)
-
-    assert summaries == 1
-    assert not_cleared == []
-
-
-def test_wipe_names_summaries_that_survived_a_failed_delete(tmp_path, monkeypatch):
-    from agentao.cli._utils import wipe_all_memories
-
-    mgr = _manager(tmp_path)
-    mgr.save_session_summary("survivor", tokens_before=1, messages_summarized=1)
-    monkeypatch.setattr(mgr.project_store, "clear_session_summaries", _raise)
-
-    _, summaries, not_cleared = wipe_all_memories(mgr)
-
-    # The return count cannot tell this apart from "nothing to delete".
-    assert summaries == 0
-    assert not_cleared == ["session summaries"]
-    mgr.archive_session()
-    assert "survivor" in mgr.get_cross_session_tail()  # why it matters
-
-
-def test_wipe_still_clears_summaries_when_memories_raise(tmp_path, monkeypatch):
-    from agentao.cli._utils import wipe_all_memories
-
-    mgr = _manager(tmp_path)
-    mgr.save_session_summary("s", tokens_before=1, messages_summarized=1)
-    monkeypatch.setattr(mgr, "clear", _raise)
-
-    _, _, not_cleared = wipe_all_memories(mgr)
-
-    assert not_cleared == ["memories"]
-    assert mgr.session_summaries_remain() is False
-
-
-def test_an_unreadable_store_cannot_confirm_the_summaries_are_gone(tmp_path, monkeypatch):
-    mgr = _manager(tmp_path)
-    monkeypatch.setattr(mgr.project_store, "list_session_summaries", _raise)
-
-    assert mgr.session_summaries_remain() is True
 
 
 # ── the commands, through the real CLI ──────────────────────────────────────
@@ -251,9 +193,8 @@ def test_an_unreadable_store_cannot_confirm_the_summaries_are_gone(tmp_path, mon
 def cli(tmp_path, monkeypatch):
     """A real AgentaoCLI rooted in ``tmp_path``.
 
-    HOME is redirected for the reason ``tests/test_clear_resets_confirm.py``
-    spells out: ``/clear`` reaches ``MemoryManager.clear()``, which also clears
-    the *user* store at ``~/.agentao/memory.db``.
+    HOME is redirected because ``/clear`` deletes the session summaries under
+    ``~/.agentao/memory/``.
     """
     home = tmp_path / "home"
     home.mkdir()
@@ -278,15 +219,10 @@ def output(monkeypatch):
     return rec
 
 
-def test_fixture_isolates_the_user_memory_store(cli, tmp_path):
-    user_store = cli.agent.memory_manager.user_store
-    assert user_store is not None
-    assert str(tmp_path) in str(user_store.db_path)
-
-
 def test_clear_does_not_claim_success_when_summaries_survive(cli, output, monkeypatch):
     from agentao.cli.commands import handle_clear_command
 
+    cli._apply_mode(PermissionMode.FULL_ACCESS)
     mgr = cli.agent.memory_manager
     mgr.save_session_summary("survivor", tokens_before=1, messages_summarized=1)
     monkeypatch.setattr(mgr.summary_store, "clear_session_summaries", _raise)
@@ -294,21 +230,10 @@ def test_clear_does_not_claim_success_when_summaries_survive(cli, output, monkey
     handle_clear_command(cli, "")
 
     text = output.export_text()
-    assert "all memories cleared" not in text
-    assert "could not be cleared: session summaries" in text
-
-
-def test_clear_finishes_the_reset_when_the_memory_wipe_raises(cli, output, monkeypatch):
-    from agentao.cli.commands import handle_clear_command
-
-    cli._apply_mode(PermissionMode.FULL_ACCESS)
-    monkeypatch.setattr(cli.agent.memory_manager, "clear", _raise)
-
-    handle_clear_command(cli, "")
-
+    assert "summaries cleared" not in text
+    assert "session summaries could not be cleared" in text
     assert cli.current_mode == PermissionMode.WORKSPACE_WRITE
     assert cli.current_session_id is not None  # on_session_start ran
-    assert "could not be cleared: memories" in output.export_text()
 
 
 @pytest.mark.parametrize("handler_name", ["handle_clear_command", "handle_new_command"])
@@ -324,98 +249,6 @@ def test_reset_warns_about_agents_that_will_now_finish_silently(cli, output, han
     assert "1 background agent(s) still running" in output.export_text()
     bg_store.update("worker-1", status="completed", result="late")
     assert bg_store.drain_notifications() == []
-
-
-@pytest.mark.parametrize(
-    "handler_name, warns", [("handle_clear_command", True), ("handle_new_command", False)],
-)
-def test_only_clear_says_a_running_agent_can_still_write_memory(
-    cli, output, handler_name, warns
-):
-    """The memory sentence belongs to ``/clear`` alone (#234).
-
-    A background sub-agent's ``save_memory`` writes through the *parent's*
-    manager (#260), so a wipe is true when it runs and not a moment longer.
-    ``/new`` keeps memories, so the same sentence there would name a loss that
-    did not happen — which is why ``_print_detached`` takes the flag rather
-    than carrying the sentence for both callers.
-
-    Long-term memory only: since #234 a sub-agent's compaction writes to a
-    transient store of its own, so no summary can come back either way.
-    """
-    from agentao.cli import commands
-
-    bg_store = cli.agent.bg_store
-    bg_store.register("worker-1", "worker", "task")
-    bg_store.mark_running("worker-1")
-
-    getattr(commands, handler_name)(cli, "")
-
-    text = output.export_text()
-    assert "1 background agent(s) still running" in text
-    assert ("can still save a long-term memory" in text) is warns
-
-
-def test_a_failed_wipe_does_not_also_promise_it_held_as_of_now(
-    cli, output, monkeypatch
-):
-    """The two sentences cannot both be true (#234 follow-up).
-
-    ``/clear`` reports the memories it could *not* clear; adding "the wipe
-    holds as of now" underneath it names a wipe that did not happen. The
-    detached-agent line itself still belongs there — those agents really are
-    detached.
-    """
-    from agentao.cli.commands import handle_clear_command
-
-    bg_store = cli.agent.bg_store
-    bg_store.register("worker-1", "worker", "task")
-    bg_store.mark_running("worker-1")
-    monkeypatch.setattr(cli.agent.memory_manager, "clear", _raise)
-
-    handle_clear_command(cli, "")
-
-    text = output.export_text()
-    assert "could not be cleared: memories" in text
-    assert "1 background agent(s) still running" in text
-    assert "can still save a long-term memory" not in text
-
-
-def test_memory_clear_carries_the_same_caveat_as_clear(cli, tmp_path, monkeypatch):
-    """``/memory clear`` runs the identical ``wipe_all_memories`` (#234).
-
-    Same wipe, same exposure: a running sub-agent's ``save_memory`` writes
-    through the *parent's* manager (#260). Only ``/clear`` used to say so,
-    which made the quieter surface the more reassuring one.
-    """
-    from agentao.cli.commands_ext import memory as mem_mod
-
-    rec = Console(record=True, width=200)
-    monkeypatch.setattr(mem_mod, "console", rec)
-    monkeypatch.setattr(mem_mod.Confirm, "ask", lambda *a, **k: True)
-
-    bg_store = cli.agent.bg_store
-    bg_store.register("worker-1", "worker", "task")
-    bg_store.mark_running("worker-1")
-
-    mem_mod.show_memories(cli, "clear")
-
-    text = rec.export_text()
-    assert "Successfully cleared" in text
-    assert "1 background agent(s) still running" in text
-    assert "can still save a long-term memory" in text
-
-
-def test_memory_clear_is_silent_when_nothing_is_running(cli, monkeypatch):
-    from agentao.cli.commands_ext import memory as mem_mod
-
-    rec = Console(record=True, width=200)
-    monkeypatch.setattr(mem_mod, "console", rec)
-    monkeypatch.setattr(mem_mod.Confirm, "ask", lambda *a, **k: True)
-
-    mem_mod.show_memories(cli, "clear")
-
-    assert "can still save a long-term memory" not in rec.export_text()
 
 
 def test_new_without_background_agents_prints_no_warning(cli, output):
@@ -485,93 +318,7 @@ def test_reset_tolerates_a_runtime_without_bg_store():
             self.mode = mode
 
     cli = _Cli()
-    outcome = _reset_session(cli, clear_memories=False)
+    outcome = _reset_session(cli, clear_summaries=False)
 
     assert outcome.detached_agents == 0
     assert cli.started == "clear"
-
-
-def test_a_manager_that_cannot_be_wiped_here_is_reported_unwiped():
-    """The CLI's factory contract requires *a* ``memory_manager``, not a
-    ``MemoryManager`` (``app.py::_REQUIRED_AGENT_ATTRS``). Since #235 the wipe
-    has exactly one implementation — ``MemoryManager.wipe_all`` — so an object
-    without it cannot be wiped here. It is reported as both parts still in
-    place rather than raising into the middle of ``/clear``; the reason goes
-    to ``agentao.log``."""
-    from agentao.cli._utils import wipe_all_memories
-
-    class _Mgr:
-        def clear(self):
-            return 2
-
-        def clear_all_session_summaries(self):
-            return 0
-
-    assert wipe_all_memories(_Mgr()) == (0, 0, ["memories", "session summaries"])
-
-
-def test_a_wipe_all_that_raises_does_not_propagate():
-    """``/clear`` calls this after ``clear_history()`` and before the
-    permission mode is restored, so the promise is never-raises even when the
-    manager is a host's own."""
-    from agentao.cli._utils import wipe_all_memories
-
-    class _Mgr:
-        def wipe_all(self):
-            raise RuntimeError("host manager bug")
-
-    assert wipe_all_memories(_Mgr()) == (0, 0, ["memories", "session summaries"])
-
-
-def test_an_object_that_merely_answers_wipe_all_does_not_get_believed():
-    """The one fail-*open* misreading available here (#235).
-
-    ``MagicMock`` answers every attribute, so ``mgr.wipe_all()`` "succeeds"
-    and its ``not_cleared`` iterates empty — which both commands print as a
-    successful wipe, with nothing cleared. The shim type-checks the three
-    fields instead, so the counts are never believed."""
-    from unittest.mock import MagicMock
-
-    from agentao.cli._utils import wipe_all_memories
-
-    memories, summaries, not_cleared = wipe_all_memories(MagicMock())
-
-    assert (memories, summaries) == (0, 0)
-    assert not_cleared == ["memories", "session summaries"]
-
-
-def test_a_wipe_all_returning_the_wrong_shape_is_not_believed():
-    """Same gate, with a plausible host result instead of a mock."""
-    from agentao.cli._utils import wipe_all_memories
-
-    class _Result:
-        memories_cleared = "3"          # str, not int
-        summaries_cleared = 1
-        not_cleared = ()
-
-    class _Mgr:
-        def wipe_all(self):
-            return _Result()
-
-    assert wipe_all_memories(_Mgr()) == (0, 0, ["memories", "session summaries"])
-
-
-def test_a_partial_clear_still_invalidates_the_recall_index(tmp_path, monkeypatch):
-    """Project rows committed before the user store raised: the retriever only
-    rebuilds on a version change, so the bump must happen anyway."""
-    from agentao.memory import MemoryManager, SQLiteMemoryStore
-    from agentao.memory.models import SaveMemoryRequest
-
-    mgr = MemoryManager(
-        project_store=SQLiteMemoryStore.open_or_memory(tmp_path / "p.db"),
-        user_store=SQLiteMemoryStore.open_or_memory(tmp_path / "u.db"),
-    )
-    mgr.upsert(SaveMemoryRequest(key="k", value="v", tags=[], scope="project"))
-    before = mgr.write_version
-    monkeypatch.setattr(mgr.user_store, "clear_memories", _raise)
-
-    with pytest.raises(RuntimeError):
-        mgr.clear()
-
-    assert mgr.write_version > before
-    assert mgr.get_all_entries(scope="project") == []

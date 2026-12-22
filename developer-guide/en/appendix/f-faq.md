@@ -78,10 +78,7 @@ agent.memory.clear(scope="project")
 
 ### Memory bleeds across tenants
 
-Classic multi-tenant trap. You mounted `~/.agentao/memory.db` user scope across tenants. Either:
-
-- Pin per-tenant working directory AND disable user scope, or
-- Key user-scope memories by `tenant_id+user_id`
+Classic multi-tenant trap. Agents built with the factory's defaults share `~/.agentao/memory/user.md`, and tenants under one project root share its files. Inject a `memory_manager=` per tenant, and a per-tenant `memory_dir=` if they need long-term memory.
 
 See [6.4](/en/part-6/4-multi-tenant-fs).
 

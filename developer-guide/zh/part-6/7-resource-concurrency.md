@@ -223,7 +223,6 @@ def on_event(ev):
 |------|-------|
 | Agent 核心 + tool registry | 3-5 MB |
 | 对话历史（上下文满） | 0.5-2 MB |
-| Memory DB（打开的 SQLite） | < 1 MB |
 | MCP 子进程（stdio 连接） | 50-200 MB（各子进程自己） |
 
 **估算公式**：`总内存 ≈ 会话数 × 10 MB + MCP 数 × 100 MB`

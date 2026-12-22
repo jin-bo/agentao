@@ -24,10 +24,10 @@ factory that hands them to `Agentao(...)`:
 | `FileSystem` | `InMemoryFileSystem` | dict-backed, no real disk |
 | `ShellExecutor` | `AuditingShellExecutor` | logs every command, refuses `run_background` |
 | `MCPRegistry` | `RecordingMCPRegistry` | counts `list_servers()` reads |
-| `MemoryStore` | `DictMemoryStore` | full CRUD + soft-delete + review queue |
+| `MemoryStore` | `DictMemoryStore` | session summaries; the long-term methods are deprecated and not called |
 
 Each smoke test exercises one slot end-to-end (`read_file`,
-`run_shell_command`, `Agentao()` construction, `save_memory`) and asserts
+`run_shell_command`, `Agentao()` construction, a session summary) and asserts
 the adapter saw the call.
 
 ## Use in your project

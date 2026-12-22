@@ -98,7 +98,7 @@ First commands once the REPL is up:
 /model      Switch model on the current provider
 /mode       Switch permission mode (read-only · workspace-write · full-access)
 /plan       Enter plan mode (read-only thinking with .agentao/plan.md)
-/memory     Inspect persistent memory
+/memory     Show the long-term memory files
 /mcp list   MCP server status
 /exit       Leave cleanly (don't Ctrl+C)
 ```
@@ -127,7 +127,7 @@ How this compares with the Claude Agent SDK, the OpenAI Agents SDK and Strands �
 |---|---|---|
 | **Governance** | Tool confirmation, four permission modes, plan mode, macOS sandbox | [CLI ch. 3](developer-guide/en/cli/3-permissions-modes.md) · [ch. 4](developer-guide/en/cli/4-plan-mode.md) |
 | **Context** | Token tracking, LLM-summarized compaction, overflow recovery, file re-injection | [CLI ch. 7](developer-guide/en/cli/7-context-status.md) |
-| **Memory** | SQLite-backed persistent memory with two scopes (user / project), automatic recall, Chinese word segmentation (rjieba) | [CLI ch. 6](developer-guide/en/cli/6-memory.md) |
+| **Memory** | Long-term memory in Markdown files that you and the agent both edit (one for you, one per project), plus session summaries that carry across sessions | [CLI ch. 6](developer-guide/en/cli/6-memory.md) |
 | **Skills** | Auto-discovered from `skills/`, GitHub-installable (`agentao skill install owner/repo[:path][@ref]`), plus `/crystallize` workflow | [CLI ch. 5](developer-guide/en/cli/5-skills-crystallize.md) |
 | **Protocols** | MCP (stdio / Streamable HTTP / SSE) for tools · ACP (stdio JSON-RPC) for full agents · plugin lifecycle | [CLI ch. 8](developer-guide/en/cli/8-mcp-acp-plugins.md) |
 | **Sessions** | Saved after every turn · `/sessions` resume, rename and clone · `agentao --resume` | [CLI ch. 11](developer-guide/en/cli/11-sessions-agents.md) |
@@ -169,7 +169,7 @@ uv run --extra cli agentao
 ./run.sh
 
 # Tests (the same extras as CI)
-uv run --extra cli --extra web --extra i18n --extra playwright python -m pytest tests/
+uv run --extra cli --extra web --extra playwright python -m pytest tests/
 ```
 
 Contributor entry points:
@@ -188,7 +188,7 @@ Contributor entry points:
 
 1. **Minimalism (极简)** — `pip install agentao` and you're running. No databases, no cloud dependencies.
 2. **Transparency (透明)** — Reasoning chain on screen in real time. Every LLM call and tool call logged to `agentao.log`.
-3. **Integrity (完整)** — Context never silently dropped: LLM-summarized compaction, automatic memory recall, conversation continuity across restarts.
+3. **Integrity (完整)** — Context never silently dropped: LLM-summarized compaction, long-term memory in the prompt, conversation continuity across restarts.
 
 ---
 

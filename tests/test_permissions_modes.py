@@ -116,8 +116,6 @@ def test_full_access_allows_recoverable_shell(tmp_path, monkeypatch):
     pytest.param("write_file", {"path": "x"}, PermissionDecision.DENY, id="denies-write-file"),
     pytest.param("replace", {"path": "x", "old": "a", "new": "b"}, PermissionDecision.DENY,
                  id="denies-replace"),
-    pytest.param("save_memory", {"key": "k", "value": "v"}, PermissionDecision.DENY,
-                 id="denies-save-memory"),
     pytest.param("todo_write", {"todos": []}, PermissionDecision.DENY, id="denies-todo-write"),
     pytest.param("run_shell_command", {"command": "git diff HEAD"}, PermissionDecision.ALLOW,
                  id="allows-read-only-shell"),

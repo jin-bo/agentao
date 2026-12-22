@@ -1,4 +1,4 @@
-"""Context window management: compression, summarization, and memory recall."""
+"""Context window management: compression, and summarization."""
 
 import json
 import re
@@ -195,7 +195,7 @@ class PrepareRejected:
 class PreparedCompaction:
     """Everything ``commit_compaction`` needs, computed before summarizing.
 
-    Every field here has a reader in commit — the crystallize input, the two
+    Every field here has a reader in commit — the two
     counts in the boundary marker and ``_last_compact_stats``, the kept
     request and surviving half that are spliced into the result, and
     ``pre_tokens`` for the boundary marker and the session-summary row.
@@ -325,7 +325,7 @@ def _compose_detail(internal: Optional[str], decision: Optional[str]) -> Optiona
 
 
 class ContextManager:
-    """Manages context window size, compression, and memory recall."""
+    """Manages context window size, and compression."""
 
     DEFAULT_MAX_TOKENS = 256_000
     COMPRESSION_THRESHOLD = 0.80    # Full LLM compression at 80%
@@ -349,16 +349,14 @@ class ContextManager:
     MICROCOMPACT_PRESERVE_RECENT = 5  # Keep the most recent N tool results at full fidelity
     SUMMARY_END_MARKER = "--- END OF CONTEXT SUMMARY ---"  # Closes the summary block
 
-    def __init__(self, llm_client, memory_tool, max_tokens: int = DEFAULT_MAX_TOKENS, memory_manager=None):  # Optional[MemoryManager]
+    def __init__(self, llm_client, max_tokens: int = DEFAULT_MAX_TOKENS, memory_manager=None):  # Optional[MemoryManager]
         """Initialize ContextManager.
 
         Args:
             llm_client: LLMClient instance (borrowed from agent)
-            memory_tool: SaveMemoryTool instance (borrowed from agent)
             max_tokens: Maximum context window tokens (default 256K)
         """
         self.llm_client = llm_client
-        self.memory_tool = memory_tool
         self.max_tokens = max_tokens
         self.memory_manager = memory_manager
 
@@ -406,8 +404,8 @@ class ContextManager:
         # summary is inherited by every later turn.
         #
         # Recorded here rather than written to the agent directly: this class
-        # deliberately holds no agent reference (it borrows ``llm_client`` and
-        # ``memory_tool``). The compaction call sites in
+        # deliberately holds no agent reference (it borrows ``llm_client``).
+        # The compaction call sites in
         # ``runtime/chat_loop/_compaction.py`` own turn state and fold it in.
         self.last_summary_finish_reason_missing: bool = False
 
@@ -1342,13 +1340,11 @@ class ContextManager:
     # Compaction — the ``kind == "full"`` transform
     #
     # ``compress_messages`` used to do all of this in one call: the breaker
-    # short-circuit, the cut point, microcompaction of the surviving half, the
-    # crystallize write, summarization, failure counting, the session-summary
+    # short-circuit, the cut point, microcompaction of the surviving half,
+    # summarization, failure counting, the session-summary
     # write and message assembly. It comes apart because the host control
     # plane has to replace exactly one step — summarization — and because a
-    # cancelled compaction must leave **no** irreversible side effect behind,
-    # which the old order could not promise: crystallize ran before the
-    # summarizer.
+    # cancelled compaction must leave **no** irreversible side effect behind.
     #
     # The seam is prepare / commit, with the decision step between them.
     # Ownership: ``prepare`` and ``commit`` make no policy judgement at all
@@ -1431,7 +1427,7 @@ class ContextManager:
         """Everything up to — but not including — the summarization call.
 
         Pure computation plus one flag and one log line. Deliberately **no**
-        SQLite write and no touch of ``agent.messages``: those are exactly the
+        store write and no touch of ``agent.messages``: those are exactly the
         side effects a cancelled compaction must not have already caused, so
         they belong to :meth:`commit_compaction`.
 
@@ -1636,39 +1632,12 @@ class ContextManager:
         prep: "PreparedCompaction",
         summary: str,
     ) -> List[Dict[str, Any]]:
-        """The irreversible half: two SQLite writes and the new message list.
+        """The irreversible half: the summary write and the new message list.
 
         Everything here is reached only once a summary exists, so a
-        cancelled or failed compaction leaves the store untouched. That is a
-        deliberate change from the old ordering, where ``crystallize`` ran
-        *before* summarization and therefore wrote even when summarization
-        then returned nothing.
+        cancelled or failed compaction leaves the store untouched.
         """
         pre_tokens = prep.pre_tokens
-
-        # --- Step 4b: crystallize from raw user messages --------------------
-        # Runs on the authentic user text, never the LLM's narration of it —
-        # ``to_summarize`` is the pre-summary window. Best-effort: it must
-        # never break the compaction pipeline.
-        if self.memory_manager is not None:
-            try:
-                from .skills.provenance import marker_origins
-
-                # A ``user`` message carrying an MCP origin marker (a
-                # background sub-agent's result) holds server-written text,
-                # not the user's: a review item from it would reach a later
-                # session's prompt with no gate, as the summary below would.
-                # A kept copy is not read again: it would count as the user
-                # repeating themselves. A copy that the last rung made was
-                # never read at all, as that rung crystallizes nothing.
-                self.memory_manager.crystallize_user_messages(
-                    [
-                        m for m in prep.to_summarize
-                        if not marker_origins(m) and not is_kept_request(m)
-                    ]
-                )
-            except Exception:
-                pass
 
         # MCP skill content in the window (docs/design/mcp-skills.md): the
         # summary paraphrases it, so it says so — a restore reads the marker
@@ -2021,7 +1990,7 @@ class ContextManager:
 
         Handles ``kind == "full"`` only. Microcompaction and
         ``minimal_history`` do not come through here because they have
-        nothing to share with it: neither calls a summarizer, writes SQLite,
+        nothing to share with it: neither calls a summarizer, writes a summary,
         or touches the breaker counter. Forcing them through would make every
         field optional and buy no reuse.
 

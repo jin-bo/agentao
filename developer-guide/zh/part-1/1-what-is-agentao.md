@@ -25,7 +25,7 @@ agentao --acp --stdio
 
 - **内置工具** — 文件读 / 写 / 编辑、Shell、Web 抓取、搜索、glob/grep、MCP 桥接
 - **权限管控** — 规则引擎 + 危险操作前的人机确认
-- **持久化记忆** — SQLite 后端，项目级 + 用户级双作用域，跨会话保留
+- **持久化记忆** — agent 和用户都能编辑的 Markdown 文件，用户一份、每个项目一份，跨会话保留
 - **会话治理** — 对话压缩、`working_directory` 隔离、多实例友好
 - **两条嵌入路径** — Python 直接 import（最短），或 stdio JSON-RPC（任意语言）
 - **模型可移植** — OpenAI / Anthropic / Gemini / DeepSeek / vLLM / 任意 OpenAI 兼容端点

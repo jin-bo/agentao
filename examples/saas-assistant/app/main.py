@@ -59,20 +59,21 @@ class SessionPool:
             # instead; user rules are evaluated ahead of the
             # workspace-write preset, so these win, and create_task keeps
             # going through ``requires_confirmation``.
-            # ``save_memory`` is on the list too: it writes
-            # ``.agentao/memory.db`` under this tenant's directory, and
-            # read-only mode used to deny it along with the rest.
             engine = PermissionEngine(project_root=workdir, rules=[
                 {"tool": "write_file", "action": "deny"},
                 {"tool": "replace", "action": "deny"},
                 {"tool": "run_shell_command", "action": "deny"},
-                {"tool": "save_memory", "action": "deny"},
             ])
             engine.set_mode(PermissionMode.WORKSPACE_WRITE)
 
             agent = build_from_environment(
                 working_directory=workdir,
                 permission_engine=engine,
+                # The default is ~/.agentao/memory/, which every tenant of
+                # this process would share. Not under ``.agentao/``: a
+                # ``memory`` entry there makes ``workdir`` the project root at
+                # the next start, and the project files are named after the root.
+                memory_dir=workdir / "memory",
             )
             agent.tools.register(ListProjectsTool(tenant_id))
             agent.tools.register(CreateTaskTool(tenant_id))

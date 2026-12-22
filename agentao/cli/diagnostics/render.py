@@ -98,11 +98,18 @@ def _render_human(report: DiagnosticReport, *, header: str) -> None:
 
     if "memory" in sections:
         s = sections["memory"]
-        console.print(
-            f"[bold]Memory stores[/bold]: "
-            f"project={_esc(str(s['project_status']))}, "
-            f"user={_esc(str(s['user_status']))}"
-        )
+        console.print(f"[bold]Memory[/bold]: {_esc(str(s['root'] or 'no home directory'))}")
+        for entry in s["files"]:
+            if not entry["exists"]:
+                state = "unreadable" if "error" in entry else "not created yet"
+            elif entry["symlink"]:
+                state = "symbolic link, not read"
+            else:
+                state = f"{entry['size']:,} bytes"
+            console.print(f"  {entry['kind']}: {_esc(entry['path'])} ({state})")
+        for entry in s["directories"]:
+            if entry["exists"]:
+                console.print(f"  directory: {_esc(entry['path'])} (mode {entry['mode']})")
 
     if "plugins" in sections:
         s = sections["plugins"]

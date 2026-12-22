@@ -390,52 +390,39 @@ Subclass and override `decide()` to integrate company IAM — see [7.3](/en/part
 
 ## A.5 Memory
 
+### `Agentao.clear_memory()` (0.6.0)
+
+`agent.clear_memory() -> MemoryWipeResult` empties the Markdown memory files and deletes the session summaries in the manager's store. It never raises; read `ok`. Fields: `files_cleared` (paths), `session_summaries_cleared` (bool), `not_cleared` (paths, or `"session summaries"`). The conversation is not touched. `agent.memory_files` is the `MemoryFiles` object, or `None` when long-term memory is off. See [5.5](/en/part-5/5-memory#memory-management-ui-in-your-host).
+
 ### `MemoryManager` (since 0.3.0 / #16)
 
 ```python
 MemoryManager(
-    project_store: MemoryStore,                 # required, pre-built
-    user_store: MemoryStore | None = None,      # cross-project; None disables user scope
-    guard: MemoryGuard | None = None,
+    project_store: MemoryStore | None = None,   # keeps the session summaries
+    user_store: MemoryStore | None = None,      # accepted, unused since 0.6.0
+    *,
+    summary_store: SessionSummaryStore | None = None,  # wins over project_store
 )
 ```
 
-The constructor takes pre-built `MemoryStore` instances (the embedding factory builds them and passes them in). Path-based construction moved to the store layer:
-
-```python
-from agentao.memory import MemoryManager, SQLiteMemoryStore
-
-mgr = MemoryManager(
-    project_store=SQLiteMemoryStore.open_or_memory(workdir / ".agentao" / "memory.db"),
-    user_store=SQLiteMemoryStore.open(home / ".agentao" / "memory.db"),
-)
-```
-
-- `project_store` — required `MemoryStore` for project-scoped memories (the factory uses `SQLiteMemoryStore.open_or_memory(...)` so a missing directory degrades to `:memory:` instead of crashing)
-- `user_store` — optional cross-project store (the factory uses `SQLiteMemoryStore.open(...)`; `None` disables user-scope memory entirely; user-scope writes are downgraded to project on `None`)
-- `guard` — optional `MemoryGuard` that filters sensitive content before persistence
+Since 0.6.0 the manager holds session summaries only. With no store it keeps them in memory. Long-term memory is in the Markdown files (`memory_dir=`).
 
 | Method | Purpose |
 |--------|---------|
-| `upsert(req)` | Insert / update a memory record |
-| `save_from_tool(...)` | Called by the `save_memory` tool |
-| `get_entry(id)` / `get_all_entries(scope=?)` | Read entries |
-| `search(query, scope=?)` / `filter_by_tag(tag, scope=?)` | Search |
-| `delete(id)` / `delete_by_title(title)` | Soft delete |
-| `clear(scope=?)` | Soft-delete all in scope |
 | `save_session_summary(...)` / `get_recent_session_summaries(...)` | Used by the compaction pipeline |
-| `archive_session(session_id=None)` | Start a session: sets its id, drops the cached tail and the last save, reads no store, returns `None`. Pass the conversation's id — summaries are written under it and the cross-session tail excludes only it, so a resumed session must adopt its own id; no argument gives a fresh random id. (`clear_session()` was removed in 0.6.0.) |
-| `clear_all_session_summaries()` | Drop every session summary across all sessions. Raises when the store's clear fails |
+| `archive_session(session_id=None)` | Start a session: sets its id, drops the cached tail and the last save, reads no store, returns `None`. Pass the conversation's id: summaries are written under it and the cross-session tail excludes only it, so a resumed session must adopt its own id; no argument gives a fresh random id. (`clear_session()` was removed in 0.6.0.) |
+| `clear_all_session_summaries()` | Drop every session summary across all sessions. Returns `True` only when the delete was confirmed; never raises |
+| `get_cross_session_tail()` | The earlier-session summaries that go into `<memory-stable>` |
 | `last_saved_summary` | This session's last successfully saved `SessionSummaryRecord`, or `None` |
-| `summary_store` | Where summaries go: the `summary_store=` keyword, else `project_store` |
-| `wipe_all()` | Hard reset: memories (both scopes, **soft** delete — rows stay in the file) + every session summary. Never raises — returns a `MemoryWipeResult` whose `ok` is the success signal. Does **not** clear the review queue |
-| `get_stable_entries(...)` | Render into `<memory-stable>` system-prompt block |
+| `summary_store` | Where summaries go |
+| `take_store_problems()` | Notices about a store that could not be opened or read, each once |
+| `close()` | Release the stores |
 
 ### `MemoryStore` (Protocol, 0.3.0 / #16)
 
 ```python
 class MemoryStore(Protocol):
-    # Memory CRUD
+    # Memory CRUD (deprecated in 0.6.0, removed in 0.7.0)
     def upsert_memory(self, record: MemoryRecord) -> MemoryRecord: ...
     def get_memory_by_id(self, memory_id: str) -> Optional[MemoryRecord]: ...
     def get_memory_by_scope_key(self, scope: str, key_normalized: str) -> Optional[MemoryRecord]: ...
@@ -448,16 +435,14 @@ class MemoryStore(Protocol):
     def save_session_summary(self, record: SessionSummaryRecord) -> None: ...
     def list_session_summaries(self, session_id=None, limit=20) -> List[SessionSummaryRecord]: ...
     def clear_session_summaries(self, session_id=None) -> int: ...
-    # Review queue
+    # Review queue (deprecated in 0.6.0, removed in 0.7.0)
     def upsert_review_item(self, item: MemoryReviewItem) -> MemoryReviewItem: ...
     def get_review_item(self, item_id: str) -> Optional[MemoryReviewItem]: ...
     def list_review_items(self, status="pending", limit=50) -> List[MemoryReviewItem]: ...
     def update_review_status(self, item_id: str, status: str) -> bool: ...
 ```
 
-15 methods, schema-less. Implement the Protocol to back memory with Redis / Postgres / in-process dict / remote API. Default `SQLiteMemoryStore` is byte-equivalent to the pre-Protocol implementation.
-
-Optional, outside the Protocol: `change_version() -> int`, a counter that advances on every write to the store's memories by **any** writer (another manager, another process). `MemoryRetriever` uses it to refresh its recall index after such writes. A store without it (or whose answer is not an `int`) still works; recall then sees only writes made through its own `MemoryManager`. `SQLiteMemoryStore` implements it with triggers in the database file.
+Agentao calls only the three session-summary methods. The others are deprecated: nothing in Agentao calls them since 0.6.0.
 
 ### `SQLiteMemoryStore`
 
@@ -466,7 +451,7 @@ SQLiteMemoryStore.open(path)              # strict; raises on disk error
 SQLiteMemoryStore.open_or_memory(path)    # graceful; degrades to ":memory:"
 ```
 
-The classmethods replace the historical `MemoryManager.__init__` try/except. Use `open_or_memory` for the project store (a missing DB beats a crashed agent), `open` for the user store (a failure should disable the scope, not silently re-route writes).
+A SQLite `MemoryStore`, for a host that keeps session summaries in a database of its own. Agentao itself no longer opens one.
 
 ## A.6 MCP
 

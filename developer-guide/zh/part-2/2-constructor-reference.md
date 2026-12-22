@@ -144,7 +144,7 @@ agent = Agentao(
 | `filesystem` | `FileSystem` | `LocalFileSystem` | 工具注册时拷到每个文件/搜索 tool 的 `tool.filesystem` |
 | `shell` | `ShellExecutor` | `LocalShellExecutor` | 工具注册时拷到 shell tool 的 `tool.shell` |
 | `mcp_registry` | `MCPRegistry` | `None`：读 `<wd>/.agentao/mcp.json` 和 `~/.agentao/mcp.json`，与工厂的 `FileBackedMCPRegistry` 读同样的文件 | `Agentao.__init__` 期间 MCP 初始化读一次 `list_servers()` |
-| `memory_manager`（包裹 `MemoryStore`） | `MemoryStore` | `<wd>/.agentao/memory.db` 上的 `SQLiteMemoryStore` | 落到 `agent._memory_manager`；`save_memory` 工具委派给它 |
+| `memory_manager`（包裹 `MemoryStore`） | `MemoryStore` | 内存存储；传了 `memory_dir=` 时是项目 JSONL 文件 | 落到 `agent.memory_manager`；压缩把会话摘要存在这里。只调用三个摘要方法 |
 
 ```python
 from agentao import Agentao
@@ -178,7 +178,7 @@ agent = Agentao(
 
 | 参数 | 替代的默认行为 |
 |------|--------------|
-| `memory_manager` | 默认会打开 `<wd>/.agentao/memory.db` 的 `MemoryManager`。由你关闭：`agent.close()` 不关它 |
+| `memory_manager` | 默认的 `MemoryManager`：会话摘要放在内存里，传了 `memory_dir=` 时写进项目 JSONL 文件。由你关闭：`agent.close()` 不关它 |
 | `skill_manager` | 自带技能扫描 |
 | `mcp_manager` | `.agentao/mcp.json` 发现 + 生命周期。由你断开：`agent.close()` 不断开它。**与 `extra_mcp_servers=` 和 `mcp_registry=` 互斥** |
 | `mcp_registry` | `load_mcp_config(...)` 配置源。要程序化注册就传 `InMemoryMCPRegistry`。**与 `mcp_manager=` 互斥** |
@@ -320,8 +320,8 @@ agent = build_from_environment(
 | 5 | 读 `~/.agentao/permissions.json`，用其中规则构造 `PermissionEngine(project_root=wd, user_root=~/.agentao)`。文件里的 `shell` 块决定 shell 执行器 | **失败即关闭**：文件存在但读不了或不合法时抛 `PermissionConfigError`。若悄悄丢掉它，`deny` 规则会变成询问，对 `mcp_*` 工具甚至变成不提示。`<wd>/.agentao/permissions.json` 从不加载，只会警告 |
 | 6 | 接上可选子系统：`BackgroundTaskStore(persistence_dir=wd)`、`SandboxPolicy(project_root=wd)`、从这些设置的 `replay` 块读出的 `replay_config`，以及来自第 2 步的 `enable_builtin_agents` | replay 块格式不对时不启用 replay |
 | 7 | 除非你传了 `mcp_registry=` 或 `mcp_manager=`，否则用 `FileBackedMCPRegistry(project_root=<项目根>, user_root=~/.agentao, project_trust=<第 1a 步>)` | — |
-| 8 | 打开记忆库：项目库 `<wd>/.agentao/memory.db`，用户库 `~/.agentao/memory.db`。开启 `~/.agentao/memory/` 下的 Markdown 记忆文件（除非传了 `memory_manager=`、自己的 `filesystem=` 或 `memory_dir=`），并以 `0700` 权限创建该目录和 `projects/`。会话摘要写进同一根目录下本项目的 `.sessions.jsonl`，第一条摘要时才创建。若引擎是第 5 步构建的，还会允许写这两个记忆文件（[5.5](/zh/part-5/5-memory#markdown-记忆文件)） | 项目库回落到内存数据库。用户库打不开时，这次会话就没有用户库：已有的用户记忆读不到，新的用户作用域写入存进项目库，并记一条日志（[5.5](/zh/part-5/5-memory#降级-文件系统不可写怎么办)） |
-| 9 | 把以上全部作为显式关键字参数传给 `Agentao(...)`。**你的覆盖项优先**于一切自动发现的值 | 构造抛错时，工厂会关掉它打开的记忆库 |
+| 8 | 设置记忆：开启 `~/.agentao/memory/` 下的 Markdown 记忆文件（除非传了 `memory_manager=`、自己的 `filesystem=` 或 `memory_dir=`），并以 `0700` 权限创建该目录和 `projects/`。会话摘要写进同一根目录下本项目的 `.sessions.jsonl`，第一条摘要时才创建。若引擎是第 5 步构建的，还会允许写这两个记忆文件（[5.5](/zh/part-5/5-memory#markdown-记忆文件)） | 目录创建失败时记一条警告，会话继续（[5.5](/zh/part-5/5-memory#存储读不了时)） |
+| 9 | 把以上全部作为显式关键字参数传给 `Agentao(...)`。**你的覆盖项优先**于一切自动发现的值 | 构造抛错时，工厂会关掉它构造的记忆 manager |
 
 `bg_store`、`sandbox_policy`、`replay_config` 显式传 `None` 即禁用该子系统。`permission_mode=` 作用在第 5 步的引擎上，所以用户的规则保留。CLI 和 ACP `session/new` 都通过这个工厂构造 agent。
 
@@ -331,7 +331,7 @@ agent = build_from_environment(
 |--------|--------|-----------|
 | `project_instructions=None` | `<wd>/AGENTAO.md` | `project_instructions=` |
 | `skill_manager=None` | `~/.agentao/skills/`、`<wd>/.agentao/skills/`、`<wd>/skills/`、`<wd>/.agentao/skills_config.json`。首次运行时还会把内置技能复制到 `~/.agentao/skills/` | `skill_manager=` |
-| `memory_manager=None` | 打开 `<wd>/.agentao/memory.db`（只有项目作用域） | `memory_manager=` |
+| `memory_manager=None` | 会话摘要放在内存里，不打开任何文件 | `memory_manager=`、`memory_dir=` |
 | `mcp_registry=None` | `<wd>/.agentao/mcp.json` 和 `~/.agentao/mcp.json` | `mcp_registry=` 或 `mcp_manager=` |
 | `logger=None`（且 `llm_client=None`） | 创建并写入 `<wd>/agentao.log` | `logger=` 或 `llm_client=`（[6.6](/zh/part-6/6-observability#接管-agentao-的-logger)） |
 

@@ -498,7 +498,7 @@ Follow OpenTelemetry GenAI semantic conventions.
 | User approves dangerous tool | confirm_tool = True | 180–365 days |
 | Permission rule denied | decide = DENY | 90 days |
 | Agent modified user data | Business tool execution | Business-defined (usually 1–7 years) |
-| User requests "forget me" | `MemoryManager.wipe_all()` | Indefinite (compliance evidence) |
+| User requests "forget me" | `Agentao.clear_memory()` | Indefinite (compliance evidence) |
 
 ### Scrubbing and retention
 

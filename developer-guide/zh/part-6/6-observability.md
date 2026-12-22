@@ -495,7 +495,7 @@ agent = Agentao(working_directory=".", transport=SdkTransport(on_event=on_event)
 | 用户批准危险工具 | confirm_tool = True | 180-365 天 |
 | 权限规则拒绝 | decide = DENY | 90 天 |
 | Agent 修改用户数据 | 业务工具执行 | 业务规定（常 1-7 年） |
-| 用户请求"遗忘" | `MemoryManager.wipe_all()` | 永久（合规证据） |
+| 用户请求"遗忘" | `Agentao.clear_memory()` | 永久（合规证据） |
 
 ### 脱敏与留档
 

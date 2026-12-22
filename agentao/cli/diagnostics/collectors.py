@@ -11,7 +11,7 @@ import importlib.util
 import os
 import json
 import re
-import sqlite3
+import stat
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -628,56 +628,64 @@ def _collect_acp_schema(report: DiagnosticReport) -> None:
     report.sections["acp_schema"] = section
 
 
-def _collect_memory_stores(wd: Path, report: DiagnosticReport) -> None:
-    """Probe project + user SQLite memory stores without creating them.
+def _collect_memory(project_root: Path, report: DiagnosticReport) -> None:
+    """Report the default memory files, without creating or reading any.
 
-    ``sqlite3.connect`` on a non-existent path silently creates an empty file,
-    which would mean running ``agentao doctor`` bootstraps a memory DB in
-    directories the user never opted into. We pre-check existence and probe
-    read-only when the file is already there.
+    The two Markdown files and the project's session-summary JSONL under
+    ``~/.agentao/memory/``: path, existence, size, symlink, plus the mode of
+    each directory. No content is read, and no SQLite database is opened.
     """
+    from ...memory.files import MemoryFiles
+    from ...memory.summaries import project_sessions_path
     from ...paths import user_root
 
-    project_path = wd / ".agentao" / "memory.db"
     ur = user_root()
-    user_path: Optional[Path] = (ur / "memory.db") if ur is not None else None
+    if ur is None:
+        report.sections["memory"] = {"root": None, "directories": [], "files": []}
+        return
+    memory = MemoryFiles(ur / "memory", project_root)
 
-    section: Dict[str, Any] = {
-        "project_path": str(project_path),
-        "project_status": "absent",
-        "user_path": str(user_path) if user_path else None,
-        "user_status": "absent" if user_path else "skipped",
-    }
-
-    def _probe(path: Path, label: str) -> None:
-        if not path.exists():
-            return
+    def _probe(path: Path) -> Dict[str, Any]:
+        entry: Dict[str, Any] = {"path": str(path), "exists": False}
         try:
-            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-            conn.close()
-        except (OSError, sqlite3.Error) as exc:
-            section[f"{label}_status"] = "unavailable"
-            section[f"{label}_error"] = f"{type(exc).__name__}: {exc}"
+            st = os.lstat(path)
+        except FileNotFoundError:
+            return entry
+        except OSError as exc:
+            entry["error"] = f"{type(exc).__name__}: {exc}"
             report.add(Finding(
-                # Project-scope failure degrades to :memory: at runtime and
-                # user-scope failure disables the scope entirely; neither
-                # crashes the agent, so both are warnings, not errors.
-                level="warning",
-                area="memory",
-                message=(
-                    f"{label.capitalize()}-scope memory store unavailable: "
-                    f"{type(exc).__name__}: {exc}"
-                ),
+                level="warning", area="memory",
+                message=f"Memory path cannot be read: {entry['error']}",
                 source=str(path),
             ))
-            return
-        section[f"{label}_status"] = "ok"
+            return entry
+        entry["exists"] = True
+        entry["symlink"] = stat.S_ISLNK(st.st_mode)
+        entry["size"] = st.st_size
+        entry["mode"] = f"{stat.S_IMODE(st.st_mode):04o}"
+        return entry
 
-    _probe(project_path, "project")
-    if user_path is not None:
-        _probe(user_path, "user")
-
-    report.sections["memory"] = section
+    files = []
+    for kind, path in (
+        ("user", memory.user_path),
+        ("project", memory.project_path),
+        ("session_summaries", project_sessions_path(memory.root, project_root)),
+    ):
+        if path is None:  # no project key: only the user file is available
+            continue
+        entry = {"kind": kind, **_probe(path)}
+        if entry.get("symlink"):
+            report.add(Finding(
+                level="warning", area="memory",
+                message="Memory file is a symbolic link; it is not read.",
+                source=str(path),
+            ))
+        files.append(entry)
+    report.sections["memory"] = {
+        "root": str(memory.root),
+        "directories": [_probe(memory.root), _probe(memory.root / "projects")],
+        "files": files,
+    }
 
 
 def _collect_plugins(report: DiagnosticReport) -> None:

@@ -14,7 +14,7 @@ This is a CLI-centric **index** to every config file the CLI reads. The schema r
 | **ACP servers** | `.agentao/acp.json` | — | `/acp` | [§6](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#6-acpjson--acp-subagent-registry) |
 | **Skill enable/disable** | `.agentao/skills_config.json` | — | `/skills enable`, `/skills disable`, `/skills manage` | [§7](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#7-skills_configjson--per-project-skill-enabledisable) |
 | **Project instructions** | `AGENTAO.md` (cwd), else `AGENTS.md` | — | system prompt every turn | [§8](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#8-agentaomd--project-instructions) |
-| **Memory store** | `.agentao/memory.db` | `~/.agentao/memory.db` | `/memory`, `save_memory` tool | [§9](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#9-memorydb--persistent-memory-store) |
+| **Memory files** | (none) | `~/.agentao/memory/` | `/memory`, any editor, the agent's file tools | [§9](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#9-memory-files) |
 | **Project trust** | — *(never under the project)* | `~/.agentao/trusted_projects.json` | project MCP, plugins, ACP, skills | [Project trust](#project-trust) |
 
 ## "Where do I change X?" cheat-sheet
@@ -53,7 +53,7 @@ A few things you set with slash commands are **session-only** and don't write to
 | `/skills disable <name>` / `/skills enable <name>` / `/skills manage` | **Yes** | `.agentao/skills_config.json` |
 | `/skills activate` / `/skills deactivate` | No | — |
 | `/mcp add` / `/mcp remove` | **Yes** | `.agentao/mcp.json` (project) |
-| `/memory delete` / `/memory clear` | **Yes** | `memory.db` (soft-delete) |
+| `/memory clear` | **Yes** | The memory files under `~/.agentao/memory/` (emptied, no backup) |
 
 Most "feels temporary" commands are temporary by design. If you want a setting to outlive the session, edit the file.
 
@@ -63,7 +63,7 @@ Three things to know:
 
 1. **Permissions are user-only.** A project-level `permissions.json` would let any cloned repo override your security policy, so the loader **ignores** it (with a warning). Edit `~/.agentao/permissions.json` for personal rules.
 2. **MCP merges, but project is add-only.** A project entry can declare a *new* server name, but cannot redefine a user-defined `github` to point at a different transport. Same-name collisions are skipped with a warning.
-3. **Memory is independent per scope.** Project DB and user DB are both injected into the prompt; project doesn't override user. Use `/memory user` and `/memory project` to inspect each.
+3. **Memory files add up.** `user.md` and the project file both go into the prompt; the project file does not override `user.md`. `/memory` shows both.
 
 For the full precedence rules see [`docs/reference/configuration.md` §1](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md#1-configuration-surfaces-at-a-glance).
 

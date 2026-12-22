@@ -5,10 +5,10 @@ Four layers, and a tier is exactly 20, 50 or 90 tools:
 ====================  ==  ==  ==
 layer                 S   M   L
 ====================  ==  ==  ==
-built-in stand-ins    11  11  11
+built-in stand-ins    10  10  10
 billing                2   2   2
 confusers              4   4   4
-generic distractors    3  33  73
+generic distractors    4  34  74
 ====================  ==  ==  ==
 
 The generic pool is pi's 11 namespaces x 8 verbs, verb-major (every
@@ -30,7 +30,7 @@ from . import tools as T
 #: so both are left out, with the background-agent tools (design §3.3).
 BUILTIN_NAMES: Tuple[str, ...] = (
     "activate_skill", "ask_user", "glob", "list_directory", "read_file", "replace",
-    "run_shell_command", "save_memory", "search_file_content", "todo_write", "write_file",
+    "run_shell_command", "search_file_content", "todo_write", "write_file",
 )
 
 TIER_SIZES: Dict[str, int] = {"S": 20, "M": 50, "L": 90}

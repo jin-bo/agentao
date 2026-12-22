@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from .diagnostics.collectors import (  # noqa: F401
     _collect_acp_schema,
-    _collect_memory_stores,
+    _collect_memory,
     _collect_mcp,
     _collect_optional_deps,
     _collect_permissions,

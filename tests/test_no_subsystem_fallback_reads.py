@@ -94,11 +94,6 @@ class TestRequiredArgs:
         with pytest.raises(TypeError):
             save_mcp_config({"x": {}})  # type: ignore[call-arg]
 
-    def test_memory_manager_requires_project_store(self):
-        with pytest.raises(TypeError):
-            MemoryManager()  # type: ignore[call-arg]
-
-
 # ---------------------------------------------------------------------------
 # No implicit reads when required args ARE supplied
 # ---------------------------------------------------------------------------

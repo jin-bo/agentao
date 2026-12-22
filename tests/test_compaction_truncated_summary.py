@@ -27,7 +27,7 @@ def _cm(finish_reason, content):
         choices=[SimpleNamespace(message=message, finish_reason=finish_reason)],
         finish_reason_reported=True,
     )
-    return ContextManager(llm, Mock(), max_tokens=200_000)
+    return ContextManager(llm, max_tokens=200_000)
 
 
 def _history(n=12):

@@ -23,7 +23,7 @@ User-facing configuration files (the surfaces you may hand-edit):
 | 5 | ACP subagents | `.agentao/acp.json` *(trusted project only, §12)* | — *(project-only)* | `acp_client/config.py` | [CLI 8 · `/acp`](../../developer-guide/en/cli/8-mcp-acp-plugins.md) / [developer guide 3.4](../../developer-guide/en/part-3/4-reverse-acp-call.md) |
 | 6 | Skills disable list | `.agentao/skills_config.json` | — | `skills/manager.py` | [developer guide 5.2](../../developer-guide/en/part-5/2-skills.md) |
 | 7 | Project instructions | `AGENTAO.md` (cwd), else `AGENTS.md` | — | `prompts/helpers.py::load_project_instructions` | [developer guide 5.6](../../developer-guide/en/part-5/6-system-prompt.md) |
-| 8 | Memory store | `.agentao/memory.db` | `~/.agentao/memory.db` | `memory/manager.py::MemoryManager` | [developer guide 5.5](../../developer-guide/en/part-5/5-memory.md) |
+| 8 | Memory files | — | `~/.agentao/memory/` | `memory/files.py`, `memory/summaries.py` | [developer guide 5.5](../../developer-guide/en/part-5/5-memory.md) |
 | 9 | Run spec (`agentao run`) | any path passed to `--spec` (or stdin) | — | `cli/run_models.py::RunSpec`, `cli/run_template.py::render_spec` | [run-spec-parameters.md](../design/run-spec-parameters.md) |
 | 10 | Plugin hooks | `<plugin>/hooks/hooks.json`, or inline/declared via the plugin manifest's `hooks` | — *(travels with the plugin)* | `embedding/plugins/manager.py` (discovery) → `plugins/hooks/_parser.py` (parse) | §11 below; Developer Guide §5.7 |
 | 11 | LLM login (ACP sessions) | — | `~/.agentao/llm.json` *(written by `agentao --login`)* | `embedding/llm_config.py::resolve_session_llm_config` | §2a below; [developer guide 3.2 · Provider configuration and login](../../developer-guide/en/part-3/2-agentao-as-server.md) |
@@ -217,9 +217,9 @@ See [developer guide 5.4](../../developer-guide/en/part-5/4-permissions.md) for 
 **Built-in presets** live in `permissions.py::_PRESET_RULES` and run after custom rules (or before, in `full-access` / `plan`):
 
 - `workspace-write` — auto-allows `write_file` / `replace`, except a target under a `.git` or `.agentao` directory (or a `.git` file) at any depth, which asks: `.git/config` can make the next `git status` run a command (`core.fsmonitor`), and `.agentao/` holds MCP servers, hooks and plugins. Credential files ask too, at any depth: `.env` and `.env.*` (not `.env.example`, `.sample`, `.template` or `.dist`), `*.pem` and `*.key`. Allowlists read-only shell commands (`ls`, `cat`, `grep`, `head`, `tail`, `wc`, `diff`, `du`, `df`, `ps`, `pwd`, `which`, `echo`, `git status|log|diff|show|…`) only when the command has no shell operators, quotes, backslashes, parentheses or glob/brace characters (on cmd also no `%`, `^` or `!`, on PowerShell no `@`; since 0.5.23), and — for git — no `--output`, `--ext-diff` or `--textconv` (or an abbreviation of one); anything else asks. Drivers already present in git configuration can still run from those git commands; denies a recursive force `rm` in any flag spelling (`-rf`, `-fr`, `-r -f`, `--recursive --force`; since 0.5.23) / `sudo` / `mkfs` / `dd if=`; allowlists trusted docs domains (`.github.com`, `.docs.python.org`, `.wikipedia.org`, `.pypi.org`, `.readthedocs.io`, `r.jina.ai`); blocklists SSRF targets (`localhost`, `127.0.0.1`, `0.0.0.0`, `169.254.169.254`, `.internal`, `.local`, `::1`); rest → ask.
-- `read-only` — empty preset; `ToolRunner` short-circuits on `tool.is_read_only`, denying every tool that is not read-only. It does so whether the mode came from the runner's flag (CLI, `agentao run`) or only from the engine (`session/set_mode` over ACP, an embedded host's `set_mode`). Read-only tools are the readers plus `activate_skill` and `todo_write`, which change only session state; `save_memory` writes SQLite and is denied.
+- `read-only` — empty preset; `ToolRunner` short-circuits on `tool.is_read_only`, denying every tool that is not read-only. It does so whether the mode came from the runner's flag (CLI, `agentao run`) or only from the engine (`session/set_mode` over ACP, an embedded host's `set_mode`). Read-only tools are the readers plus `activate_skill` and `todo_write`, which change only session state.
 - `full-access` — single rule `{"tool": "*", "action": "allow"}`.
-- `plan` — denies all writes / memory mutations; allows the read-only shell allowlist; web rules identical to `workspace-write`.
+- `plan` — denies all writes; allows the read-only shell allowlist; web rules identical to `workspace-write`.
 
 Full rule taxonomy, examples, and runtime semantics → [developer guide 5.4](../../developer-guide/en/part-5/4-permissions.md).
 
@@ -486,20 +486,19 @@ See [developer guide 5.6](../../developer-guide/en/part-5/6-system-prompt.md) fo
 
 ---
 
-## 9. Memory stores (`memory.db`)
+## 9. Memory files
 
-- **Paths.**
-  - Project: `<cwd>/.agentao/memory.db`
-  - User: `~/.agentao/memory.db`
-- **Format.** SQLite; schema owned by `memory/manager.py::MemoryManager`. Not hand-edited.
-- **Deletion is soft, so the file does not shrink.** `/memory delete`, `/memory clear` and `MemoryManager.wipe_all()` set `deleted_at`; the row keeps its `content` and stays in `memory.db`, and no read path returns it again. Only your own `DELETE` + `VACUUM`, or disposing of the file, removes the bytes — relevant if you are building an erasure guarantee on top of a wipe.
-- **Long-term memory files are not here either** (0.6.0). `build_from_environment()` turns on two Markdown files the model edits with its file tools: `~/.agentao/memory/user.md` and `~/.agentao/memory/projects/<name>-<hash12>.md`. A bare `Agentao(...)` has them off, and so does a factory call with `memory_manager=` or a `filesystem=` that is not exactly a `LocalFileSystem`; `memory_dir=` picks another root, `None` turns them off. Each file shows at most 4 KB in the prompt, redacted. See [developer guide 5.5](../../developer-guide/en/part-5/5-memory.md#markdown-memory-files).
-- **Session summaries are not here** (0.6.0). `build_from_environment()` appends them to `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`, one JSON object per line, shared by sessions started anywhere in the project; a bare `Agentao(...)` keeps them in memory unless given `memory_dir=`; an injected `memory_manager=` keeps them in its own store. Clearing deletes the file. Summaries 0.5.x wrote to `session_summaries` stay in the database and are no longer read. See [developer guide 5.5](../../developer-guide/en/part-5/5-memory.md#session-summaries).
-- **Precedence.** Both DBs are read independently; both are visible to the prompt renderer. Project memory does not override user memory.
-- **No user store configured.** A `user`-scope write is stored as `project` instead — the behaviour a bare `Agentao(...)` has always had, since its manager is built with a project store only. It is no longer silent: an explicit `scope="user"` logs a warning, an inferred one (`user_` key prefix, `preference` / `profile` tag) logs at debug into `agentao.log`. Neither line carries the key or the value. To get user scope, construct the manager with a `user_store=` — `agentao.embedding.build_from_environment()` does. (#260)
-- **Sub-agents write here too — and read nothing from here.** A sub-agent's `save_memory` writes through the **parent's** manager, so a memory it saves lands in the same stores, at the same scope, and through a host-injected manager if there is one (#260). Everything else about its memory is its own: since #234 it is built on a transient (`:memory:`) store, so its *session summaries* and its crystallized review proposals stay there and are discarded with it — they used to land in the project DB above, because the child's default opened the very same file. That store is also empty, which is the read side of the same decision: **a sub-agent gets no `<memory-stable>` block and no recall.** It is briefed by the parent's recent *messages* (`parent_context`), which carry no memories, so it can save a long-term memory it cannot read back. Rows a sub-agent wrote into the project DB before #234 carry no marker; `/clear` and `/memory clear` remove every session summary and every memory but reach no review item. (#234)
+All under `~/.agentao/memory/`, or under the host's `memory_dir=`:
 
-Full schema, tables, and lifecycle → [developer guide 5.5](../../developer-guide/en/part-5/5-memory.md).
+- **`user.md` and `projects/<name>-<hash12>.md`**: long-term memory, plain Markdown. Edit them by hand or let the model do it with its file tools. `build_from_environment()` turns them on. A bare `Agentao(...)` has them off, and so does a factory call with `memory_manager=` or a `filesystem=` that is not exactly a `LocalFileSystem`; `memory_dir=` picks another root, `None` turns them off. Each file shows at most 4 KB in the prompt, redacted.
+- **`projects/<name>-<hash12>.sessions.jsonl`**: session summaries, one JSON object per line, shared by sessions started anywhere in the project. A bare `Agentao(...)` keeps them in memory unless given `memory_dir=`; an injected `memory_manager=` keeps them in its own store.
+- **The name** comes from the project root's path, so a moved project starts with new files.
+- **Precedence.** Both Markdown files are shown; the project file does not override `user.md`.
+- **Clearing.** `/clear` deletes the project's summary file. `/memory clear` also empties both Markdown files, after a confirmation and without a backup.
+- **Sub-agents** share none of this. They keep their summaries in memory and see no memory file.
+- **`memory.db` is no longer opened** (0.6.0). The project's `.agentao/memory.db` and `~/.agentao/memory.db` that 0.5.x wrote stay on disk, and nothing in them reaches the model.
+
+Details → [developer guide 5.5](../../developer-guide/en/part-5/5-memory.md).
 
 ---
 

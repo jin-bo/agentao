@@ -14,7 +14,7 @@
 | **ACP 服务器** | `.agentao/acp.json` | — | `/acp` | [§6](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#6-acpjson--acp-子代理注册表) |
 | **Skill 启停** | `.agentao/skills_config.json` | — | `/skills enable` `/skills disable` `/skills manage` | [§7](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#7-skills_configjson--每个项目的-skill-启停) |
 | **项目说明** | `AGENTAO.md`（cwd），否则 `AGENTS.md` | — | 每轮的系统提示 | [§8](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#8-agentaomd--项目说明) |
-| **记忆库** | `.agentao/memory.db` | `~/.agentao/memory.db` | `/memory`、`save_memory` 工具 | [§9](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#9-memorydb--持久化记忆库) |
+| **记忆文件** | （无） | `~/.agentao/memory/` | `/memory`、任何编辑器、agent 的文件工具 | [§9](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#9-记忆文件) |
 | **项目信任** | — *（永远不在项目下）* | `~/.agentao/trusted_projects.json` | 项目 MCP、插件、ACP、skill | [项目信任](#project-trust) |
 
 ## "改 X 改哪" 速查表
@@ -53,7 +53,7 @@
 | `/skills disable <name>` / `/skills enable <name>` / `/skills manage` | **是** | `.agentao/skills_config.json` |
 | `/skills activate` / `/skills deactivate` | 否 | — |
 | `/mcp add` / `/mcp remove` | **是** | `.agentao/mcp.json`（项目） |
-| `/memory delete` / `/memory clear` | **是** | `memory.db`（软删） |
+| `/memory clear` | **是** | `~/.agentao/memory/` 下的记忆文件（清空，不备份） |
 
 绝大多数"感觉是临时的"命令就是设计成临时的。要让设置跨会话保留，去改文件。
 
@@ -63,7 +63,7 @@
 
 1. **Permissions 仅用户级**。项目级 `permissions.json` 一旦生效，clone 进来的任何 repo 都能覆盖你的安全策略，所以 loader **忽略**它（带 warning）。改个人规则就改 `~/.agentao/permissions.json`。
 2. **MCP 合并，但项目级仅可新增**。项目级条目能声明*新的* server name，不能把用户级定义的 `github` 重定向到不同 transport。同名冲突会跳过项目项 + warning。
-3. **Memory 按作用域独立**。Project DB 和 user DB 都注入 prompt，project 不覆盖 user。用 `/memory user` 和 `/memory project` 分别看。
+3. **记忆文件是叠加的**。`user.md` 和项目文件都进入 prompt，项目文件不覆盖 `user.md`。用 `/memory` 查看两者。
 
 完整优先级规则见 [`docs/reference/configuration.zh.md` §1](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.zh.md#1-配置面总览)。
 

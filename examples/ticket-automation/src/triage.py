@@ -156,13 +156,11 @@ class SendReply(Tool):
 # ──────────────────────────────────────────────────────────────────────────
 
 # Every built-in whose ``is_read_only`` is False — the set read-only mode used
-# to deny wholesale. ``save_memory`` belongs on the list: it writes
-# ``.agentao/memory.db`` under this ticket's working directory.
+# to deny wholesale.
 NO_FILE_OR_SHELL = [
     {"tool": "write_file", "action": "deny"},
     {"tool": "replace", "action": "deny"},
     {"tool": "run_shell_command", "action": "deny"},
-    {"tool": "save_memory", "action": "deny"},
 ]
 
 

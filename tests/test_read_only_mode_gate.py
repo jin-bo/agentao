@@ -3,11 +3,11 @@
 The CLI and ``agentao run`` enter read-only mode by setting the runner's flag
 *and* the engine's mode. ACP ``session/set_mode`` and an embedded host set only
 the engine's mode, whose ``read-only`` preset is an empty rule list, so on those
-paths writes and shell used to fall through to ASK (which the default transport
-approves) and ``save_memory`` ran outright.
+paths writes and shell used to fall through to ASK, which the default transport
+approves.
 
 Tools whose only effect is session state (``activate_skill``, ``todo_write``)
-are allowed in read-only mode; ``save_memory`` writes SQLite and is not.
+are allowed in read-only mode.
 
 Every test drives the real ``ToolRunner`` with the real built-in tools, and the
 ACP case goes through the real ``session/set_mode`` handler, so the assertions
@@ -126,18 +126,15 @@ def test_read_only_mode_holds_however_it_was_entered(agent, tmp_path, enter):
         ("write_file", {"file_path": str(tmp_path / "new.txt"), "content": "x"}),
         ("replace", {"file_path": str(notes), "old_text": "original", "new_text": "changed"}),
         ("run_shell_command", {"command": "echo hi"}),
-        ("save_memory", {"key": "k", "value": "v"}),
         ("read_file", {"file_path": str(notes)}),
         ("todo_write", {"todos": [{"content": "look around", "status": "pending"}]}),
         ("activate_skill", {"skill_name": "demo-skill", "task_description": "t"}),
     ])
 
-    for name in ("write_file", "replace", "run_shell_command", "save_memory"):
+    for name in ("write_file", "replace", "run_shell_command"):
         assert results[name].startswith(_BLOCKED), (name, results[name])
     assert not (tmp_path / "new.txt").exists()
     assert notes.read_text(encoding="utf-8") == "original\n"
-    # The store itself, not only the message: before the fix this row landed.
-    assert agent._memory_manager.get_all_entries() == []
 
     for name in ("read_file", "todo_write", "activate_skill"):
         assert _BLOCKED not in results[name], (name, results[name])
@@ -162,8 +159,7 @@ def test_which_built_ins_read_only_mode_admits(agent):
     tools = agent.tools.tools
     assert tools["activate_skill"].is_read_only is True
     assert tools["todo_write"].is_read_only is True
-    # A SQLite write outlives the session, so it stays out.
-    assert tools["save_memory"].is_read_only is False
+    assert tools["write_file"].is_read_only is False
 
 
 class _HostTool(Tool):

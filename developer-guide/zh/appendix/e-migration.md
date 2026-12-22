@@ -9,7 +9,7 @@
 | Agent 单元 | `AgentExecutor`（+ chain / graph） | `ConversableAgent` | `Agent` 角色 | `Agentao` 实例 |
 | 工具 | `BaseTool` | 带 docstring 的函数 | `tool` 装饰器 | `Tool` ABC |
 | 多 agent | LangGraph | `GroupChat` | `Crew` | 再起一个 `Agentao` 或 ACP 反向调另一个 |
-| 记忆 | `ConversationBufferMemory` / 向量库 | agent 上的 `memory` | agent 上的 `memory` | `MemoryManager`（SQLite，项目+用户） |
+| 记忆 | `ConversationBufferMemory` / 向量库 | agent 上的 `memory` | agent 上的 `memory` | Markdown 记忆文件（项目 + 用户）和会话摘要 |
 | 流式 | callback / LCEL `astream` | `register_hook` | event hook | 文本用 `agent.astream()`；其余用 `Transport` + `AgentEvent` |
 | 工具审批 | 用 `interrupt` 的 HITL | `a_human_input_mode` | `human_input=True` | `Transport.confirm_tool` |
 | 外部模型上下文 | MCP 适配器 | function calling | 无 | 一等 MCP（stdio + Streamable HTTP + SSE） |
@@ -27,7 +27,7 @@
 
 - **没有 LCEL / 图** —— Agentao 是一条执行回路，不是可组合流水线。如果你建了 chain DAG，先塌平成"一条系统提示 + 工具"。分支逻辑交给 LLM，而非框架
 - **检索器不能当工具硬塞** —— 包一个薄的自定义工具，在 `execute()` 里调你现成的 `.get_relevant_documents()`
-- **记忆不是向量库** —— Agentao 的记忆是结构化键值 SQLite。如果你依赖向量召回，留着向量库——把它以 MCP 服务器或自定义工具暴露出来，让 LLM 去调
+- **记忆不是向量库**：Agentao 的记忆是显示在提示词里的两个简短 Markdown 文件。如果你依赖向量召回，留着向量库，把它以 MCP 服务器或自定义工具暴露出来，让 LLM 去调。
 - **默认跑很久** —— LC 有 `max_iterations`；Agentao 也有（`chat(max_iterations=)`）默认 100。为控本请调低
 
 ### 迁移食谱
@@ -78,7 +78,7 @@
 2. `Process.sequential`：写一个宿主侧函数调 `agent.chat("step 1 …")`，检查输出，再 `agent.chat("step 2 …")`
 3. `Process.hierarchical`：管理器变宿主代码；worker agent 变成额外 `Agentao` 实例（隔离）或技能（仅改语气/思路时）
 4. 移工具
-5. `memory=True` 换成 `MemoryManager`（见 [5.5](/zh/part-5/5-memory)）
+5. `memory=True` 换成 `memory_dir=`（见 [5.5](/zh/part-5/5-memory)）
 
 ## E.5 决策矩阵——要不要迁
 

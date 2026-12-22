@@ -13,8 +13,8 @@ This module demonstrates each one with a small, runnable implementation:
   test can assert the registry was consulted. Real hosts replace this
   with a plugin discovery mechanism or a remote registry.
 * :class:`DictMemoryStore` — a complete :class:`MemoryStore` backed by
-  a Python ``dict``. The shape mirrors what a Redis / Postgres adapter
-  has to satisfy.
+  a Python ``dict``. Agentao stores session summaries in it; since 0.6.0 it
+  does not call the long-term memory and review-queue methods.
 
 The :func:`make_agent` factory shows the wiring: every protocol slot is
 populated, no ``.agentao/`` directory is touched, and a fake LLM client
@@ -241,9 +241,9 @@ def _now_iso() -> str:
 class DictMemoryStore:
     """Minimal :class:`MemoryStore` backed by Python dicts.
 
-    Demonstrates the round-trip surface a remote-backed adapter has to
-    satisfy: persistent memory CRUD with soft-delete, session summaries,
-    and the crystallization review queue. Behavior matches
+    Agentao calls only the three session-summary methods. The memory CRUD
+    and review-queue methods are the rest of the Protocol, deprecated in
+    0.6.0. Behavior matches
     :class:`agentao.memory.SQLiteMemoryStore` closely enough that
     :class:`agentao.memory.MemoryManager` works against it without
     changes.

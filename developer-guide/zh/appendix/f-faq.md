@@ -78,10 +78,7 @@ agent.memory.clear(scope="project")
 
 ### 记忆跨租户泄漏
 
-经典多租户陷阱——你把 `~/.agentao/memory.db` 的 user 作用域跨租户挂了。两条路：
-
-- 固定每租户的 working directory 并**禁用** user 作用域；或
-- user 作用域用 `tenant_id+user_id` 做 key
+经典多租户陷阱——按工厂默认值构造的 agent 共用 `~/.agentao/memory/user.md`，同一项目根目录下的租户还共用项目文件。为每个租户注入一个 `memory_manager=`；需要长期记忆时，再传一个按租户区分的 `memory_dir=`。
 
 见 [6.4](/zh/part-6/4-multi-tenant-fs)。
 

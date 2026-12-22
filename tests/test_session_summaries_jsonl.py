@@ -314,9 +314,9 @@ def test_the_tail_is_read_once_per_session_and_again_after_archive_or_clear():
     mgr.get_cross_session_tail()
     assert store.reads == 2
 
-    mgr.clear_all_session_summaries()
+    assert mgr.clear_all_session_summaries() is True  # one read-back
     assert mgr.get_cross_session_tail() == ""
-    assert store.reads == 3
+    assert store.reads == 4
 
 
 def test_ten_are_taken_before_the_current_session_is_excluded():
@@ -419,18 +419,7 @@ def test_a_failing_unlink_is_a_failure_though_the_read_back_is_empty(tmp_path, m
         raise PermissionError("unlink refused")
 
     monkeypatch.setattr("agentao.memory.summaries.os.unlink", refuse)
-    result = _manager(store).wipe_all()
-    assert not result.ok
-    assert "session summaries" in result.not_cleared
-
-
-def test_wipe_all_clears_the_jsonl(tmp_path):
-    store = JsonlSummaryStore(tmp_path / "s.jsonl")
-    mgr = _manager(store)
-    mgr.save_session_summary("gone.")
-    result = mgr.wipe_all()
-    assert result.ok
-    assert not store.path.exists()
+    assert _manager(store).clear_all_session_summaries() is False
 
 
 # ---------------------------------------------------------------------------
@@ -466,7 +455,7 @@ def test_factory_tenants_under_one_project_share_summaries(tmp_path, _factory_en
 
         bob.memory_manager.clear_all_session_summaries()
         alice.memory_manager.archive_session()
-        assert alice.memory_manager.session_summaries_remain() is False
+        assert alice.memory_manager.get_cross_session_tail() == ""
     finally:
         alice.close()
         bob.close()
@@ -490,7 +479,7 @@ def test_injected_managers_isolate_tenants_for_reads_and_clears(tmp_path, _facto
 
         bob.memory_manager.save_session_summary("BOB-SUMMARY")
         bob.memory_manager.clear_all_session_summaries()
-        assert alice.memory_manager.session_summaries_remain() is True
+        assert alice.memory_manager.get_recent_session_summaries()
         assert not (_factory_env / ".agentao" / "memory").exists()
     finally:
         alice.close()

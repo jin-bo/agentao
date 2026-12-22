@@ -366,7 +366,7 @@ def test_clearing_a_session_lets_the_same_rule_speak_again(tmp_path):
     assert len(diagnose_fields(body, "PostToolUse", rule, "s1")) == 1
     assert diagnose_fields(body, "PostToolUse", rule, "s1") == []
 
-    _reset_session(_StubCli("s1"), clear_memories=False)
+    _reset_session(_StubCli("s1"), clear_summaries=False)
 
     assert len(diagnose_fields(body, "PostToolUse", rule, "s1")) == 1
 

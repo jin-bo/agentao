@@ -383,7 +383,7 @@ class CompactionCoordinator:
                 on_summarize=lambda: self._emit_started(request),
             )
 
-        # The other two kinds call no summarizer, write no SQLite and never
+        # The other two kinds call no summarizer, write no summary and never
         # touch the breaker counter, so they do not go through
         # ``_run_compaction`` — but history is still rewritten behind a
         # ``ContextManager`` method, never here.

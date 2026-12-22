@@ -4,11 +4,11 @@ Moved to **[5.5 · Memory](https://agentao.cn/en/part-5/5-memory)** ([中文](ht
 
 ## 存储架构
 
-Moved to [English](https://agentao.cn/en/part-5/5-memory#two-sqlite-databases) · [中文](https://agentao.cn/zh/part-5/5-memory#%E4%B8%A4%E4%B8%AA-sqlite-%E6%95%B0%E6%8D%AE%E5%BA%93)
+Moved to [English](https://agentao.cn/en/cli/6-memory#where-memory-lives) · [中文](https://agentao.cn/zh/cli/6-memory#%E8%AE%B0%E5%BF%86%E5%AD%98%E5%9C%A8%E5%93%AA%E9%87%8C)
 
 ### 数据库文件
 
-Moved to [English](https://agentao.cn/en/part-5/5-memory#two-sqlite-databases) · [中文](https://agentao.cn/zh/part-5/5-memory#%E4%B8%A4%E4%B8%AA-sqlite-%E6%95%B0%E6%8D%AE%E5%BA%93)
+Moved to [English](https://agentao.cn/en/cli/6-memory#where-memory-lives) · [中文](https://agentao.cn/zh/cli/6-memory#%E8%AE%B0%E5%BF%86%E5%AD%98%E5%9C%A8%E5%93%AA%E9%87%8C)
 
 ### 子 agent 的记忆边界
 
@@ -16,15 +16,15 @@ Moved to [English](https://agentao.cn/en/part-5/5-memory#sub-agent-memory-bounda
 
 ### SQLite 表结构
 
-Moved to [English](https://agentao.cn/en/part-5/5-memory#tables-and-change-tracking) · [中文](https://agentao.cn/zh/part-5/5-memory#%E8%A1%A8%E7%BB%93%E6%9E%84%E4%B8%8E%E5%8F%98%E6%9B%B4%E8%AE%A1%E6%95%B0)
+Removed in 0.6.0: the SQLite memory tables are no longer read.
 
 ## 四类数据
 
-Moved to [English](https://agentao.cn/en/part-5/5-memory#four-kinds-of-data) · [中文](https://agentao.cn/zh/part-5/5-memory#%E8%AE%B0%E5%BF%86%E7%9A%84%E5%9B%9B%E7%A7%8D%E6%95%B0%E6%8D%AE)
+Moved to [English](https://agentao.cn/en/part-5/5-memory#markdown-memory-files) · [中文](https://agentao.cn/zh/part-5/5-memory#markdown-%E8%AE%B0%E5%BF%86%E6%96%87%E4%BB%B6)
 
 ### 1. Persistent Memories（持久记忆）
 
-Moved to [English](https://agentao.cn/en/part-5/5-memory#persistent-memory-records) · [中文](https://agentao.cn/zh/part-5/5-memory#%E6%8C%81%E4%B9%85%E5%8C%96%E8%AE%B0%E5%BF%86%E7%9A%84%E5%AD%97%E6%AE%B5)
+Removed in 0.6.0: structured records. A memory is a line in a Markdown file.
 
 ### 2. Session Summaries（会话摘要）
 
@@ -32,31 +32,31 @@ Moved to [English](https://agentao.cn/en/part-5/5-memory#session-summaries) · [
 
 ### 3. Recall Candidates（召回候选）
 
-Moved to [English](https://agentao.cn/en/part-5/5-memory#memory-context-%E2%80%94-dynamic-recall) · [中文](https://agentao.cn/zh/part-5/5-memory#memory-context-%E2%80%94-%E5%8A%A8%E6%80%81%E5%8F%AC%E5%9B%9E%E5%9D%97)
+Removed in 0.6.0: per-turn recall. Both files are in the prompt.
 
 ### 4. Review Items（待审条目）
 
-Moved to [English](https://agentao.cn/en/part-5/5-memory#four-kinds-of-data) · [中文](https://agentao.cn/zh/part-5/5-memory#%E8%AE%B0%E5%BF%86%E7%9A%84%E5%9B%9B%E7%A7%8D%E6%95%B0%E6%8D%AE)
+Removed in 0.6.0: the crystallizer and its review queue.
 
 ## 提示词注入
 
-Moved to [English](https://agentao.cn/en/part-5/5-memory#the-two-prompt-blocks) · [中文](https://agentao.cn/zh/part-5/5-memory#%E6%8F%90%E7%A4%BA%E8%AF%8D%E9%87%8C%E7%9A%84%E4%B8%A4%E4%B8%AA%E8%AE%B0%E5%BF%86%E5%9D%97)
+Moved to [English](https://agentao.cn/en/cli/6-memory#how-memory-enters-the-prompt) · [中文](https://agentao.cn/zh/cli/6-memory#%E8%AE%B0%E5%BF%86%E6%80%8E%E4%B9%88%E8%BF%9B%E5%85%A5-prompt)
 
 ### `<memory-stable>` 块
 
-Moved to [English](https://agentao.cn/en/part-5/5-memory#memory-stable-%E2%80%94-stable-block) · [中文](https://agentao.cn/zh/part-5/5-memory#memory-stable-%E2%80%94-%E7%A8%B3%E5%AE%9A%E5%9D%97)
+Moved to [English](https://agentao.cn/en/cli/6-memory#how-memory-enters-the-prompt) · [中文](https://agentao.cn/zh/cli/6-memory#%E8%AE%B0%E5%BF%86%E6%80%8E%E4%B9%88%E8%BF%9B%E5%85%A5-prompt)
 
 ### `<memory-context>` 块
 
-Moved to [English](https://agentao.cn/en/part-5/5-memory#memory-context-%E2%80%94-dynamic-recall) · [中文](https://agentao.cn/zh/part-5/5-memory#memory-context-%E2%80%94-%E5%8A%A8%E6%80%81%E5%8F%AC%E5%9B%9E%E5%9D%97)
+Removed in 0.6.0: per-turn recall. Both files are in the prompt.
 
 ## LLM 工具（仅写入）
 
-Moved to [English](https://agentao.cn/en/cli/6-memory#what-the-agent-can-do-with-memory) · [中文](https://agentao.cn/zh/cli/6-memory#agent-%E8%83%BD%E6%8B%BF%E8%AE%B0%E5%BF%86%E5%81%9A%E4%BB%80%E4%B9%88)
+Moved to [English](https://agentao.cn/en/cli/6-memory#what-the-agent-does-with-memory) · [中文](https://agentao.cn/zh/cli/6-memory#agent-%E6%80%8E%E4%B9%88%E4%BD%BF%E7%94%A8%E8%AE%B0%E5%BF%86)
 
 ## CLI 命令（用户专用，不暴露给 LLM）
 
-Moved to [English](https://agentao.cn/en/cli/6-memory#commands-and-their-memorymanager-methods) · [中文](https://agentao.cn/zh/cli/6-memory#%E5%91%BD%E4%BB%A4%E4%B8%8E-memorymanager-%E6%96%B9%E6%B3%95%E7%9A%84%E5%AF%B9%E5%BA%94)
+Moved to [English](https://agentao.cn/en/cli/6-memory#memory-clear-clear-and-new) · [中文](https://agentao.cn/zh/cli/6-memory#memory-clear%E3%80%81-clear-%E5%92%8C-new)
 
 ## 最佳实践
 
@@ -64,15 +64,15 @@ Moved to [English](https://agentao.cn/en/cli/6-memory#pitfalls) · [中文](http
 
 ### 使用描述性的 key
 
-Removed: generic advice (use descriptive keys).
+Removed: generic advice (use descriptive keys); keys are gone in 0.6.0.
 
 ### 用标签驱动 scope 和分类
 
-Moved to [English](https://agentao.cn/en/cli/6-memory#what-the-agent-can-do-with-memory) · [中文](https://agentao.cn/zh/cli/6-memory#agent-%E8%83%BD%E6%8B%BF%E8%AE%B0%E5%BF%86%E5%81%9A%E4%BB%80%E4%B9%88)
+Moved to [English](https://agentao.cn/en/cli/6-memory#what-the-agent-does-with-memory) · [中文](https://agentao.cn/zh/cli/6-memory#agent-%E6%80%8E%E4%B9%88%E4%BD%BF%E7%94%A8%E8%AE%B0%E5%BF%86)
 
 ### 更新记忆（相同 key 自动 upsert）
 
-Moved to [English](https://agentao.cn/en/cli/6-memory#what-the-agent-can-do-with-memory) · [中文](https://agentao.cn/zh/cli/6-memory#agent-%E8%83%BD%E6%8B%BF%E8%AE%B0%E5%BF%86%E5%81%9A%E4%BB%80%E4%B9%88)
+Moved to [English](https://agentao.cn/en/cli/6-memory#what-the-agent-does-with-memory) · [中文](https://agentao.cn/zh/cli/6-memory#agent-%E6%80%8E%E4%B9%88%E4%BD%BF%E7%94%A8%E8%AE%B0%E5%BF%86)
 
 ## 故障排除
 
@@ -84,7 +84,7 @@ Moved to [English](https://agentao.cn/en/cli/6-memory#memory-doesn-t-reach-the-p
 
 ### `/memory delete` 没有删除条目
 
-Moved to [English](https://agentao.cn/en/cli/6-memory#memory-delete-finds-nothing) · [中文](https://agentao.cn/zh/cli/6-memory#memory-delete-%E6%89%BE%E4%B8%8D%E5%88%B0%E6%9D%A1%E7%9B%AE)
+Removed in 0.6.0: `/memory delete`. Edit the file, or ask the agent to.
 
 ### 会话摘要丢失
 

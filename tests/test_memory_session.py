@@ -3,6 +3,7 @@
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pytest
 
 
 def _make_manager(tmp_path: Path):
@@ -130,8 +131,7 @@ def test_new_session_flow_preserves_cross_session_recall(tmp_path):
 def test_clear_all_session_summaries_removes_current_session(tmp_path):
     mgr = _make_manager(tmp_path)
     mgr.save_session_summary("Only summary.", tokens_before=100, messages_summarized=3)
-    deleted = mgr.clear_all_session_summaries()
-    assert deleted == 1
+    assert mgr.clear_all_session_summaries() is True
     assert mgr.get_recent_session_summaries() == []
 
 
@@ -155,9 +155,7 @@ def test_clear_all_session_summaries_removes_cross_session_summaries(tmp_path):
     assert "Session B summary." in tail_before
     assert "Session C summary." in tail_before
 
-    deleted = mgr.clear_all_session_summaries()
-
-    assert deleted == 4  # one current + three archived
+    assert mgr.clear_all_session_summaries() is True
     # Both channels are now empty
     assert mgr.get_recent_session_summaries() == []
     assert mgr.get_cross_session_tail() == ""
@@ -165,22 +163,26 @@ def test_clear_all_session_summaries_removes_cross_session_summaries(tmp_path):
 
 def test_clear_all_session_summaries_noop_when_empty(tmp_path):
     mgr = _make_manager(tmp_path)
-    assert mgr.clear_all_session_summaries() == 0
+    assert mgr.clear_all_session_summaries() is True
 
 
-def test_clear_all_session_summaries_raises_on_error_and_still_resets(tmp_path, monkeypatch):
-    """A failed clear is the caller's to report; it is not a 0. The tail
-    cache and the last save are dropped either way."""
-    import pytest
-
+@pytest.mark.parametrize("method", ["clear_session_summaries", "list_session_summaries"])
+def test_an_unconfirmed_clear_is_false_and_still_resets(tmp_path, monkeypatch, method):
+    """A clear or a read-back that raises is not a success, and not a raise."""
     mgr = _make_manager(tmp_path)
     mgr.save_session_summary("kept.", tokens_before=1, messages_summarized=1)
     mgr.get_cross_session_tail()
-    monkeypatch.setattr(mgr.summary_store, "clear_session_summaries", _boom)
-    with pytest.raises(RuntimeError):
-        mgr.clear_all_session_summaries()
+    monkeypatch.setattr(mgr.summary_store, method, _boom)
+    assert mgr.clear_all_session_summaries() is False
     assert mgr._tail_cache is None
     assert mgr.last_saved_summary is None
+
+
+def test_a_summary_that_survives_the_clear_is_not_a_success(tmp_path, monkeypatch):
+    mgr = _make_manager(tmp_path)
+    mgr.save_session_summary("survivor.", tokens_before=1, messages_summarized=1)
+    monkeypatch.setattr(mgr.summary_store, "clear_session_summaries", lambda: 1)
+    assert mgr.clear_all_session_summaries() is False
 
 
 def test_clear_all_session_summaries_wipes_explicit_session_ids(tmp_path):
@@ -208,30 +210,11 @@ def test_clear_all_session_summaries_wipes_explicit_session_ids(tmp_path):
     tail = mgr.get_cross_session_tail()
     assert "alpha" in tail or "beta" in tail or "gamma" in tail or "delta" in tail
 
-    deleted = mgr.clear_all_session_summaries()
-
-    assert deleted == 5
+    assert mgr.clear_all_session_summaries() is True
     assert mgr.get_recent_session_summaries() == []
     assert mgr.get_cross_session_tail() == ""
     # And no row in storage from any session_id, current or foreign
     assert mgr.project_store.list_session_summaries(session_id=None, limit=100) == []
-
-
-def test_clear_all_session_summaries_unblocks_review_queue_starvation(tmp_path):
-    """Edge: clearing all summaries does NOT touch the review queue. Review
-    items survive a hard summary wipe so the user can still triage them."""
-    mgr = _make_manager(tmp_path)
-    # Seed a review item via the user-message path
-    mgr.crystallize_user_messages([{"role": "user", "content": "I prefer fish shell"}])
-    mgr.save_session_summary("some session text", tokens_before=10, messages_summarized=2)
-    assert len(mgr.list_review_items()) == 1
-    assert len(mgr.get_recent_session_summaries()) == 1
-
-    mgr.clear_all_session_summaries()
-
-    assert mgr.get_recent_session_summaries() == []
-    # Review queue is unaffected by summary wipe
-    assert len(mgr.list_review_items()) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -261,7 +244,6 @@ def test_context_manager_writes_session_summary(tmp_path, monkeypatch):
 
     cm = ContextManager(
         llm_client=mock_llm,
-        memory_tool=mock_memory_tool,
         max_tokens=200_000,
         memory_manager=mgr,
     )
@@ -277,59 +259,6 @@ def test_context_manager_writes_session_summary(tmp_path, monkeypatch):
 
     summaries = mgr.get_recent_session_summaries(limit=10)
     assert any("Compact summary text here." in s.summary_text for s in summaries)
-
-
-def test_context_manager_crystallizes_from_raw_user_messages(tmp_path):
-    """compress_messages() must crystallize from to_summarize (raw user
-    messages), not from the LLM-generated summary text. Assistant prose
-    that happens to contain pattern words must be ignored."""
-    from agentao.context_manager import ContextManager
-
-    from tests.support.memory import make_memory_manager
-
-    mock_llm = Mock()
-    mock_llm.logger = Mock()
-    mock_llm.logger.info = Mock()
-    mock_llm.model = "test-model"
-
-    mgr = make_memory_manager(tmp_path)
-    cm = ContextManager(
-        llm_client=mock_llm,
-        memory_tool=Mock(),
-        max_tokens=200_000,
-        memory_manager=mgr,
-    )
-
-    # Build a window where:
-    #   - Many user messages contain "I prefer dark mode" → should crystallize
-    #   - Many assistant messages contain "Never commit secrets" → MUST be ignored
-    msgs = []
-    for i in range(15):
-        msgs.append({"role": "user", "content": f"msg {i} I prefer dark mode"})
-        msgs.append({"role": "assistant", "content": f"reply {i} Never commit secrets to git"})
-    msgs.append({"role": "user", "content": "trailing user msg"})
-
-    with patch.object(cm, "estimate_tokens", return_value=150_000):
-        with patch.object(cm, "_summarize_formatted", return_value="LLM narration with words like 'I prefer X'"):
-            cm.compress_messages(msgs)
-
-    items = mgr.list_review_items()
-
-    # The user's preference IS crystallized
-    pref_items = [it for it in items if it.type == "preference" and "dark mode" in it.content.lower()]
-    assert len(pref_items) == 1, f"expected 1 preference item, got {[it.title for it in items]}"
-    assert pref_items[0].occurrences >= 2  # multiple user messages mentioned it
-
-    # The assistant's "Never commit secrets" must NOT have been crystallized
-    constraint_items = [it for it in items if it.type == "constraint"]
-    assert constraint_items == [], (
-        f"Assistant prose leaked into the crystallizer: {[it.title for it in constraint_items]}"
-    )
-
-    # And the LLM summary text was NOT scanned (it contained 'I prefer X' but X
-    # is generic — would have produced a 'preference_x' key, which we should NOT see)
-    leaked = [it for it in items if it.key_normalized.startswith("preference_x")]
-    assert leaked == []
 
 
 # ---------------------------------------------------------------------------

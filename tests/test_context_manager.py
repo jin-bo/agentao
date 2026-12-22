@@ -1,4 +1,4 @@
-"""Test ContextManager: token estimation, compression, and memory recall."""
+"""Test ContextManager: token estimation, and compression."""
 
 import json
 import tempfile
@@ -6,6 +6,8 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+
+from tests.support.memory import make_memory_manager
 
 
 # ---------------------------------------------------------------------------
@@ -27,13 +29,6 @@ def _make_mock_llm(response_text: str = "[]"):
     return mock_llm
 
 
-def _make_memory_tool(tmp_path):
-    from agentao.tools.memory import SaveMemoryTool
-    from tests.support.memory import make_memory_manager
-    mgr = make_memory_manager(tmp_path)
-    return SaveMemoryTool(memory_manager=mgr)
-
-
 def _make_messages(n: int) -> list:
     """Create n alternating user/assistant messages with some text."""
     msgs = []
@@ -49,20 +44,20 @@ def _make_messages(n: int) -> list:
 
 def test_estimate_tokens_empty():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=200_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=200_000)
     assert cm.estimate_tokens([]) == 0
 
 
 def test_estimate_tokens_string_content():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=200_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=200_000)
     msgs = [{"role": "user", "content": "a" * 400}]
     assert cm.estimate_tokens(msgs) == 100  # 400 / 4 = 100
 
 
 def test_estimate_tokens_multiple_messages():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=200_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=200_000)
     msgs = [
         {"role": "user", "content": "a" * 400},
         {"role": "assistant", "content": "b" * 800},
@@ -72,14 +67,14 @@ def test_estimate_tokens_multiple_messages():
 
 def test_estimate_tokens_list_content():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=200_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=200_000)
     msgs = [{"role": "user", "content": [{"type": "text", "text": "x" * 400}]}]
     assert cm.estimate_tokens(msgs) == 100
 
 
 def test_estimate_tokens_tool_calls():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=200_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=200_000)
     msgs = [
         {
             "role": "assistant",
@@ -97,7 +92,7 @@ def test_estimate_tokens_tool_calls():
 
 def test_needs_compression_false_below_threshold():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=100_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=100_000)
     # 10 msgs * 50 chars = 500 chars / 4 = 125 tokens = 0.125% of 100K
     msgs = [{"role": "user", "content": "x" * 50} for _ in range(10)]
     assert cm.needs_compression(msgs) is False
@@ -105,7 +100,7 @@ def test_needs_compression_false_below_threshold():
 
 def test_needs_compression_true_above_threshold():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=1_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=1_000)
     # 2000 msgs * 4 chars = 8000 chars / 4 = 2000 tokens >> 1000 * 0.80 (800)
     msgs = [{"role": "user", "content": "abcd"} for _ in range(2_000)]
     assert cm.needs_compression(msgs) is True
@@ -119,7 +114,7 @@ def test_threshold_uses_tier1_anchor_not_full_reencode():
     """When a fresh anchor exists, the threshold check must reuse the real
     prefix count and only estimate the tail — never re-encode the whole list."""
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=1_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=1_000)
     # Prefix is locally tiny (3 tokens) but the API reported it as 600 tokens.
     msgs = [{"role": "user", "content": "x" * 4} for _ in range(3)]
     cm.record_api_usage(760, message_count=3)
@@ -136,7 +131,7 @@ def test_threshold_uses_tier1_anchor_not_full_reencode():
 def test_threshold_falls_back_to_full_estimate_without_anchor():
     """No anchor recorded -> full local estimate is used."""
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=1_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=1_000)
     msgs = [{"role": "user", "content": "x" * 4} for _ in range(3)]
     msgs.append({"role": "assistant", "content": "x" * 240})
     # No record_api_usage call -> anchor is None -> full estimate (~63 tokens).
@@ -148,7 +143,7 @@ def test_invalidate_token_anchor_forces_full_estimate():
     """After history is mutated in place, the anchor is dropped and the
     threshold falls back to a full local estimate."""
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=1_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=1_000)
     msgs = [{"role": "user", "content": "x" * 4} for _ in range(3)]
     cm.record_api_usage(760, message_count=3)
     msgs.append({"role": "assistant", "content": "x" * 240})
@@ -165,7 +160,7 @@ def test_record_api_usage_legacy_no_count_clears_anchor():
     """Legacy callers passing only prompt_tokens must not engage the anchor
     (no message_count -> full estimate path stays in effect)."""
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=1_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=1_000)
     msgs = [{"role": "user", "content": "x" * 4} for _ in range(3)]
     msgs.append({"role": "assistant", "content": "x" * 240})
     cm.record_api_usage(600)  # no message_count
@@ -178,7 +173,7 @@ def test_threshold_anchor_count_exceeds_messages_falls_back():
     """If the anchored count is larger than the current list (e.g. history was
     trimmed), fall back to the full estimate rather than slice incorrectly."""
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=1_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=1_000)
     msgs = [{"role": "user", "content": "x" * 4} for _ in range(3)]
     cm.record_api_usage(600, message_count=10)  # count > len(msgs)
     # Falls back to full estimate (~3 tokens), not anchor.
@@ -189,7 +184,7 @@ def test_threshold_guards_non_numeric_anchor():
     """A malformed provider usage field (non-int prompt_tokens) must not poison
     the threshold path; fall back to the full local estimate."""
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=1_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=1_000)
     msgs = [{"role": "user", "content": "x" * 4} for _ in range(3)]
     cm.record_api_usage(Mock(), message_count=3)  # garbage prompt_tokens
     # Must not raise; uses full estimate (~3 tokens).
@@ -200,7 +195,7 @@ def test_threshold_guards_non_numeric_anchor():
 def test_microcompaction_uses_anchored_threshold():
     """needs_microcompaction shares the anchored estimate (55-80% band)."""
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=1_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=1_000)
     msgs = [{"role": "user", "content": "x" * 4} for _ in range(3)]
     cm.record_api_usage(580, message_count=3)  # 58% via anchor
     cm.estimate_tokens = Mock(side_effect=AssertionError("full re-encode on hot path"))
@@ -220,9 +215,8 @@ def test_compress_messages_reduces_count():
         tmp = f.name
 
     try:
-        memory_tool = _make_memory_tool(tmp)
         mock_llm = _make_mock_llm("Summary of the early conversation.")
-        cm = ContextManager(mock_llm, memory_tool, max_tokens=200_000)
+        cm = ContextManager(mock_llm, max_tokens=200_000)
 
         original = _make_messages(20)
         compressed = cm.compress_messages(original)
@@ -240,9 +234,8 @@ def test_compress_messages_prepends_summary_system_msg():
         tmp = f.name
 
     try:
-        memory_tool = _make_memory_tool(tmp)
         mock_llm = _make_mock_llm("Important summary here.")
-        cm = ContextManager(mock_llm, memory_tool, max_tokens=200_000)
+        cm = ContextManager(mock_llm, max_tokens=200_000)
 
         original = _make_messages(20)
         compressed = cm.compress_messages(original)
@@ -259,10 +252,9 @@ def test_compress_messages_prepends_summary_system_msg():
 def test_compress_messages_saves_summary_to_memory(tmp_path):
     from agentao.context_manager import ContextManager
 
-    memory_tool = _make_memory_tool(tmp_path)
-    mgr = memory_tool.memory_manager
+    mgr = make_memory_manager(tmp_path)
     mock_llm = _make_mock_llm("This is a saved summary.")
-    cm = ContextManager(mock_llm, memory_tool, max_tokens=200_000, memory_manager=mgr)
+    cm = ContextManager(mock_llm, max_tokens=200_000, memory_manager=mgr)
 
     original = _make_messages(20)
     cm.compress_messages(original)
@@ -279,7 +271,7 @@ def test_compress_messages_graceful_on_llm_error():
     mock_llm.logger = Mock()
     mock_llm.chat.side_effect = Exception("LLM unavailable")
 
-    cm = ContextManager(mock_llm, Mock(), max_tokens=200_000)
+    cm = ContextManager(mock_llm, max_tokens=200_000)
     original = _make_messages(20)
 
     # Should return original messages unchanged on error
@@ -290,7 +282,7 @@ def test_compress_messages_graceful_on_llm_error():
 def test_compress_messages_too_few_messages():
     from agentao.context_manager import ContextManager
 
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=200_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=200_000)
     original = _make_messages(3)
 
     # 3 messages is below minimum (5), should return as-is
@@ -305,7 +297,7 @@ def test_compress_messages_too_few_messages():
 
 def test_get_usage_stats_structure():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=10_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=10_000)
     msgs = [{"role": "user", "content": "x" * 400}]
     stats = cm.get_usage_stats(msgs)
 
@@ -322,7 +314,7 @@ def test_get_usage_stats_structure():
 
 def test_get_usage_stats_correct_percent():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=1_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=1_000)
     cm._encoding = None  # force CJK-aware heuristic for deterministic count
     # 400 ASCII chars * 0.25 = 100 tokens = 10% of 1000
     msgs = [{"role": "user", "content": "x" * 400}]
@@ -332,7 +324,7 @@ def test_get_usage_stats_correct_percent():
 
 def test_get_usage_stats_empty_messages():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=200_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=200_000)
     stats = cm.get_usage_stats([])
     assert stats["estimated_tokens"] == 0
     assert stats["message_count"] == 0
@@ -341,7 +333,7 @@ def test_get_usage_stats_empty_messages():
 
 def test_get_usage_stats_uses_api_tier1():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=200_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=200_000)
     cm.record_api_usage(9999)
     msgs = [{"role": "user", "content": "x" * 400}]
     stats = cm.get_usage_stats(msgs)
@@ -353,7 +345,7 @@ def test_get_usage_stats_uses_api_tier1():
 
 def test_get_usage_stats_local_when_no_api():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=200_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=200_000)
     cm._encoding = None
     msgs = [{"role": "user", "content": "x" * 400}]
     stats = cm.get_usage_stats(msgs)
@@ -368,7 +360,7 @@ def test_get_usage_stats_local_when_no_api():
 
 def test_estimate_tokens_breakdown_structure():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=200_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=200_000)
     cm._encoding = None
     msgs = [
         {"role": "system", "content": "s" * 400},   # 100 tokens
@@ -383,7 +375,7 @@ def test_estimate_tokens_breakdown_structure():
 
 def test_estimate_tokens_breakdown_with_tools():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=200_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=200_000)
     cm._encoding = None
     tools = [{"type": "function", "function": {"name": "t", "description": "d"}}]
     bd = cm.estimate_tokens_breakdown([], tools=tools)
@@ -414,7 +406,7 @@ def test_heuristic_pure_ascii_equals_chars_over_4():
 
 def test_estimate_tokens_reasoning_content():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=200_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=200_000)
     cm._encoding = None
     msgs = [{"role": "assistant", "content": "", "reasoning_content": "r" * 400}]
     assert cm.estimate_tokens(msgs) == 100  # 400 * 0.25 = 100
@@ -490,7 +482,7 @@ def test_the_heuristic_counts_cjk_at_the_models_ratio():
 
     llm = _make_mock_llm()
     llm.model = "deepseek-v4.1-flash"
-    cm = ContextManager(llm, Mock(), max_tokens=200_000)
+    cm = ContextManager(llm, max_tokens=200_000)
     cm._encoding = None
     assert cm.count_tokens_in_text("中" * 100) == 100
 
@@ -535,9 +527,8 @@ def test_full_flow_compress_saves_to_memory(tmp_path):
     mock_llm.logger = Mock()
     mock_llm.chat = mock_chat
 
-    memory_tool = _make_memory_tool(tmp_path)
-    mgr = memory_tool.memory_manager
-    cm = ContextManager(mock_llm, memory_tool, max_tokens=200_000, memory_manager=mgr)
+    mgr = make_memory_manager(tmp_path)
+    cm = ContextManager(mock_llm, max_tokens=200_000, memory_manager=mgr)
 
     original = _make_messages(20)
     compressed = cm.compress_messages(original)
@@ -616,7 +607,7 @@ if __name__ == "__main__":
 
 def _cm(max_tokens=200_000):
     from agentao.context_manager import ContextManager
-    return ContextManager(_make_mock_llm(), Mock(), max_tokens=max_tokens)
+    return ContextManager(_make_mock_llm(), max_tokens=max_tokens)
 
 
 def _tool_call(name, arguments, call_id="call_1"):
@@ -761,7 +752,7 @@ def test_find_split_index_never_lands_on_a_tool_message():
 def test_compress_messages_compacts_a_tail_with_no_user_message(tmp_path):
     """The regression itself: an all-assistant/tool tail must still compact."""
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm("SUMMARY TEXT"), _make_memory_tool(tmp_path),
+    cm = ContextManager(_make_mock_llm("SUMMARY TEXT"),
                         max_tokens=200_000)
     msgs = [{"role": "user", "content": "start"}] + _agentic_tail(25)
     out = cm.compress_messages(msgs)
@@ -773,7 +764,7 @@ def test_compress_messages_compacts_a_tail_with_no_user_message(tmp_path):
 def test_compress_messages_no_safe_split_counts_a_failure():
     """A history that is nothing but tool messages trips the breaker."""
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm("S"), Mock(), max_tokens=200_000)
+    cm = ContextManager(_make_mock_llm("S"), max_tokens=200_000)
     msgs = [{"role": "tool", "name": "t", "content": f"r{i}"} for i in range(10)]
     for expected in (1, 2, 3):
         assert cm.compress_messages(msgs) == msgs
@@ -783,7 +774,7 @@ def test_compress_messages_no_safe_split_counts_a_failure():
 
 def test_circuit_open_property_tracks_the_limit():
     from agentao.context_manager import ContextManager
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=200_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=200_000)
     assert cm.compaction_circuit_open is False
     cm._consecutive_compact_failures = ContextManager.CIRCUIT_BREAKER_LIMIT - 1
     assert cm.compaction_circuit_open is False

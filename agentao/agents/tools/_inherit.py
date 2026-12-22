@@ -1,10 +1,9 @@
 """What a sub-agent takes from its parent at spawn, besides the tool registry.
 
-Four decisions, each one fail-closed in its own way: the skill catalogue
-(the parent's, through ``child_view``), the memory manager (a transient
-store of the child's own), a host tool's copy (only when the tool declares
-``copies_to_subagents``), and ``save_memory``'s write target (the parent's
-manager). :class:`~._wrapper.AgentToolWrapper` calls them while it builds
+Three decisions, each one fail-closed in its own way: the skill catalogue
+(the parent's, through ``child_view``), the memory manager (an in-memory
+store of the child's own) and a host tool's copy (only when the tool declares
+``copies_to_subagents``). :class:`~._wrapper.AgentToolWrapper` calls them while it builds
 and narrows the sub-agent; none of them reads the wrapper's state.
 """
 
@@ -130,54 +129,19 @@ def _child_skill_manager(
     return child
 
 
-def _child_memory_manager(agent_name: str) -> Any:
-    """The sub-agent's ``MemoryManager``: a store of its own that nothing reads (#234).
+def _child_memory_manager() -> Any:
+    """The sub-agent's ``MemoryManager``: an in-memory store of its own (#234).
 
-    Left to the default, a sub-agent's bare manager opens
-    ``working_directory/.agentao/memory.db`` — the same file the CLI factory
-    hands the *parent* as its project store. Two writers the child never sees
-    follow from that, both from ``ContextManager.commit_compaction``: a session
-    summary stamped with the child's own session id, which the parent's
-    ``get_cross_session_tail()`` keeps *because* that id is not the parent's,
-    and renders into ``<memory-stable>`` as an earlier session; and the
-    crystallizer's proposals, which land in the parent's review queue, where
-    ``/memory review approve`` can promote a sub-task's prompt into a memory
-    the user never said. Neither needs ``/clear`` to happen, and no bulk
-    remedy reaches the review queue: ``/memory review reject <id>`` retires
-    one item at a time, and neither ``/clear`` nor ``/memory clear`` touches
-    the table.
-
-    A transient store closes both — and it is deliberately a whole store rather
-    than a sink for those two writes: **a sub-agent reads no memories.** Its
-    ``<memory-stable>`` block and its recall are empty, where until now they
-    were the parent's project store, read through the shared file. That is the
-    decision and not a side effect: a sub-agent is briefed by the
-    ``parent_context`` it is spawned with — which carries the parent's recent
-    *messages*, never its memories, so this is a narrowing and not a
-    relocation — and gemini-cli's generalist arrives at the same place from
-    the other direction (``userMemory=undefined``). Only
-    the long-term *write* crosses over, through ``save_memory``'s rebound
-    target (#260) — so the child can save a memory it cannot read back.
-    Reversing the read side does not reopen this one: it wants a
-    ``MemoryManager`` child view that shares the parent's stores and keeps a
-    sink of its own, and whose ``close()`` must then not close what it shares.
-
-    ``agent_name`` is for the log only. There is no fallback branch, and the
-    difference from ``_child_skill_manager`` — which catches everything so an
-    auxiliary subsystem can never fail a spawn — is deliberate: there the
-    fallback (a catalogue with no skills) is coherent and fail-closed, and
-    here the only candidate is ``None``, which means "open the project
-    database" and reinstates the defect. So a store that cannot be built
-    fails the spawn, which a transient sqlite3 store can only do where the
-    parent's own store has already failed.
+    Its compaction summaries stay in that store and go with it: a summary in
+    the parent's store would carry the child's session id, so a later session
+    would read it back as an earlier one. The child reads no summaries and
+    gets no memory section either, since it has no ``memory_dir=``. It is
+    briefed by ``parent_context`` and reports facts worth keeping to the
+    parent (design ``file-based-memory.md`` §4.4).
     """
-    from ...memory import MemoryManager, SQLiteMemoryStore
+    from ...memory import MemoryManager
 
-    logger.debug(
-        "Sub-agent '%s' gets a transient memory store of its own; it reads no "
-        "memories and its compaction writes stay in it.", agent_name,
-    )
-    return MemoryManager(project_store=SQLiteMemoryStore(":memory:"))
+    return MemoryManager()
 
 
 def _copy_declared_host_tool(
@@ -276,92 +240,3 @@ def _copy_declared_host_tool(
             name, exc_info=True,
         )
     return copied
-
-
-# The one built-in whose write target belongs to the parent rather than to the
-# sub-agent itself. ``save_memory`` writes *long-term* memory — a fact meant to
-# outlive the conversation — so it has to land where the parent's memories
-# land. A sub-agent's own manager is built on a transient store
-# (``_child_memory_manager``, #234), so without the rebind the write would go
-# where nothing reads it. Before #234 it was a bare project-scope manager on
-# the parent's own ``memory.db`` file, which is why #260 is not stated as a
-# black hole: in the CLI the row *was* readable, by accident of the shared
-# path, and what was wrong is the rest — a ``scope="user"`` request was
-# silently downgraded to project, and a host that injected a
-# ``MemoryManager`` (never the store the child opened, either way) was not in
-# the loop for anything any sub-agent saved (#260).
-#
-# Only the write target moves. This rebinds the *tool's* attribute, not
-# ``sub_agent.memory_manager``: the agent property carries the session id, the
-# session summaries the child's own compaction writes, and the stores its
-# ``close()`` releases. Assigning it would mix the child's summaries into the
-# parent's session and close the parent's stores the moment the child finished.
-_PARENT_MEMORY_TARGET_TOOL = "save_memory"
-
-
-def _bind_parent_memory_target(
-    own_tool: RegistrableTool, parent_tool: RegistrableTool, agent_name: str,
-) -> bool:
-    """Point the sub-agent's ``save_memory`` at the parent's memory manager.
-
-    True when the sub-agent's own instance now writes where the parent's
-    writes. False leaves the tool **out** of the sub-agent, because the only
-    alternative is the defect itself: a tool that reports "Saved memory: x"
-    into a store nothing will read. Absent, the model is told the tool does not
-    exist, which is at least true.
-
-    Fail-closed on each of the three ways the rebind can fail — the parent's
-    tool has no readable ``memory_manager``, that manager is ``None``, or the
-    sub-agent's instance will not take the attribute. None of the three is
-    reachable while
-    both sides are the built-in :class:`~agentao.tools.SaveMemoryTool`, since a
-    host that replaced ``save_memory`` registered a *host* tool and never
-    reaches this branch — so each one means the assumption the rebind rests on
-    has stopped holding, and guessing past it writes memories into the dark.
-    """
-    try:
-        manager = parent_tool.memory_manager
-    except Exception as exc:
-        logger.warning(
-            "Sub-agent '%s' does not get '%s': reading the parent tool's "
-            "`memory_manager` raised %s: %s.",
-            agent_name, _PARENT_MEMORY_TARGET_TOOL, type(exc).__name__, exc,
-        )
-        return False
-    if manager is None:
-        logger.warning(
-            "Sub-agent '%s' does not get '%s': the parent's instance has no "
-            "memory manager to write through.",
-            agent_name, _PARENT_MEMORY_TARGET_TOOL,
-        )
-        return False
-    try:
-        # ``hasattr`` swallows only ``AttributeError``; a property that raises
-        # anything else would otherwise propagate out of ``_narrow_tools`` and
-        # abort the spawn, which is the one outcome this function exists to
-        # avoid.
-        keeps_one = hasattr(own_tool, "memory_manager")
-    except Exception as exc:
-        logger.warning(
-            "Sub-agent '%s' does not get '%s': reading its own "
-            "`memory_manager` raised %s: %s.",
-            agent_name, _PARENT_MEMORY_TARGET_TOOL, type(exc).__name__, exc,
-        )
-        return False
-    if not keeps_one:
-        logger.warning(
-            "Sub-agent '%s' does not get '%s': its own %s keeps no "
-            "`memory_manager`, so the parent's cannot be bound to it.",
-            agent_name, _PARENT_MEMORY_TARGET_TOOL, type(own_tool).__name__,
-        )
-        return False
-    try:
-        own_tool.memory_manager = manager
-    except Exception as exc:
-        logger.warning(
-            "Sub-agent '%s' does not get '%s': binding the parent's memory "
-            "manager to its own instance raised %s: %s.",
-            agent_name, _PARENT_MEMORY_TARGET_TOOL, type(exc).__name__, exc,
-        )
-        return False
-    return True
