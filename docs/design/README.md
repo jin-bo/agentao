@@ -49,6 +49,7 @@ When a doc's status changes, update the frontmatter in both twins and move its l
 
 ## Open work · 进行中与提案 (`proposal` · `partial` · `deferred`)
 
+- [plan-mode-retirement](plan-mode-retirement.md) · `proposal` — keep the `plan` permission mode and `/plan`, close two permission holes, and remove drafts and approval (0.6.1); the leftover interfaces go in 0.7.0.
 - [host-fs-policy](host-fs-policy.md) · `proposal` — a path-domain write boundary over the single filesystem chokepoint, shell included.
 - [host-dx-primitives](host-dx-primitives.md) · `proposal` — a typed `tool_from_function` adapter for hosts; not approved.
 - [stop-hook-turn-tool-calls](stop-hook-turn-tool-calls.md) · `partial` 0.5.28 — let a Stop hook check "ran" / "passed" claims against the turn's tool calls (#737); the plugin recipe (#749) and ACP hooks (#748) shipped, minted `prompt_id` open.
