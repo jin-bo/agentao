@@ -74,7 +74,7 @@ Where summaries are stored (first match wins):
 | The default `filesystem` (`None`) or exactly a `LocalFileSystem` | `<memory root>/projects/<name>-<hash12>.sessions.jsonl`; the factory's root is `~/.agentao/memory/` |
 | Any other `filesystem=` | In memory |
 
-The project file is shared by sessions started at the project root and in its subdirectories. It holds one JSON object per line, appended after each successful compaction. Lines that cannot be read are skipped. A summary file that is itself a symlink is not read or written. Clearing deletes the file. Summaries that 0.5.x wrote to `.agentao/memory.db` stay there and are no longer read.
+The project file is shared by sessions started at the project root and in its subdirectories. It holds one JSON object per line, appended after each successful compaction. A summary that was cut off at the token limit is not written. Lines that cannot be read are skipped. A summary file that is itself a symlink is not read or written. Clearing deletes the file. Summaries that 0.5.x wrote to `.agentao/memory.db` stay there and are no longer read.
 
 The current session id is set by `archive_session(session_id)`. The CLI and ACP pass the conversation id, so a resumed conversation keeps its own summaries out of the tail. **A host that resumes its own conversations must do the same:**
 

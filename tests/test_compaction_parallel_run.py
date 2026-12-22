@@ -1144,6 +1144,84 @@ def test_an_overflow_is_not_held_to_the_minimum():
     assert prep.clip_on_commit is True
 
 
+def _image_message(text="an old screenshot"):
+    return {"role": "user", "content": [
+        {"type": "text", "text": text},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64," + "A" * 400_000}},
+    ]}
+
+
+def _image_then_reads(first):
+    small_talk = [
+        {"role": role, "content": f"small talk {i}"}
+        for i in range(4) for role in ("user", "assistant")
+    ]
+    reads = [m for i in range(5) for m in _batch(1, f"r{i}", content=BIG)]
+    return [first, {"role": "assistant", "content": "seen"}] + small_talk + [_request()] + reads
+
+
+@pytest.mark.parametrize(
+    "is_auto, reason", [(False, "manual_cli"), (True, "compression_threshold")],
+)
+def test_an_old_image_is_shed_whatever_the_token_estimate_says(is_auto, reason):
+    """It counts as zero tokens, so ``/compact`` could not remove it."""
+    cm = _cm()
+    calls = []
+    cm._summarize_formatted = lambda formatted, **kwargs: calls.append(1) or "SUMMARY"
+
+    outcome = cm._run_compaction(
+        _image_then_reads(_image_message()), is_auto=is_auto, reason=reason,
+    )
+
+    assert outcome.status == "success"
+    assert len(calls) == 1
+    assert "image_url" not in json.dumps(outcome.messages)
+    assert sum(m.get("content") == BIG for m in outcome.messages) == 5
+
+    # The image is gone, so the exemption does not repeat.
+    again = cm._run_compaction(
+        _image_then_reads({"role": "user", "content": "no image"}), is_auto=is_auto, reason=reason,
+    )
+    assert again.detail == "too_little_to_shed"
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("where", ["none", "text-blocks", "kept-window"])
+def test_the_minimum_still_applies_without_an_image_to_shed(where):
+    cm = _cm()
+    _summarizer_never_called(cm)
+    first = {"role": "user", "content": "no image"}
+    if where == "text-blocks":
+        first = {"role": "user", "content": [{"type": "text", "text": "no image"}]}
+    history = _image_then_reads(first)
+    if where == "kept-window":
+        history.append(_image_message(REMINDER + "a new one"))
+
+    outcome = cm._run_compaction(history, is_auto=True, reason="compression_threshold")
+
+    assert outcome.detail == "too_little_to_shed"
+
+
+@pytest.mark.parametrize("older_image", [False, True])
+def test_the_image_of_the_request_in_progress_does_not_waive_the_minimum(older_image):
+    """The kept copy is text only, so the turn would lose its screenshot."""
+    cm = _cm()
+    cm._summarize_formatted = lambda formatted, **kwargs: "SUMMARY"
+    first = _image_message() if older_image else {"role": "user", "content": "no image"}
+    history = [
+        first, {"role": "assistant", "content": "an earlier answer " * 20},
+        _image_message(REMINDER + "fix the layout in this screenshot"),
+    ] + _batch(5, content=BIG)
+
+    outcome = cm._run_compaction(history, is_auto=True, reason="compression_threshold")
+
+    if older_image:
+        assert outcome.status == "success"
+    else:
+        assert outcome.detail == "too_little_to_shed"
+        assert outcome.messages is history
+
+
 def test_skill_state_and_the_kept_request_do_not_count_as_shed():
     """Both come straight back: the runner re-syncs an active skill's note."""
     history = [_request("r" * 40_000), _skill_loaded(40_000)] + _batch(4, content="x" * 2_000) + [

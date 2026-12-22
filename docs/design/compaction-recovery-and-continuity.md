@@ -4,7 +4,7 @@ status: proposal
 
 # Context recovery and continuity across compactions (0.6.0)
 
-2026-12-22 · Stage 1 implemented in the working tree, unreleased. Stages 2 and 3 pending · [中文](compaction-recovery-and-continuity.zh.md)
+2026-12-22 · Stages 1 and 2 implemented, not yet released. Stage 3 pending · [中文](compaction-recovery-and-continuity.zh.md)
 
 **Recover from context overflow while keeping as much recently read material as possible.** Full compaction preserves the five latest tool results. Only a confirmed token overflow that cannot be resolved by the usual steps justifies clipping those results. Keep only usable summary text and confine truncated summaries to the current session. Successive compactions carry forward both ends of the previous summary and recent file paths.
 
@@ -69,15 +69,15 @@ Borrow the [body checks from pi-mono durable](https://github.com/badlogic/pi-mon
 Process the [built-in summary body](../../agentao/context_manager.py#L2560-L2568) in this order.
 
 1. Remove closed `<analysis>…</analysis>` blocks and trim surrounding whitespace. This keeps tag references in analysis from starting the body.
-2. If the remaining text contains `<summary>`, take the text after the first opening tag up to the last `</summary>`, or through the end if the closing tag is missing. Extract this body even if an earlier analysis block is unfinished.
-3. Without an opening summary tag, discard unfinished analysis only if the remaining text starts with `<analysis>`. Preserve text following an inline quotation of that tag in plain prose. Finally trim whitespace and check for an empty body.
+2. The body starts at the first `<summary>` that opens a line. If there is none and the response does not start with an unfinished `<analysis>` but ends with `</summary>`, it starts at the first `<summary>`. Take the text up to the last `</summary>`, or through the end if the closing tag is missing. Extract this body even if an earlier analysis block is unfinished. Any other mention of the tag does not start the body.
+3. Without a body start, discard unfinished analysis only if the remaining text starts with `<analysis>`. Preserve text following an inline quotation of that tag in plain prose. Finally trim whitespace and check for an empty body.
 
 | Built-in response | Handling |
 |---|---|
 | Tool calls or empty extracted body | Reject. An unfinished `<analysis>` alone counts as empty |
 | `<analysis>use <summary> tags</analysis><summary>REAL</summary>` | Take only `REAL` |
 | `<summary>quote </summary> here</summary>` | Keep `quote </summary> here` |
-| `Discuss <analysis> next` | Keep the entire sentence |
+| `Discuss <analysis> next` or `Discuss <summary> next` | Keep the entire sentence |
 | Generation reached its length limit | Reject on normal paths. Only `api_overflow` may keep a usable body, marked incomplete and confined to this session |
 | Body quotes `SUMMARY_END_MARKER` | Accept the quotation. On the [next compaction](../../agentao/context_manager.py#L2594-L2604) keep the prefix check and use `rsplit(marker, 1)` to remove the final framing marker and note |
 
@@ -91,7 +91,7 @@ After body validation and the cancellation check, assemble history once in [`com
 
 [Images cost zero estimated tokens by default](../../agentao/context_manager.py#L615-L640). In a review reproduction, a 4 MB image, a few short exchanges and five reads of 20,000 characters each led both manual and threshold compaction to skip before generation, leaving a 4,102,384-byte request. Overflow recovery reduced the same request to 103,842 bytes.
 
-In [`prepare_compaction`](../../agentao/context_manager.py#L1517-L1544), inspect only the original prefix `to_summarize`. When it contains a non-text content block, waive the [10% check for `too_little_to_shed`](../../agentao/context_manager.py#L1334-L1369) on manual and automatic threshold paths. Text-only lists and images confined to the retained tail leave the check in force. The `api_overflow` path already skips it. Keep trigger thresholds, legal split points, `nothing_to_shed`, host decisions and cancellation semantics unchanged.
+In [`prepare_compaction`](../../agentao/context_manager.py#L1517-L1544), inspect only the original prefix `to_summarize`. When it contains a non-text content block, waive the [10% check for `too_little_to_shed`](../../agentao/context_manager.py#L1334-L1369) on manual and automatic threshold paths. Text-only lists, images confined to the retained tail and images of the request in progress leave the check in force. The kept copy of that request is text only, so waiving the check would cost the turn its image. The `api_overflow` path already skips it. Keep trigger thresholds, legal split points, `nothing_to_shed`, host decisions and cancellation semantics unchanged.
 
 **Keep before and after token counts in 0.6.0 and defer rejecting summaries on net savings.** The [current commit order](../../agentao/context_manager.py#L1686-L1740) saves the summary, clips the tail and only then measures `post_tokens`. Even a built-in-only guard would need to coordinate writes, saved copies and failure handling. A higher estimate alone will not send a host summary to the built-in fallback. This release adds no candidate commit step, error code, breaker rule or CLI message.
 

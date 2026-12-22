@@ -351,6 +351,36 @@ def test_a_413_after_a_good_summary_does_not_charge_the_breaker():
     assert cm.circuit_breaker_failures == 0
 
 
+def test_a_413_recovers_when_the_compaction_sheds_an_old_image():
+    """The estimate goes up, because an image counts as zero tokens. The bytes
+    are what the provider refused."""
+    agent = _make_agent()
+    agent.messages.append({"role": "user", "content": [
+        {"type": "text", "text": "an old screenshot"},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64," + "A" * 4_000_000}},
+    ]})
+    _seed_history(agent)
+    cm = agent.context_manager
+    summary = "z" * 40_000
+    cm._summarize_formatted = lambda _f, **_: summary
+    runs = []
+    run = agent.compaction_coordinator.run
+
+    def recorded(request, **kwargs):
+        out = run(request, **kwargs)
+        runs.append(out.outcome)
+        return out
+    agent.compaction_coordinator.run = recorded
+    sent = _sends(agent, _copilot_413(), _ok())
+
+    assert agent.chat("hello") == "ok"
+
+    assert [(o.kind, o.status) for o in runs] == [("full", "success")]
+    assert runs[0].post_tokens > runs[0].pre_tokens
+    assert [_has_image(m) for m in sent] == [True, False]
+    assert cm.circuit_breaker_failures == 0
+
+
 def test_a_failed_summary_still_counts_as_before():
     agent = _make_agent()
     _seed_history(agent)
