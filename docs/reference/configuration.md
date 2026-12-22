@@ -525,6 +525,7 @@ Details → [developer guide 5.5](../../developer-guide/en/part-5/5-memory.md).
 | `skills` | `list[str]?` | Must already exist; missing skills exit 2. |
 | `thinking` | `str?` | Thinking depth, as `/thinking` takes it: a level, or `off` to clear one `LLM_EXTRA_BODY` set. Written into the field the wire reads (`agentao/llm/thinking.py`). `--thinking` wins. More than one word, or an `anthropic-messages` effort outside `low\|medium\|high\|xhigh\|max`, exits 2. A YAML bare `off` is accepted. |
 | `replay` | `bool?` | Authoritative; bypasses the factory's disk auto-load when set. |
+| `memory` | `bool?` | Default on. `false` (0.6.1, #800) runs without long-term memory: memory files and session summaries are neither read nor saved. `--no-memory` wins. |
 | `output` | `{format: "text"\|"json"}?` | Same effect as `--format`. |
 
 `extra="forbid"` on `RunSpec` — unknown top-level fields fail loudly.
