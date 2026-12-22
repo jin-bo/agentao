@@ -24,6 +24,8 @@ from pathlib import Path
 import pytest
 from packaging.version import InvalidVersion, Version
 
+from tests.conftest import shell_home_env
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DIST_DIR = REPO_ROOT / "dist"
@@ -81,6 +83,7 @@ class FreshVenv:
             check=True,
             capture_output=True,
             text=True,
+            env=shell_home_env(),
         )
 
 
