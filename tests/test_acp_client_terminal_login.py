@@ -156,7 +156,9 @@ _WRAPPER_CHILD = textwrap.dedent("""\
 # fresh interpreter rather than with ``pty.fork()``: forking the (threaded)
 # pytest process can deadlock the child.
 _SESSION_WRAPPER = textwrap.dedent("""\
-    import fcntl, os, sys, termios
+    import fcntl, os, signal, sys, termios
+    # As in a real terminal, even when pytest runs with SIGINT ignored.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
     os.setsid()
     fd = os.open(sys.argv[1], os.O_RDWR)
     fcntl.ioctl(fd, termios.TIOCSCTTY, 0)
