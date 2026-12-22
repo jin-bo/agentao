@@ -323,6 +323,15 @@ agentao skill update --all
 
 REPL `/skills` controls what the current session can see and activate. Top-level `agentao skill ...` controls what is installed on disk.
 
+## `agentao memory import`
+
+```bash
+agentao memory import
+agentao memory import --project
+```
+
+Copies the long-term memories that 0.5.x saved in SQLite into the Markdown memory files. Exits `1` when a database or a file fails. See [6. Memory](./6-memory#import-memories-from-0-5-x).
+
 ## `agentao plugin list`
 
 ```bash

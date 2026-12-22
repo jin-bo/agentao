@@ -1,4 +1,4 @@
-"""`/memory` slash command — show and clear the project's memory."""
+"""`/memory` slash command — show, import and clear the project's memory."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def _safe(text: str) -> str:
 
 
 def show_memories(cli: AgentaoCLI, subcommand: str = "", arg: str = "") -> None:
-    """Handle ``/memory [clear|session]``."""
+    """Handle ``/memory [clear|import|session]``."""
     if subcommand == "":
         _show_files(cli)
     elif subcommand == "session":
@@ -30,9 +30,14 @@ def show_memories(cli: AgentaoCLI, subcommand: str = "", arg: str = "") -> None:
     elif subcommand == "clear":
         if not refuse_arguments(arg, "/memory clear takes no arguments; nothing was cleared."):
             _clear(cli)
+    elif subcommand == "import":
+        if not refuse_arguments(
+            arg, "/memory import takes only `project`; nothing was imported.", allowed=("project",),
+        ):
+            _import(cli, project=bool(arg.strip()))
     else:
         console.print(unknown_subcommand(subcommand))
-        console.print("[info]Available subcommands: clear, session[/info]\n")
+        console.print("[info]Available subcommands: clear, import, session[/info]\n")
 
 
 def _show_files(cli: AgentaoCLI) -> None:
@@ -55,9 +60,31 @@ def _show_files(cli: AgentaoCLI) -> None:
                 "model. Shorten it, or ask the agent to consolidate it.[/warning]"
             )
     console.print(
-        "\n[dim]Edit the files directly, or ask the agent to. Memories saved by "
-        "0.5.x stay in memory.db and are no longer read.[/dim]\n"
+        "\n[dim]Edit the files directly, or ask the agent to. Use /memory import for "
+        "0.5.x long-term facts. Old session summaries stay in SQLite.[/dim]\n"
     )
+
+
+def _import(cli: AgentaoCLI, *, project: bool) -> None:
+    from ...memory.migration import import_legacy_stores
+    from ..memory_import import result_lines
+
+    files = getattr(cli.agent, "memory_files", None)
+    if files is None:
+        console.print("\n[warning]Long-term memory is off for this agent; nothing was imported.[/warning]\n")
+        return
+    if not files.local:
+        # The import writes to the local disk, not where this agent reads.
+        console.print(
+            "\n[warning]This agent keeps its memory files in the host's own "
+            "filesystem; nothing was imported.[/warning]\n"
+        )
+        return
+    results = import_legacy_stores(files, cli.agent.working_directory, project=project)
+    console.print()
+    for line in result_lines(results):
+        console.print(markup_escape(line))
+    console.print()
 
 
 def _show_session(cli: AgentaoCLI) -> None:

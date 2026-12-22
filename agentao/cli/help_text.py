@@ -71,6 +71,7 @@ All commands start with `/`:
   - Recommended flow: `suggest` -> `feedback <text>` (repeatable) -> `refine` -> `create [name]`
 - `/memory` - Show the memory files: paths, sizes and contents
   - `/memory session` - Show this session's recent summaries
+  - `/memory import [project]` - Import the long-term memories 0.5.x saved in `~/.agentao/memory.db`; with `project`, also those in this directory's `.agentao/memory.db`, which may have come with the repository. Never changes an existing memory file
   - `/memory clear` - Empty the memory files and delete this project's session summaries (requires confirmation)
 - `/context` - Show context window token usage and limit
   - `/context limit <n>` - Set max context tokens (default: 256,000)

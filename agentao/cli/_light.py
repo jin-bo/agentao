@@ -144,6 +144,9 @@ def _build_parser():
     from .trust_ui import add_trust_subparser
     add_trust_subparser(subparsers)
 
+    from .memory_import import add_memory_subparser
+    add_memory_subparser(subparsers)
+
     _sub_plugin_dir_kwargs = dict(
         dest="sub_plugin_dirs", action="append", default=None,
         metavar="DIR", help="Load a plugin from DIR (repeatable).",
@@ -274,8 +277,29 @@ def dispatch_acp_or_login(parser: Any, args: Any, extras: List[str]) -> bool:
     return True
 
 
+def refuse_acp_only_flags(args: Any) -> None:
+    """Exit 2 when a flag that only means something with ``--acp`` came without it."""
+    if args.stdio:
+        sys.stderr.write(
+            "agentao: --stdio requires --acp (no other transport mode uses stdio)\n"
+        )
+        sys.exit(2)
+    if getattr(args, "no_plugins", False):
+        sys.stderr.write(
+            "agentao: --no-plugins requires --acp (other modes load the plugins "
+            "you installed; remove one to stop it)\n"
+        )
+        sys.exit(2)
+    if getattr(args, "trust_project_roots", None):
+        sys.stderr.write(
+            "agentao: --trust-project PATH requires --acp; `agentao run --trust-project` "
+            "trusts one run, and `agentao trust allow` saves the decision\n"
+        )
+        sys.exit(2)
+
+
 def run_light(argv: List[str]) -> bool:
-    """Handle *argv* if it asks for ``--acp`` / ``--login`` / ``mcp`` / ``--version``; else ``False``.
+    """Handle *argv* if it asks for ``--acp`` / ``--login`` / ``mcp`` / ``memory`` / ``--version``; else ``False``.
 
     Only consulted when one of those tokens is present, so every other
     command still meets the extras check first. A command line that does not
@@ -288,17 +312,22 @@ def run_light(argv: List[str]) -> bool:
     except SystemExit as e:
         if e.code == 0:
             raise  # a subcommand's ``-h`` printed its help; printing it twice helps no one
-        if next((t for t in argv if not t.startswith("-")), None) == "mcp":
-            # The ``mcp`` subparser already printed its usage error; handing
+        if next((t for t in argv if not t.startswith("-")), None) in ("mcp", "memory"):
+            # Its subparser already printed its usage error; handing
             # the line to the full entry point would print it a second time.
             raise
         return False
-    if args.subcommand == "mcp" and not (args.login or args.acp):
+    if args.subcommand in ("mcp", "memory") and not (args.login or args.acp):
         if getattr(args, "show_help", False):
             parser.print_help()
             sys.exit(0)
         if extras:
             parser.error("unrecognized arguments: " + " ".join(extras))
+        refuse_acp_only_flags(args)
+        if args.subcommand == "memory":
+            from .memory_import import handle_memory_subcommand
+
+            sys.exit(handle_memory_subcommand(args))
         from .mcp_auth import handle_mcp_subcommand
 
         sys.exit(handle_mcp_subcommand(args))

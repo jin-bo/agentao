@@ -3,7 +3,7 @@
 The agent keeps long-term memory in two Markdown files. You and the agent edit the same files: it with its file tools, you with any editor. They survive across sessions, `/new` and `/clear`. This page is about reading, editing and clearing them.
 
 ::: warning Changed in 0.6.0
-Memory was SQLite until 0.5.x, written with a `save_memory` tool. Memories saved then stay in `memory.db` and are no longer read. `/memory list`, `search`, `tag`, `user`, `project`, `delete`, `status`, `crystallize` and `review` are gone: open the file instead.
+Memory was SQLite until 0.5.x, written with a `save_memory` tool. Memories saved then stay in `memory.db` until you [import them](#import-memories-from-0-5-x). `/memory list`, `search`, `tag`, `user`, `project`, `delete`, `status`, `crystallize` and `review` are gone: open the file instead.
 :::
 
 ## Where memory lives
@@ -52,10 +52,27 @@ Memory files
 
 /home/me/.agentao/memory/user.md (not created yet)
 
-Edit the files directly, or ask the agent to. Memories saved by 0.5.x stay in memory.db and are no longer read.
+Edit the files directly, or ask the agent to. Use /memory import for 0.5.x long-term facts. Old session summaries stay in SQLite.
 ```
 
 It prints each file's path, size and content, and says when only the start of a file reaches the model.
+
+## Import memories from 0.5.x
+
+Agentao 0.6.0 does not read the old databases by itself. Run the import once, from a terminal or in a session:
+
+| Terminal | In a session | Imports |
+|----------|--------------|---------|
+| `agentao memory import` | `/memory import` | `~/.agentao/memory.db` into `user.md` |
+| `agentao memory import --project` | `/memory import project` | The same, and `.agentao/memory.db` of the current directory into the project's file |
+
+- **An existing file is never changed.** If the agent already wrote to `user.md`, the import skips it and says how many memories remain. Rename the file, run the import again, then merge the two. A file that `/memory clear` emptied also exists: delete it first.
+- **`project` is your consent.** `.agentao/memory.db` may have come with the repository, and what it holds then reaches every later session of the project. Import it only if you trust it, and read the file afterwards.
+- **One directory at a time.** 0.5.x kept a project database in the directory where it was started. If you started it in a subdirectory, run the command there. All of them go to the one file of the project, so only the first import writes it.
+- **Not imported:** session summaries and items waiting for review. The databases are opened read-only and stay as they were.
+- Each memory becomes one bullet, with its old key in parentheses. Strings that look like credentials are redacted.
+- The oldest memory comes first. If the file is longer than 4 KB, the newest ones do not reach the model until you shorten it or ask the agent to consolidate it. The import says so.
+- The terminal command needs no API key and no `[cli]` extra. It exits `1` when a database could not be read or a file could not be written; a skipped file is not an error.
 
 ## `/memory session`: this session's summaries
 
@@ -122,7 +139,7 @@ On another machine, or at another path, the project files need the name of the p
 ---
 
 ::: info Where this fits
-`/memory` reads `agent.memory_files`, and `/memory clear` calls `Agentao.clear_memory()`. An embedding host has the same surface.
+`/memory` reads `agent.memory_files`, `/memory import` calls `agentao.memory.migration`, and `/memory clear` calls `Agentao.clear_memory()`. An embedding host has the same surface.
 :::
 
 ::: tip Authoritative help

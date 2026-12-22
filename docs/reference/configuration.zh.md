@@ -436,7 +436,7 @@ prompt 组成规则与约定见 [开发者指南 5.6](../../developer-guide/zh/p
 - **优先级。** 两个 Markdown 文件都会显示，项目文件不覆盖 `user.md`。
 - **清除。** `/clear` 删除本项目的摘要文件。`/memory clear` 在确认后还会清空两个 Markdown 文件，不留备份。
 - **子代理**不共用以上任何内容：它的摘要在内存里，也看不到记忆文件。
-- **不再打开 `memory.db`**（0.6.0）。0.5.x 写的项目 `.agentao/memory.db` 和 `~/.agentao/memory.db` 还留在磁盘上，里面的内容都不会到达模型。
+- **不再打开 `memory.db`**（0.6.0）。0.5.x 写的项目 `.agentao/memory.db` 和 `~/.agentao/memory.db` 还留在磁盘上，里面的内容都不会到达模型。`agentao memory import [--project]` 把其中的长期记忆一次性复制到 Markdown 文件，不改动已存在的文件。
 
 详情 → [开发者指南 5.5](../../developer-guide/zh/part-5/5-memory.md)。
 

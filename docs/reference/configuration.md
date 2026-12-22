@@ -496,7 +496,7 @@ All under `~/.agentao/memory/`, or under the host's `memory_dir=`:
 - **Precedence.** Both Markdown files are shown; the project file does not override `user.md`.
 - **Clearing.** `/clear` deletes the project's summary file. `/memory clear` also empties both Markdown files, after a confirmation and without a backup.
 - **Sub-agents** share none of this. They keep their summaries in memory and see no memory file.
-- **`memory.db` is no longer opened** (0.6.0). The project's `.agentao/memory.db` and `~/.agentao/memory.db` that 0.5.x wrote stay on disk, and nothing in them reaches the model.
+- **`memory.db` is no longer opened** (0.6.0). The project's `.agentao/memory.db` and `~/.agentao/memory.db` that 0.5.x wrote stay on disk, and nothing in them reaches the model. `agentao memory import [--project]` copies their long-term memories into the Markdown files, once and without changing an existing file.
 
 Details → [developer guide 5.5](../../developer-guide/en/part-5/5-memory.md).
 

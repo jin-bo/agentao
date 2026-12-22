@@ -15,7 +15,7 @@ from rich.prompt import Confirm, Prompt
 from ._globals import console, _plugin_inline_dirs
 # Re-exported: these live in light modules so ``agentao --acp`` and
 # ``agentao --login`` run without the [cli] extras (see ``_light``).
-from ._light import _build_parser, dispatch_acp_or_login, run_acp_mode  # noqa: F401
+from ._light import _build_parser, dispatch_acp_or_login, refuse_acp_only_flags, run_acp_mode  # noqa: F401
 from ._llm_prompts import _PROVIDER_DEFAULTS, _prompt_llm_settings  # noqa: F401
 
 if TYPE_CHECKING:
@@ -228,25 +228,9 @@ def entrypoint():
     # routes them first); this covers callers of this function directly.
     if dispatch_acp_or_login(parser, args, extras):
         return
-    if args.stdio:
-        sys.stderr.write(
-            "agentao: --stdio requires --acp (no other transport mode uses stdio)\n"
-        )
-        sys.exit(2)
-    if getattr(args, "no_plugins", False):
-        sys.stderr.write(
-            "agentao: --no-plugins requires --acp (other modes load the plugins "
-            "you installed; remove one to stop it)\n"
-        )
-        sys.exit(2)
-    if getattr(args, "trust_project_roots", None):
-        sys.stderr.write(
-            "agentao: --trust-project PATH requires --acp; `agentao run --trust-project` "
-            "trusts one run, and `agentao trust allow` saves the decision\n"
-        )
-        sys.exit(2)
+    refuse_acp_only_flags(args)
 
-    if extras and args.subcommand not in ("run", "doctor", "mcp", "config", "trust"):
+    if extras and args.subcommand not in ("run", "doctor", "mcp", "memory", "config", "trust"):
         # The interactive session, ``-p``, ``init``, ``plugin`` and ``skill``
         # would otherwise start with the leftover ignored: a typo
         # (``-p hi --jsno``) ran the turn anyway. The four automation
@@ -289,6 +273,11 @@ def entrypoint():
             parser.error("unrecognized arguments: " + " ".join(extras))
         from .mcp_auth import handle_mcp_subcommand
         sys.exit(handle_mcp_subcommand(args))
+    elif args.subcommand == "memory":
+        if extras:
+            parser.error("unrecognized arguments: " + " ".join(extras))
+        from .memory_import import handle_memory_subcommand
+        sys.exit(handle_memory_subcommand(args))
     elif args.subcommand == "trust":
         if extras:
             sys.stderr.write("agentao trust: unrecognized arguments: " + " ".join(extras) + "\n")

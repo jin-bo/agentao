@@ -3,7 +3,7 @@
 Agent 把长期记忆放在两个 Markdown 文件里。你和 agent 编辑的是同一批文件：它用文件工具，你用任何编辑器。它们跨会话保留，`/new` 和 `/clear` 之后也在。这一章讲怎么查看、修改和清除它们。
 
 ::: warning 0.6.0 的变化
-0.5.x 及以前，记忆存在 SQLite 里，由 `save_memory` 工具写入。当时保存的记忆还在 `memory.db` 里，但不再被读取。`/memory` 的 `list`、`search`、`tag`、`user`、`project`、`delete`、`status`、`crystallize` 和 `review` 都已移除：直接打开文件即可。
+0.5.x 及以前，记忆存在 SQLite 里，由 `save_memory` 工具写入。当时保存的记忆还在 `memory.db` 里，需要你[导入](#导入-0-5-x-的记忆)。`/memory` 的 `list`、`search`、`tag`、`user`、`project`、`delete`、`status`、`crystallize` 和 `review` 都已移除：直接打开文件即可。
 :::
 
 ## 记忆存在哪里
@@ -52,10 +52,27 @@ Memory files
 
 /home/me/.agentao/memory/user.md (not created yet)
 
-Edit the files directly, or ask the agent to. Memories saved by 0.5.x stay in memory.db and are no longer read.
+Edit the files directly, or ask the agent to. Use /memory import for 0.5.x long-term facts. Old session summaries stay in SQLite.
 ```
 
 它打印每个文件的路径、大小和内容；如果只有开头部分会到达模型，也会说明。
+
+## 导入 0.5.x 的记忆
+
+Agentao 0.6.0 不会自动读取旧数据库。请在终端或会话里执行一次导入：
+
+| 终端 | 会话里 | 导入什么 |
+|------|--------|----------|
+| `agentao memory import` | `/memory import` | `~/.agentao/memory.db` 导入 `user.md` |
+| `agentao memory import --project` | `/memory import project` | 除上面之外，再把当前目录的 `.agentao/memory.db` 导入项目文件 |
+
+- **绝不改动已存在的文件。** 如果 agent 已经写过 `user.md`，导入会跳过它，并说明库里还有多少条记忆。请把该文件改名，再导入一次，然后合并两个文件。被 `/memory clear` 清空的文件也算已存在，请先删掉它。
+- **写上 `project` 就表示你同意。** `.agentao/memory.db` 可能是随仓库来的，导入后其中的内容会进入本项目之后的每个会话。只在信任它时才导入，导入后请看一遍文件。
+- **一次处理一个目录。** 0.5.x 把项目数据库放在启动它的目录里。如果你是在子目录里启动的，就到那个子目录执行命令。它们都写进同一个项目文件，所以只有第一次导入会写入。
+- **不导入**会话摘要和等待审阅的条目。数据库以只读方式打开，内容保持原样。
+- 每条记忆写成一个列表项，旧的 key 放在括号里。看起来像凭据的字符串会被脱敏。
+- 最旧的记忆排在最前。文件超过 4 KB 时，最新的那些不会到达模型，直到你缩短文件或让 agent 合并它。导入时会提示。
+- 终端命令不需要 API key，也不需要 `[cli]` extra。数据库读不了或文件写不了时退出码为 `1`；跳过文件不算错误。
 
 ## `/memory session`：本次会话的摘要
 
@@ -122,7 +139,7 @@ cp -R ~/.agentao/memory ~/agentao-memory-backup
 ---
 
 ::: info 这一章在体系里的位置
-`/memory` 读取 `agent.memory_files`，`/memory clear` 调用 `Agentao.clear_memory()`。嵌入宿主用的是同一套接口。
+`/memory` 读取 `agent.memory_files`，`/memory import` 调用 `agentao.memory.migration`，`/memory clear` 调用 `Agentao.clear_memory()`。嵌入宿主用的是同一套接口。
 :::
 
 ::: tip 真相源头

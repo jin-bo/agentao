@@ -18,6 +18,11 @@ _Targeting 0.6.0. Add entries under the relevant heading as work lands._
   - The parent agent's own `write_file` and `replace` may write exactly these two paths outside the workspace; a symlinked memory file is refused. An engine agentao built (the factory's, `permission_mode=`'s and ACP's) allows those writes; a host's `permission_engine=` is not changed.
   - The memory root and `projects/` are created with mode `0700` at start.
 
+- **`agentao memory import [--project]` and `/memory import [project]`** copy the long-term memories 0.5.x saved in SQLite into the Markdown files (design `docs/design/file-based-memory.md` §4.8).
+  - Without an argument: `~/.agentao/memory.db` into `user.md`. With `project`: also the current directory's `.agentao/memory.db` into the project file. That database may have come with the repository, so the argument is the consent.
+  - An existing memory file is never changed; it is skipped, and the report says how many memories remain. The databases are opened read-only. Each memory is redacted. Session summaries and pending review items are not imported.
+  - The terminal command needs no API key and no `[cli]` extra. Nothing is imported at start-up.
+  - A host with its own `memory_dir=` calls `agentao.memory.migration.import_legacy(db_path, scope, target)`.
 - **`Agentao.clear_memory()`** empties the long-term memory files and deletes the session summaries. It returns a `MemoryWipeResult` (`files_cleared`, `session_summaries_cleared`, `not_cleared`, `ok`) and never raises. `Agentao.memory_files` is the `MemoryFiles` object, or `None` when long-term memory is off.
 - **`PermissionEngine.remove_rules(rules)`** takes back rules that `add_run_rules` added, matched by identity.
 
@@ -50,7 +55,7 @@ _Targeting 0.6.0. Add entries under the relevant heading as work lands._
 
 ### Removed
 
-- **SQLite long-term memory** (design `docs/design/file-based-memory.md` §4.4–§4.7). Memories 0.5.x saved stay in `memory.db` and no longer reach the model; `/memory` says so. An import command follows before the 0.6.0 release.
+- **SQLite long-term memory** (design `docs/design/file-based-memory.md` §4.4–§4.7). Memories 0.5.x saved stay in `memory.db` and no longer reach the model until you run `agentao memory import`; `/memory` says so.
   - The `save_memory` tool. The model edits the memory files with `write_file` and `replace`. A host that names it in `disable_tools=` or `enabled_tools=` now gets a `ValueError` at construction: remove the name.
   - Per-turn recall and the `<memory-context>` prompt block, `MemoryRetriever`, `MemoryGuard`, and the crystallizer's memory proposals with their review queue.
   - `MemoryManager`'s long-term methods (`upsert`, `save_from_tool`, `search`, `filter_by_tag`, `delete`, `clear`, `get_all_entries`, `wipe_all`, …) and its `guard=`. Use `Agentao.clear_memory()` for `wipe_all()`.
@@ -60,6 +65,7 @@ _Targeting 0.6.0. Add entries under the relevant heading as work lands._
 
 ### Fixed
 
+- **`agentao mcp` refuses `--stdio`, `--no-plugins` and `--trust-project` without `--acp`**, with exit `2` like every other command. It ignored them.
 - **On Windows, a `workspace-write` write to `.git` or `.agentao` outside the project asks.** The preset rule matched only `/`, so a `C:\...\.agentao\...` path was allowed by the engine. The built-in tools still refused such a path in their workspace check.
 
 ## [0.5.29] — 2026-12-21
