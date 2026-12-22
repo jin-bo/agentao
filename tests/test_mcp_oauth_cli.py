@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import signal
 import socket
 import sys
 import threading
@@ -513,7 +514,19 @@ def test_login_tool_call_logout_end_to_end(runtime, origin):
     assert any("Logged out of 'svr'" in line for line in lines)
 
 
-def test_a_cancelled_login_closes_the_listener(runtime, origin):
+@pytest.fixture
+def default_sigint():
+    """Python's own Ctrl+C handler, whatever the test process inherited.
+
+    A shell starts a background job (``pytest &``) with SIGINT ignored. Then
+    ``interrupt_main()`` does nothing, and the login below waits for minutes.
+    """
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, previous)
+
+
+def test_a_cancelled_login_closes_the_listener(runtime, origin, default_sigint):
     """Ctrl+C in the REPL cancels the call; ``login()``'s finally closes the UI."""
     uis: List[CliLoginUI] = []
 
@@ -959,7 +972,7 @@ class TestCodexRound1:
 
 
 class TestCodexRound2:
-    def test_a_cancelled_login_returns_only_after_the_paste_prompt_let_go(self, runtime, origin):
+    def test_a_cancelled_login_returns_only_after_the_paste_prompt_let_go(self, runtime, origin, default_sigint):
         """The REPL's next prompt must not start while the reader owns the terminal."""
         reader_returned: List[float] = []
 
