@@ -1,10 +1,11 @@
 ---
-status: proposal
+status: shipped
+shipped_in: "0.6.0"
 ---
 
 # File-based memory and session summaries (0.6.0)
 
-**Status:** Implemented on `main` for 0.6.0, not released yet; the frontmatter becomes `shipped` with the release. Session summaries (§4.7, #784), the Markdown memory files (§4.1–§4.3, §4.9, #785), the removal of the SQLite path with the new clearing rules (§4.4, §4.6, §4.7, #788), and the import command (§4.8, #789). "Today" and the line references below mean the 0.5.x code this replaced. Updated 2026-12-21. See git history and PR #778 for the review.
+**Status:** Shipped in 0.6.0. Session summaries (§4.7, #784), the Markdown memory files (§4.1–§4.3, §4.9, #785), the removal of the SQLite path with the new clearing rules (§4.4, §4.6, §4.7, #788), and the import command (§4.8, #789). "Today" and the line references below mean the 0.5.x code this replaced. Updated 2026-12-21. See git history and PR #778 for the review.
 **Audience:** agentao maintainers; hosts that embed `Agentao` and read or write memory (chahua, dstation).
 **Origin:** #751. The model reported where a saved preference was stored without any way to know.
 **Companion:** `file-based-memory.zh.md`.
