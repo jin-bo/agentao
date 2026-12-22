@@ -24,8 +24,10 @@ Ask what to plan. When done: /plan implement · /plan clear
 
 While plan mode is on:
 
-- The agent is forced into read-only — no `write_file`, no `replace`, no `run_shell_command`, no web access
-- Confirmation UI doesn't appear (because no risky tools are reachable)
+- Writes are denied: no `write_file`, no `replace`. Read-only shell commands such as `git diff` and `ls` run; any other shell command is denied
+- Web access follows the `workspace-write` rules: trusted docs domains run, others ask
+- Any other tool that is not read-only is denied, and no `allow` rule of yours changes that. This covers MCP tools, unless the server is trusted and marks the tool `readOnlyHint`. It also covers `cancel_background_agent`: stop a background agent yourself with `/agent cancel <id>`
+- A confirmation prompt answers one call only. "Allow all tools during this session" is not offered
 - The agent writes its plan to `.agentao/plan.md` as it thinks
 - `/mode` is **locked** (you'll get "Cannot change permission mode while in plan mode")
 

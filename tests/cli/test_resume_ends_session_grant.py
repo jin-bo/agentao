@@ -18,7 +18,7 @@ import pytest
 from tests.support.project_settings import saved_settings, user_file, write_settings
 
 from agentao.embedding import build_from_environment, save_session
-from agentao.permissions import PermissionMode
+from agentao.permissions import PermissionDecision, PermissionMode
 from agentao.runtime.permission_mode import apply_permission_mode
 
 
@@ -133,27 +133,63 @@ def test_the_mode_restored_is_the_one_in_force_when_2_was_pressed(cli):
     assert cli.agent.permission_engine.active_mode == PermissionMode.READ_ONLY
 
 
-def test_a_grant_given_during_plan_is_dropped_and_plan_stays(cli):
-    """"2" pressed inside /plan moves the engine off the PLAN preset; resume
-    puts it back, and the grant held for plan exit goes too."""
+def test_a_grant_live_during_plan_is_dropped_and_plan_stays(cli):
+    """The prompt no longer gives a grant inside /plan. If one is live there
+    anyway, resume puts the engine back on the PLAN preset, and the grant held
+    for plan exit goes too."""
     from agentao.cli.commands import resume_session
 
-    settings = _saved(cli)
+    _saved(cli)
     write_settings(cli.agent.working_directory, {"mode": "workspace-write"})
     cli.current_mode = PermissionMode.READ_ONLY            # in force, not saved
     apply_permission_mode(cli.agent, PermissionMode.READ_ONLY, cause="cli")
     _press_2(cli)
     cli._plan_controller.enter(cli.current_mode, cli.allow_all_tools)
-    cli.allow_all_tools = False
-    _press_2(cli)                                          # again, inside plan
+    _grant_all(cli)
 
     resume_session(cli, "older")
 
     assert cli.allow_all_tools is False
     assert cli.agent.permission_engine.active_mode == PermissionMode.PLAN
     restored, restore_allow_all = cli._plan_controller.exit_plan_mode()
-    # The mode before the first "2", not the saved one and not full-access.
+    # The mode before the "2", not the saved one and not full-access.
     assert restored == PermissionMode.READ_ONLY and restore_allow_all is False
+
+
+def _confirm(cli, *keys):
+    """Answer the real prompt with ``keys``; return the answer and what it printed.
+
+    A key past the last one raises, so an ignored key cannot loop forever.
+    """
+    from agentao.cli.transport import confirm_tool_execution
+
+    with patch("agentao.cli.transport.readchar.readkey", side_effect=list(keys)), \
+            patch("agentao.cli.transport.console") as console:
+        answer = confirm_tool_execution(cli, "web_fetch", "d", {"url": "https://example.com"})
+    return answer, "\n".join(str(c.args[0]) for c in console.print.call_args_list if c.args)
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["no-grant", "grant-before-plan"])
+def test_plan_mode_offers_no_session_grant(cli, held):
+    """"2" inside /plan moved the engine to full-access, so the next write ran."""
+    from agentao.cli.commands import handle_plan_command
+
+    if held:
+        _press_2(cli)
+    handle_plan_command(cli, "")
+
+    # "2" is ignored, so "3" is the answer. Neither auto-approved nor granted.
+    answer, printed = _confirm(cli, "2", "3")
+
+    assert answer is False
+    assert "allow all tools" not in printed and "Press 1 or 3" in printed
+    assert cli.allow_all_tools is False
+    engine = cli.agent.permission_engine
+    assert engine.active_mode is PermissionMode.PLAN
+    assert engine.decide("write_file", {"file_path": "x"}) is PermissionDecision.DENY
+    # "1" still approves the one call, and the mode stays.
+    assert _confirm(cli, "1")[0] is True
+    assert engine.active_mode is PermissionMode.PLAN
 
 
 def _press_2(cli) -> None:

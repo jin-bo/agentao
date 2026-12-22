@@ -210,8 +210,9 @@ def _drop_session_grant(cli: AgentaoCLI):
     grant is never saved to the project settings, which are not touched here.
 
     Inside ``/plan`` the grant can be in two places, and both are dropped:
-    held for plan exit (``pre_plan_allow_all``), and live (``allow_all_tools``,
-    "2" pressed during plan, which moved the engine off the PLAN preset).
+    held for plan exit (``pre_plan_allow_all``), and live (``allow_all_tools``).
+    The prompt gives no grant during plan, so a live one there is unexpected;
+    it is still dropped, and the engine goes back to the PLAN preset.
     """
     from ...permissions import PermissionMode
     from ...runtime.permission_mode import apply_permission_mode

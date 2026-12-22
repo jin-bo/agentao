@@ -21,7 +21,13 @@ from typing import Any, Callable, Dict, List, Optional
 
 from ..agents import AgentToolWrapper
 from ..capabilities.shell_spec import PASS, AbsPath, DecidedCall, Deny, Exhausted
-from ..permissions import PermissionDecision, PermissionDecisionDetail, PermissionEngine
+from ..permissions import (
+    _REASON_MODE_PRESET,
+    PermissionDecision,
+    PermissionDecisionDetail,
+    PermissionEngine,
+    PermissionMode,
+)
 from ..tools import RegistrableTool, ToolRegistry
 from ..tools.base import SHELL_TOOL_NAME
 from . import identity as _identity
@@ -101,6 +107,32 @@ PRE_TOOL_HOOK_REASON_MAX_CHARS = 500
 
 #: Appended when a reason is clipped. Counted *inside* the cap above.
 _HOOK_REASON_ELISION = " [...]"
+
+
+def _declares_read_only(tool: Any) -> bool:
+    """Whether ``tool.is_read_only`` is exactly ``True``.
+
+    A host tool that forgets ``@property`` answers a bound method, which is
+    truthy, and one whose property raises must be denied, not end the turn.
+    Same reading as ``tool_executor._all_read_only``.
+    """
+    try:
+        return tool.is_read_only is True
+    except Exception:
+        return False
+
+
+def _allowed_by_mode_preset(detail: Optional[PermissionDecisionDetail]) -> bool:
+    """Whether the active mode's own preset allowed the call.
+
+    Reads the source tag of ``reason`` (``PermissionEngine.decide_detail``):
+    an ``allow`` from the user's rules or a run spec is tagged ``user-rule:``.
+    """
+    return (
+        detail is not None
+        and detail.decision is PermissionDecision.ALLOW
+        and (detail.reason or "").startswith(f"{_REASON_MODE_PRESET}:")
+    )
 
 
 def _synth(
@@ -782,6 +814,19 @@ class ToolCallPlanner:
         engine = self._permission_engine
         return True if engine is None else bool(getattr(engine, "hardline_enabled", True))
 
+    def _plan_mode_active(self) -> bool:
+        """Whether the engine is in PLAN; ``True`` when it cannot say.
+
+        As in ``ToolRunner.readonly_active``: an engine whose ``active_mode``
+        raises must restrict the call, not end the turn. A read-only tool is
+        still decided by the engine's rules.
+        """
+        try:
+            mode = getattr(self._permission_engine, "active_mode", None)
+        except Exception:
+            return True
+        return mode is PermissionMode.PLAN
+
     def _decide(
         self,
         tool: RegistrableTool,
@@ -820,6 +865,24 @@ class ToolCallPlanner:
         )
         if engine_detail is not None and engine_detail.decision is PermissionDecision.DENY:
             return ToolCallDecision.DENY, engine_detail
+
+        # Plan mode: a tool that is not read-only runs only on an ``allow`` of
+        # the PLAN preset itself. The preset lists tools by name, so an MCP or
+        # host tool it does not know fell through to the user's rules and then
+        # to its own ``requires_confirmation``, which is ``False`` for a
+        # trusted MCP tool. Checked for ``ASK`` too, because an engine ASK
+        # defers to that same attribute below. Here and not in the preset,
+        # because the engine sees a name, never ``is_read_only``
+        # (docs/design/plan-mode-retirement.md §3.1).
+        if (
+            self._plan_mode_active()
+            and not _declares_read_only(tool)
+            and not _allowed_by_mode_preset(engine_detail)
+        ):
+            return ToolCallDecision.DENY, _synth(
+                PermissionDecision.DENY,
+                f"{_REASON_MODE_PRESET}:plan",
+            )
 
         # Past every DENY: the MCP Skills gate may only tighten from here —
         # an engine ALLOW (full-access, an ``allow`` rule) and a no-match

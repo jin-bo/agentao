@@ -169,7 +169,7 @@
 - **公共 getter。** `PermissionEngine.active_permissions()` 返回一个缓存的、JSON 安全的 `ActivePermissions` 快照（`mode`、`rules`、`loaded_sources`）。叠加策略的宿主可调用 `add_loaded_source("injected:<name>")` 让快照反映其 provenance。`set_mode()` 与 `add_loaded_source()` 会使缓存失效。
 - **求值顺序。**
   - `read-only` / `workspace-write` 模式：`[用户规则] → [当前 mode 的 preset 规则]`，首个命中胜出。在 `read-only` 下，这个顺序只作用于只读模式放行的工具：其他工具在查任何规则之前就被拒绝，因此没有规则能放行它们。
-  - `full-access` / `plan` 模式：`[当前 mode 的 preset 规则] → [用户规则]`——preset 不可被覆盖。
+  - `full-access` / `plan` 模式：`[当前 mode 的 preset 规则] → [用户规则]`——preset 不可被覆盖。在 `plan` 下，用户的 `allow` 或 `ask` 只对只读工具生效。
   - 没有命中 → `decide()` 返回 `None`；runner 退回到工具自身的 `requires_confirmation` 属性。
 
 > **为何不再支持项目级？** 权限是用户/host 的事，不是 cwd 的事 —— 与 OS 权限模型、IDE workspace-trust 同构。一份 checked-in 的 `{"tool": "*", "action": "allow"}` 会因引擎首个命中即返回，**当场作废整个用户策略**。如果确需项目感知策略，请由 host 通过 `add_loaded_source("injected:<name>")` + 自定义规则层注入。
@@ -205,7 +205,7 @@
 - `workspace-write` —— 自动放行 `write_file` / `replace`，但目标位于任意层级的 `.git` 或 `.agentao` 目录下（或是 `.git` 文件）时改为 ask：`.git/config` 能让下一次 `git status` 执行命令（`core.fsmonitor`），`.agentao/` 里有 MCP server、hook 和插件。凭据文件同样 ask，不限层级：`.env` 与 `.env.*`（`.env.example`、`.sample`、`.template`、`.dist` 除外）、`*.pem`、`*.key`。只读 shell（`ls`、`cat`、`grep`、`head`、`tail`、`wc`、`diff`、`du`、`df`、`ps`、`pwd`、`which`、`echo`、`git status|log|diff|show|…`）仅在命令不含 shell 运算符、引号、反斜杠、括号、glob/花括号字符（cmd 下还不能含 `%`、`^`、`!`，PowerShell 下不能含 `@`；0.5.23 起），且 git 命令不带 `--output`、`--ext-diff`、`--textconv`（含其缩写）时才放行，其余 ask。git 配置中已有的驱动仍可能由这些 git 命令触发；拒绝任意选项写法的递归强制 `rm`（`-rf`、`-fr`、`-r -f`、`--recursive --force`；0.5.23 起）/ `sudo` / `mkfs` / `dd if=`；放行受信任文档站点（`.github.com`、`.docs.python.org`、`.wikipedia.org`、`.pypi.org`、`.readthedocs.io`、`r.jina.ai`）；屏蔽 SSRF 目标（`localhost`、`127.0.0.1`、`0.0.0.0`、`169.254.169.254`、`.internal`、`.local`、`::1`）；其余 → ask。
 - `read-only` —— preset 为空；`ToolRunner` 用 `tool.is_read_only` 直接短路，拒绝所有非只读工具。无论模式来自 runner 的标志（CLI、`agentao run`），还是只设了引擎（ACP 的 `session/set_mode`、嵌入宿主调用 `set_mode`），都会生效。只读工具是各读取类工具，外加只改会话状态的 `activate_skill` 和 `todo_write`。
 - `full-access` —— 单条 `{"tool": "*", "action": "allow"}`。
-- `plan` —— 拒绝所有写入；放行只读 shell allowlist；web 规则与 `workspace-write` 相同。
+- `plan` —— 拒绝所有写入；放行只读 shell allowlist；web 规则与 `workspace-write` 相同。其他非只读工具（MCP 或宿主工具，以及 `cancel_background_agent`）一律拒绝，用户规则或 run spec 规则写了 `allow` 也一样（0.6.1 起）。
 
 完整的规则分类、示例、运行期语义 → [开发者指南 5.4](../../developer-guide/zh/part-5/4-permissions.md)。
 
