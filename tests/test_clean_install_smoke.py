@@ -26,6 +26,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import shell_home_env
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DIST_DIR = REPO_ROOT / "dist"
@@ -77,6 +79,7 @@ def test_wheel_install_and_embed_construct(tmp_path: Path) -> None:
         check=True,
         capture_output=True,
         text=True,
+        env=shell_home_env(),
     )
 
     # Run the README "Embed in 30 lines" snippet against the installed
@@ -135,6 +138,7 @@ def test_wheel_ships_py_typed_marker(tmp_path: Path) -> None:
         check=True,
         capture_output=True,
         text=True,
+        env=shell_home_env(),
     )
     proc = subprocess.run(
         [

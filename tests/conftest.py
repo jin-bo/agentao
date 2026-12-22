@@ -1,12 +1,59 @@
 """Shared pytest fixtures for the agentao test suite."""
 
 import functools
+import json
 import os
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import List
 
 import pytest
+
+# No test may read or write the developer's own ``~/.agentao``. Set here, at import and
+# before any ``agentao`` module loads, because some paths are bound at import time
+# (``skills.manager._GLOBAL_SKILLS_DIR``, ``memory.retriever._USERDICT_PATH``).
+# ``_home_per_test`` then gives each test a home of its own. ``USERPROFILE`` is what
+# ``Path.home()`` reads on Windows.
+#
+# The shell's values go into a variable of their own, because an xdist worker inherits
+# the controller's environment, where ``HOME`` is already the controller's session home.
+_SHELL_HOME_VAR = "AGENTAO_TEST_SHELL_HOME"
+_SHELL_HOME = json.loads(
+    os.environ.setdefault(
+        _SHELL_HOME_VAR,
+        json.dumps({key: os.environ.get(key) for key in ("HOME", "USERPROFILE")}),
+    )
+)
+_SESSION_HOME = tempfile.TemporaryDirectory(
+    prefix="agentao-test-home-", ignore_cleanup_errors=True,
+)
+os.environ["HOME"] = os.environ["USERPROFILE"] = _SESSION_HOME.name
+
+
+def shell_home_env() -> dict:
+    """The environment with the shell's own home, for ``pip install`` only.
+
+    pip keeps its download cache and its user config (a mirror, a proxy) under the
+    home directory. Never run agentao with this.
+    """
+    env = {k: v for k, v in os.environ.items() if k not in _SHELL_HOME and k != _SHELL_HOME_VAR}
+    env.update({k: v for k, v in _SHELL_HOME.items() if v is not None})
+    return env
+
+
+@pytest.fixture(autouse=True)
+def _home_per_test(monkeypatch, tmp_path_factory):
+    """Start every test with an empty home directory.
+
+    ``Agentao(...)`` and ``build_from_environment()`` open ``~/.agentao/memory.db``, read
+    ``~/.agentao/memory/user.md`` into the prompt and load the user-level config, so a
+    shared home makes a test depend on the ones before it. ``isolated_home`` moves it on
+    to ``tmp_path / "home"`` for a test that needs to know the path.
+    """
+    home = str(tmp_path_factory.mktemp("home"))
+    monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("USERPROFILE", home)
 
 
 @pytest.fixture(autouse=True)
@@ -247,15 +294,12 @@ def isolated_cwd(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def isolated_home(tmp_path, monkeypatch):
+def isolated_home(tmp_path, monkeypatch, _home_per_test):
     """Point the home directory at ``tmp_path / "home"``.
 
-    ``Agentao(...)`` opens the user memory store at ``<home>/.agentao/memory.db`` and
-    reads the user-level config under ``<home>/.agentao/``, so a test that builds one
-    against the real home reads and writes the developer's own. ``USERPROFILE`` is what
-    ``Path.home()`` reads on Windows. The skill directories are module constants that a
-    redirected home does not move: see ``isolated_skill_dirs``. Modules opt in with
-    ``pytestmark``.
+    Every test already has an empty home of its own (``_home_per_test``). This one is at
+    a path the test knows. The skill directories are module constants that a redirected
+    home does not move: see ``isolated_skill_dirs``. Modules opt in with ``pytestmark``.
     """
     home = tmp_path / "home"
     home.mkdir()
@@ -265,13 +309,12 @@ def isolated_home(tmp_path, monkeypatch):
 
 @pytest.fixture
 def isolated_skill_dirs(tmp_path, monkeypatch):
-    """Keep skill discovery off the developer's home.
+    """Give the test empty skill directories of its own.
 
     ``_GLOBAL_SKILLS_DIR`` and ``_BUNDLED_SKILLS_DIR`` are module constants bound at
-    import time, so a redirected ``HOME`` does not move them: left alone, ``Agentao(...)``
-    scans the real ``~/.agentao/skills`` and ``_bootstrap_bundled_skills`` copies this
-    repo's ``skills/`` into it, which also makes any catalogue assertion depend on
-    whatever that machine happens to hold.
+    import time, so the per-test ``HOME`` does not move them: left alone, ``Agentao(...)``
+    scans the session home's ``skills/``, into which ``_bootstrap_bundled_skills`` copies
+    this repo's ``skills/``.
     """
     from agentao.skills import manager as skills_manager
 
