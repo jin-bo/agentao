@@ -668,7 +668,8 @@ dataclass 只是共享引用，不复制任何东西。真正的理由有两条�
 的应当是本计划定义、可版本化的一小组字段，而不是整段对话；二是给了原文就等于邀请宿主去改它，而任意消息
 列表本节开头已经否决。宿主确实需要原文时读 `agent.messages`——那是它已有的、自负后果的通道。
 
-**宿主摘要的预算与校验。** `max_summary_tokens = _summary_input_budget() // 2`，与
+**宿主摘要的预算与校验。** `max_summary_tokens = _summary_body_allowance() // 2`
+（窗口的十分之一再取半；0.6.0 之前它也是摘要输入预算），不超过
 `_clip_carry_summary` 今天给旧摘要的那一半同源（`:983-993`），理由也相同：这份文本下一轮会作为
 `<previous-summary>` 再进一次摘要输入，超过一半就会饿死实时尾部。提交前拒绝四种：空串、非 `str`、超
 `max_summary_tokens`、以及含 `SUMMARY_END_MARKER`（会破坏下一轮的 carry 剥离，`:904-914`）。
@@ -848,8 +849,8 @@ class CompactionDecision:
 | `messages_to_summarize` | `0`（不摘要） | `len(to_summarize)` | `0` |
 | `messages_to_keep` | `len(messages)`（一条不删，只缩内容） | `len(to_keep)` | **实际**保留条数——见下方说明 |
 | `recently_read_files` | `()` | `:574` 的结果 | `()` |
-| `summary_input_budget` | `None` | `_summary_input_budget()` | `None` |
-| `max_summary_tokens` | `None` | 预算的一半 | `None` |
+| `summary_input_budget` | `None` | `_summary_input_budget(reason)` | `None` |
+| `max_summary_tokens` | `None` | `_summary_body_allowance()` 的一半 | `None` |
 | `can_provide_summary` | `False` | `True` | `False` |
 | `tool_results_to_clip` | `len(targets)` | `None` | `None` |
 

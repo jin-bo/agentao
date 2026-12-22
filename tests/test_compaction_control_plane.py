@@ -481,7 +481,11 @@ def test_the_controller_context_carries_counts_not_text(tmp_path):
     assert ctx.can_provide_summary is True
     assert ctx.messages_to_summarize > 0 and ctx.messages_to_keep > 0
     assert ctx.pre_tokens is not None
-    assert ctx.max_summary_tokens == ctx.summary_input_budget // 2
+    # A host summary goes into history, so its limit does not grow with the
+    # transcript budget. It still fits the half a carried summary gets.
+    assert ctx.max_summary_tokens == 200_000 // 10 // 2
+    assert ctx.summary_input_budget == 32_000
+    assert ctx.max_summary_tokens <= ctx.summary_input_budget // 2
     # No message text anywhere on it.
     assert not any(
         isinstance(v, (list, dict)) and v and not isinstance(v, tuple)

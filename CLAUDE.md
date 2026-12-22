@@ -240,6 +240,9 @@ Design: `docs/design/compaction-orchestration-plan.md`. Six entry points hand of
 
 - `ContextManager.compress_messages()` is the legacy wrapper. Tests pin its signature. It bypasses the control plane and the probe policy.
 - **Summarizer input** (`_format_for_summary`):
+  - The budget (`_summary_input_budget(reason)`) is half of the window, at most 32,000 tokens, never less than a tenth of the window. On `api_overflow` it is the tenth.
+  - Text that goes back into history (the kept request, a host's summary) uses `_summary_body_allowance()`, a tenth. Never give it the larger budget.
+  - A cut in a tool result says that only this copy is shorter. Without that, the summary blames the tool and the model reads the file again in parts.
   - `<previous-summary>` is outside the newest-first eviction pool.
   - The carried summary uses at most half the budget, tags included. Carry plus live uses at most the whole budget. Under its half it stays whole; past it both ends stay, half each. Do not add a character cap: it cut off the next step.
   - The surviving transcript is always a **contiguous suffix**.
