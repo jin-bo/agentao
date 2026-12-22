@@ -58,7 +58,7 @@ T0（`tests/test_project_trust_gate_t0.py`）为每个场景建一个临时项�
 ### 1.2 信任判断之前会读取的内容
 
 单独列出，以免被误认为受约束（Pi 也是这样在文档里写明它唯一的例外 `sessionDir`）：指令类（§3）；`.agentao/`
-下由用户自己的命令写入的 `memory.db`、`background_tasks.json` 和 `replays/`。从 T4a 起，项目 `.env` 在判断之后才加载；
+下由用户自己的命令写入的 `memory.db`、`background_tasks.json` 和 `replays/`（0.6.0 起，只有 `agentao memory import --project` 和 `/memory import project` 会打开 `memory.db`）。从 T4a 起，项目 `.env` 在判断之后才加载；
 从 T4b 起，项目 `settings.json` 的任何字段都不再读取（§5.3）。判断之前不读取其他项目文件。
 
 所以，clone 一个恶意仓库并在其中启动 agentao，会在第一次提问之前、不经任何询问，运行仓库指定的命令。

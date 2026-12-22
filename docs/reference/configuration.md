@@ -47,7 +47,7 @@ Internal state files (auto-managed; documented for awareness, not for editing):
 
 - **Permissions** — user-scope file is the *only* rule source. A project-scope `.agentao/permissions.json` is **ignored** with a warning (a checked-in `{"tool": "*", "action": "allow"}` would defeat the user policy on the first match). After custom user rules, the active mode's **preset rules** run last (except in `full-access` / `plan` modes, where presets run **first** and cannot be overridden).
 - **MCP** — both files are read; the project file only for a trusted project (§12), and its `trust` fields never count. **Add-only for project scope**: a project entry may declare a *new* server name, but cannot override a user entry with the same name (warning + skip on collision). This prevents a checked-in `mcp.json` from silently redirecting a known server name (e.g. `github`) to a different transport.
-- **Memory** — project DB and user DB are read **independently**; both are visible in the prompt. Project does not override user.
+- **Memory** — `user.md` and the project file are both shown in the prompt. The project file does not override `user.md`.
 - All other user-facing surfaces are project-only — no merge.
 
 ---

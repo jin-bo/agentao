@@ -85,7 +85,7 @@ Model: gpt-5.4 · Mode: workspace-write
 什么时候用：
 - 当前任务做完，不想让它的 context 污染下一个任务
 - token 用量在攀升（见 [7. 上下文与状态](./7-context-status) 里的 `/context`）
-- 改主意了想从空状态开始；如果还要保留长期记忆，用 `/new`
+- 改主意了想从空状态开始；如果还要保留本项目的会话摘要，用 `/new`
 
 要恢复或删除已保存会话，用 `/sessions` — 见 [11. 会话、子 Agent 与任务](./11-sessions-agents)。
 
@@ -95,7 +95,7 @@ Model: gpt-5.4 · Mode: workspace-write
 > /exit
 ```
 
-两个等价：把进行中的工作刷盘、关掉 MCP / ACP 子进程、记忆持久化，然后回到 shell。**不要用 `Ctrl+C` 退出** — 会跳过清理、留下子进程残留。`Ctrl+C` 留给"取消当前这一轮"用（agent 停，REPL 继续开着）。
+两个等价：把进行中的工作刷盘、关掉 MCP / ACP 子进程、保存会话，然后回到 shell。**不要用 `Ctrl+C` 退出** — 会跳过清理、留下子进程残留。`Ctrl+C` 留给"取消当前这一轮"用（agent 停，REPL 继续开着）。
 
 ## 第一天容易踩的坑
 

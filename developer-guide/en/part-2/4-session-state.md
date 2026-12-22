@@ -56,7 +56,7 @@ agent.messages = [
 
 ### What is NOT in `agent.messages`
 
-- The system prompt — rebuilt on every `chat()` call from `AGENTAO.md` + date + active skills + memory blocks. Do not persist it.
+- The system prompt — rebuilt on every `chat()` call from `AGENTAO.md` + skill catalog + the memory block. Do not persist it.
 - Tool schemas — rebuilt from the tool registry on every call.
 - The user's working directory — set at construction, immutable after.
 
@@ -170,7 +170,7 @@ Field format is **different from the SDK list** — ACP wraps content in an arra
 |---------|---------|-----|
 | Dropping tool-call pairs on save | Next `chat()` raises `tool_call_id not found` | Persist the whole list; don't filter |
 | Persisting the system prompt | Stale dates, missing new skills | Only persist `agent.messages` — system prompt rebuilds |
-| Re-constructing with a **different** `working_directory` | Memory appears empty on restore | Pin `working_directory` per tenant; store it alongside messages |
+| Re-constructing with a **different** `working_directory` | The project's memory file and session summaries appear empty on restore: both are keyed by the project root | Pin `working_directory` per tenant; store it alongside messages |
 | Forgetting to re-activate skills | Restored agent forgets "which persona" | Save `active_skills` list; re-activate on load |
 | Using `clear_history()` then replaying | `clear_history()` **also** deactivates skills — easy to miss | Either keep the agent and do a full rebuild, or re-activate skills after clearing |
 
@@ -186,7 +186,7 @@ Production deployments typically run the hybrid pattern: the hot pool is [6.7 Pa
 
 ## TL;DR
 
-- State lives in **4 buckets**: `messages`, memory DB, MCP subprocesses, `working_directory` contents.
+- State lives in **4 buckets**: `messages`, memory files and summaries, MCP subprocesses, `working_directory` contents.
 - To persist across restart: serialize `agent.messages` into your own DB; memory + working_directory survive on disk.
 - To restore: rebuild the agent, replay history with `add_message(role, content)` for each row, then call `chat()` normally.
 - Three deployment shapes: **long-running pool** (low latency, sticky sessions), **rebuild-per-request** (stateless, ~50–200 ms cost per turn), **hybrid** (hot pool + DB fallback — typical for SaaS).

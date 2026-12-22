@@ -50,7 +50,7 @@ You'll see the word **harness** in places — it refers to the runtime skeleton 
 | An end-to-end agent product | It has no UI, user system, or billing — your app must install it |
 | A generic AI assistant or coding chatbot | The CLI is one surface; the product itself is the governed runtime behind it |
 | Locked to one model vendor | Works with OpenAI / Anthropic / Gemini / DeepSeek / any OpenAI-compatible endpoint |
-| A thin framework | Ships with batteries: file / shell / web / search / memory / MCP bridge tools |
+| A thin framework | Ships with batteries: file / shell / web / search tools, long-term memory, an MCP bridge |
 
 ## Why embed Agentao
 

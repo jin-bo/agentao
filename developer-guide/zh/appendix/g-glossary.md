@@ -18,10 +18,10 @@
 | Session | 会话 | 一个 agent 实例的完整对话生命周期，绑定在一个 `working_directory` 上 |
 | Turn | 一轮 / 一次 | 一次 `chat()` 调用；内部可能触发多次工具调用 |
 | Iteration | 迭代 | 单轮内的每一次 LLM 循环，受 `max_iterations` 限制 |
-| Working directory | 工作目录 | 构造时固定的文件系统根；工具调用与 memory DB 都在它下面 |
+| Working directory | 工作目录 | 构造时固定的文件系统根；工具调用都在它下面 |
 | Tool | 工具 | LLM 可调用的能力单元——`Tool` 抽象基类的子类 |
 | Skill | 技能 | 一份 `SKILL.md` 组合，激活后注入系统提示 |
-| System prompt | 系统提示 | 每轮拼装的头部（AGENTAO.md + 日期 + 技能 + 记忆） |
+| System prompt | 系统提示 | 每次请求都带的稳定前缀（AGENTAO.md + 技能清单 + 记忆） |
 
 ## G.2 扩展点
 
@@ -32,7 +32,7 @@
 | Permission engine | 权限引擎 | `PermissionEngine`——决定每次工具调用 allow / deny / ask |
 | Permission mode | 权限模式 | `READ_ONLY` / `WORKSPACE_WRITE` / `FULL_ACCESS` / `PLAN` 预设 |
 | Memory | 记忆 | Markdown 文件里的长期笔记（用户一份、每个项目一份），以及会话摘要 |
-| Memory scope | 记忆作用域 | `project`（`working_directory` 内）vs `user`（`~/.agentao/`） |
+| Memory scope | 记忆作用域 | `project`（每个项目根目录一个文件）vs `user`（`user.md`，所有项目共用）；都在记忆根目录下，默认 `~/.agentao/memory/` |
 | MCP | MCP / Model Context Protocol | 第三方工具服务器协议（stdio / Streamable HTTP / SSE） |
 | Sandbox | 沙箱 | macOS `sandbox-exec` 对 shell 工具的封装 |
 | Skill activation | 激活技能 | 把技能对当前 agent 打开，让它的提示文本被注入 |

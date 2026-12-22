@@ -47,7 +47,7 @@
 
 - **Permissions** —— user 文件是**唯一**的规则来源。项目级 `.agentao/permissions.json` 会被**忽略**并打 warning（一条 checked-in `{"tool": "*", "action": "allow"}` 会因首个命中规则胜出而当场作废用户策略）。custom 规则之后，当前 mode 的 **preset** 规则放在最后求值（例外：`full-access` / `plan` 模式下，preset 规则放在**最前**且无法被覆盖）。
 - **MCP** —— 两份文件都会读；项目文件只在项目受信任时读（§12），其中的 `trust` 字段永远不生效。**项目级仅可新增**：项目级条目可以声明*新的* server name，但不能覆盖用户级同名条目（冲突时打 warning + 跳过项目项）。这防止了 checked-in `mcp.json` 静默把已知 server name（如 `github`）重定向到不同 transport。
-- **Memory** —— project DB 与 user DB **独立读取**；prompt 里两者都可见，project 不会覆盖 user。
+- **Memory** —— `user.md` 和项目文件都会显示在 prompt 里，项目文件不会覆盖 `user.md`。
 - 其他用户级配置面均为项目级独占——不存在合并。
 
 ---

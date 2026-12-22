@@ -40,7 +40,7 @@ Restart Zed, open any project, and Agentao appears in the agent picker.
 
 - `command` must be on `PATH`. If you installed via `uv tool install agentao`, it's already there. Otherwise use the absolute path: `/Users/you/.local/bin/agentao`
 - The `env` block is merged with Zed's own environment. Prefer pulling API keys from `~/.zshenv` / `~/.bashrc` and leaving them out of `settings.json`
-- Zed passes the workspace root as `cwd` in `session/new` — so `AGENTAO.md`, `.agentao/mcp.json`, skills, memory are all workspace-scoped automatically
+- Zed passes the workspace root as `cwd` in `session/new` — so `AGENTAO.md`, `.agentao/mcp.json`, skills and the project's memory file are all workspace-scoped automatically
 
 ## 3.5.3 End-to-end wire trace
 
@@ -169,7 +169,7 @@ When a user updates the `agentao` binary:
 
 - Zed / VS Code spawn a new process on next launch — no action needed
 - `protocolVersion` negotiation handles version mismatch: if the IDE sends version `2` and Agentao supports `1`, Agentao returns `1` and the IDE either continues or disconnects
-- Skills, MCP, and memory are **workspace-scoped**, so they survive binary upgrades
+- Skills, MCP config and memory live **outside the binary** (in the workspace and `~/.agentao/`), so they survive upgrades. Exception: from 0.5.x to 0.6.0, saved memories do not reach the model until the user [imports them](/en/cli/6-memory#import-memories-from-0-5-x)
 
 Breaking protocol changes are avoided. If you need to pin a specific version, ask users to install with `uv tool install agentao==0.2.14`.
 

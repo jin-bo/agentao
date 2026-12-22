@@ -45,7 +45,7 @@ The most common security incident in multi-tenant agent embeddings: **cross-tena
 ├── tenant-acme/
 │   ├── AGENTAO.md            ← acme's project doc
 │   ├── .agentao/
-│   │   ├── memory.db          ← session summaries (injected store)
+│   │   ├── memory.db          ← session summaries (only with Solution A's store)
 │   │   └── mcp.json           ← MCP config (add-only — see below)
 │   ├── skills/                ← skills
 │   └── workspace/             ← agent-writable temp area
@@ -59,7 +59,7 @@ Construction:
 agent = Agentao(working_directory=Path(f"/data/tenant-{tenant.id}"))
 ```
 
-**Benefits**: directory-anchored config (memory, MCP add-on servers, skills, project doc) is auto-isolated — no tenant_id filtering logic in code.
+**Benefits**: directory-anchored config (MCP add-on servers, skills, project doc) is auto-isolated — no tenant_id filtering logic in code. Memory is not anchored there: see [the user-level memory trap](#the-user-level-memory-trap).
 
 ::: warning Permissions don't live here
 There is **no `permissions.json`** in the per-tenant directory. The engine deliberately ignores `<wd>/.agentao/permissions.json` (a checked-in allow-rule could escalate any tenant). For per-tenant policy, build a `PermissionEngine` programmatically and inject it:
@@ -315,7 +315,7 @@ class GetUserTool(Tool):
 Before deployment, answer "if two tenants use the product simultaneously, could they…":
 
 - [ ] Read each other's AGENTAO.md? (check `working_directory`)
-- [ ] Read each other's memory? (check project + global memory DB paths, `~/.agentao/memory/user.md`, and the project memory and session summary files under `~/.agentao/memory/projects/`)
+- [ ] Read each other's memory? (check any store you inject, `~/.agentao/memory/user.md`, and the project memory and session summary files under `~/.agentao/memory/projects/`)
 - [ ] Read each other's permission rules? (check `PermissionEngine.project_root`)
 - [ ] Read each other's skills? (check SkillManager's 3 layers)
 - [ ] Share an MCP server process? (per-session `extra_mcp_servers`?)

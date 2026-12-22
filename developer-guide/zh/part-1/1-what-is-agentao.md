@@ -50,7 +50,7 @@ Agentao 起步于一个命令行工具——`uv run --extra cli agentao` 启动�
 | 端到端 Agent 产品 | 它没有自己的 UI、用户系统、账务；需要你的应用把它"安装"进去 |
 | 通用 AI 助手或单纯的 coding chatbot | CLI 只是一个交互入口，产品本体是其背后的治理型运行时 |
 | 单一模型厂商绑定 | 支持 OpenAI / Anthropic / Gemini / DeepSeek 等所有 OpenAI 兼容接口 |
-| 纯框架（零依赖） | 自带成套工具（文件/Shell/Web/搜索/记忆/MCP 桥接），开箱可用 |
+| 纯框架（零依赖） | 自带文件/Shell/Web/搜索工具、长期记忆和 MCP 桥接，开箱可用 |
 
 ## 为什么选择嵌入 Agentao
 

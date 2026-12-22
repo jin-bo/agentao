@@ -80,10 +80,10 @@ When embedded, Agentao reads/writes these paths:
 
 | Path | Purpose | Can disable? |
 |------|---------|--------------|
-| `<working_directory>/.agentao/` | Project-level config (MCP, permissions, memory) | Constrained by permission rules |
+| `<working_directory>/.agentao/` | Project-level config (MCP, skills) and runtime state (sessions, replays) | Constrained by permission rules |
 | `<working_directory>/AGENTAO.md` | Project instructions (you write this) | Skip the file and nothing loads |
 | `<working_directory>/agentao.log` | Runtime log | Disable via custom logger |
-| `~/.agentao/` | User-level config, memory | Relocate or skip |
+| `~/.agentao/` | User-level config, memory | Relocate or skip; memory: `memory_dir=` |
 
 In production, set `<working_directory>` to a **per-tenant / per-session temp dir** so sessions stay isolated (Part 7.1 covers this).
 

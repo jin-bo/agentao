@@ -100,7 +100,7 @@ Agentao 内置 3 个 Transport：
 
 不是静态字符串。模型分两部分拿到指令：
 
-1. **系统提示**：稳定前缀，同一会话的各轮之间逐字节不变（便于服务商缓存）。包括 `AGENTAO.md`（项目说明，从 working_directory 读）、Agent 基础能力描述、可用技能清单，以及稳定记忆 `<memory-stable>`。
+1. **系统提示**：稳定前缀，同一会话的各轮之间逐字节不变（便于服务商缓存）。包括 `AGENTAO.md`（项目说明，从 working_directory 读）、Agent 基础能力描述、可用技能清单，以及记忆块 `<memory-stable>`（记忆文件和以往会话的摘要）。
 2. **易变尾部**：每次请求重新拼装，作为末尾的一条 `<system-reminder>` 消息发送，不写入历史。包括哪些技能已激活（本地技能的全文改为在历史里存一份），以及任务列表（todos）。
 
 当前日期时间不在这两部分里：它放在每条用户消息开头的 `<system-reminder>` 中。
@@ -125,6 +125,6 @@ Agentao 内置 3 个 Transport：
 - **Skill = 按需的提示知识**。Markdown 包，需要显式激活；它不是代码。
 - **Transport = UI 桥**。4 个回调：emit / confirm / ask_user / on_max_iterations。
 - **Working directory = 进程内会话根目录**。**永远显式传 `Path`**。
-- **System prompt = 每轮重新组装**：AGENTAO.md + 日期 + 技能 + 记忆。
+- **System prompt = 稳定前缀**：AGENTAO.md + 技能清单 + 记忆。日期放在用户消息里。
 
 下一节：[1.3 两种集成模式 →](./3-integration-modes)

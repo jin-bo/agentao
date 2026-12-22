@@ -83,6 +83,8 @@ agentao -p "Reply with the single word: OK"
 agentao
 ```
 
+> **从 0.5.x 升级？** 0.6.0 把长期记忆放在 Markdown 文件里，不再读取 `memory.db`。执行一次 `agentao memory import`，把已保存的用户记忆复制过来。项目记忆要在每个启动过 0.5.x 的目录里加 `--project` 执行，但只在你信任该目录的 `.agentao/memory.db` 时才这样做：它可能是随仓库一起来的（[详情](developer-guide/zh/cli/6-memory.md#导入-05x-的记忆)）。宿主请看[为 0.5.x 编写的宿主](developer-guide/zh/part-5/5-memory.md#为-05x-编写的宿主)。
+>
 > **从 0.4.x 升级？** 0.5.0 移除了 0.4.x 期间已弃用的东西 —— `agentao.harness`（改用 `agentao.host`）、`agentao.session`（改用 `agentao.embedding.sessions`）、`Agentao(...)` 上的八个回调参数（改用 `transport=`，或 `build_compat_transport`）—— 另有两处从未告警：会话函数的 `project_root` 变为必填，`Agentao(...)` 只有前五个参数可以按位置传。详见 [docs/migration/0.4.x-to-0.5.0.zh.md](docs/migration/0.4.x-to-0.5.0.zh.md)。
 >
 > **从 0.3.x 升级？** 0.4.0 起 CLI 依赖移到了 `[cli]` extra 里。零行为变更升级用 `pip install 'agentao[full]'`。详见 [docs/migration/0.3.x-to-0.4.0.md](docs/migration/0.3.x-to-0.4.0.md)。

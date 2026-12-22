@@ -4,7 +4,7 @@ status: proposal
 
 # File-based memory and session summaries (0.6.0)
 
-**Status:** Proposal for 0.6.0, partly implemented: session summaries (§4.7, #784), the Markdown memory files (§4.1–§4.3, §4.9, #785), the removal of the SQLite path with the new clearing rules (§4.4, §4.6, §4.7, #788), and the import command (§4.8). Updated 2026-12-21. See git history and PR #778 for the review.
+**Status:** Implemented on `main` for 0.6.0, not released yet; the frontmatter becomes `shipped` with the release. Session summaries (§4.7, #784), the Markdown memory files (§4.1–§4.3, §4.9, #785), the removal of the SQLite path with the new clearing rules (§4.4, §4.6, §4.7, #788), and the import command (§4.8, #789). "Today" and the line references below mean the 0.5.x code this replaced. Updated 2026-12-21. See git history and PR #778 for the review.
 **Audience:** agentao maintainers; hosts that embed `Agentao` and read or write memory (chahua, dstation).
 **Origin:** #751. The model reported where a saved preference was stored without any way to know.
 **Companion:** `file-based-memory.zh.md`.
@@ -13,7 +13,7 @@ status: proposal
 
 The #751 reporter asked agentao to save one project preference and say where it went. The tool reported success. The reply then gave a specific location, "not a workspace file", that the run never checked.
 
-Four facts, as of 0.5.27, each checked in the source. 0.5.28 fixed facts 1 and 3 (#751, #738; `memory/manager.py:391-403`, `tests/test_save_memory_result.py`): the result now names the scope, the store, a downgrade, and whether the entry was new or replaced. Facts 2 and 4 still hold.
+Four facts, as of 0.5.27, each checked in the source. 0.5.28 fixed facts 1 and 3 (#751, #738; `memory/manager.py:391-403`, `tests/test_save_memory_result.py`): the result now names the scope, the store, a downgrade, and whether the entry was new or replaced. Facts 2 and 4 held until 0.6.0 removed the tool.
 
 1. **The result names no location.** `MemoryManager.save_from_tool` returns `f"Saved memory: {key}"` (`memory/manager.py:350`). The manager knows the saved record, but the result omits its scope, the store, whether the scope was downgraded and whether an entry was replaced.
 2. **An omitted scope is inferred from spelling.** `save_memory` takes an optional `scope` (`tools/memory.py`). When the model leaves it out, `MemoryGuard.classify_scope` (`memory/guards.py:109-118`) sends any entry tagged `preference`, `profile` or `personal`, or keyed `user_*`, to the user store `~/.agentao/memory.db`. `classify_scope("project_x", ["project", "preference"])` returns `"user"`.
@@ -265,7 +265,7 @@ The accepted cost: a credential the model writes reaches the disk and reaches th
 | **0.6.0** | Default to Markdown and project JSONL. Remove the obsolete paths listed in §4.7 and `MemoryManager.wipe_all()`. Add `memory_dir=`, `Agentao.clear_memory()`, `agentao memory import` and `/memory import`. `/clear` keeps long-term facts. `/memory clear` asks first. Deprecate the long-term methods on `MemoryStore` and `SQLiteMemoryStore`. |
 | **0.7.0** | The deprecated `MemoryStore` methods are removed. Whether the migration stays is decided then: a user may upgrade from 0.5.x straight to 0.7.0. |
 
-**Release blocker.** 0.6.0 must not ship between the slices. Until the clearing changes of §4.6 land, `/clear` and `/memory clear` report all memories cleared (`MemoryManager.wipe_all()` returns `ok`) while the Markdown files still reach the next prompt. The confirmation of `/memory clear` and both result messages must match what was cleared.
+**Release blocker, cleared by #788.** 0.6.0 could not ship between the slices: until the clearing changes of §4.6 landed, `/clear` and `/memory clear` reported all memories cleared (`MemoryManager.wipe_all()` returned `ok`) while the Markdown files still reached the next prompt. The confirmation of `/memory clear` and both result messages must match what was cleared.
 
 0.6.0 is the right boundary: downstream projects pin `agentao>=0.5.x,<0.6`, and dropping a default tool changes the model-facing surface.
 

@@ -103,7 +103,7 @@
 | "把公司政策注入提示" | system message | `AGENTAO.md` |
 | "任务特定行为切换" | 系统提示分支 | 技能（按需激活） |
 | "写操作需人审" | HITL 回调 | `Transport.confirm_tool` |
-| "按用户区分的对话记忆" | 按用户的 `ConversationBufferMemory` | 按用户的 `working_directory` → 项目作用域记忆 |
+| "按用户区分的对话记忆" | 按用户的 `ConversationBufferMemory` | 对话用按用户保存的 `messages`；长期记忆用按用户的 `memory_dir=` |
 | "文档 RAG" | retriever 工具 | MCP filesystem / 自定义 retriever 工具 |
 | "取消进行中的轮" | LCEL abort / AG cancel | `CancellationToken` |
 
@@ -153,7 +153,7 @@ Week 3 之前的裸字符串形式不再接受。`AcpClientConfig.from_dict` / `
 
 1. **过度抽象** —— 不需要 DAG，信 LLM + 工具
 2. **低估工具描述的重要性** —— Agentao 没有思维链脚手架；工具描述和 AGENTAO.md **就是**行为计划，要写厚
-3. **把用户和项目记忆混用** —— 默认就是租户隔离（见 [6.4](/zh/part-6/4-multi-tenant-fs)）；user 作用域仅限单用户场景
+3. **多租户共用记忆** —— 工厂默认的 `user.md` 是整个账户共用的一个文件，只适合单用户场景。为每个租户传各自的 `memory_dir=` 或 `memory_manager=`（见 [6.4](/zh/part-6/4-multi-tenant-fs)）
 4. **不开确认** —— 其他框架常常默认"什么都问"。Agentao 让你白名单——请在审过工具的爆炸半径之后再白名单
 
 ## E.9 从 0.2.x 迁移到 0.3.0
@@ -182,7 +182,7 @@ from agentao.embedding import build_from_environment
 agent = build_from_environment(working_directory=Path("/srv/agent-workdir"))
 ```
 
-`build_from_environment` 会读取 `.env`、发现 `.agentao/` 配置文件，并连接完整的 CLI 等价默认值（用户级记忆、MCP 文件配置、沙箱、回放）。显式传入 `working_directory=`；若省略，工厂回退到 `Path.cwd()`——CLI 入口点可接受，嵌入式宿主不应依赖此行为。
+`build_from_environment` 会读取 `.env`、发现 `.agentao/` 配置文件，并连接完整的 CLI 等价默认值（`~/.agentao/memory/` 下的记忆文件、MCP 文件配置、沙箱、回放）。显式传入 `working_directory=`；若省略，工厂回退到 `Path.cwd()`——CLI 入口点可接受，嵌入式宿主不应依赖此行为。
 
 ### 方案三——曾测试懒惰 cwd 默认行为的测试
 

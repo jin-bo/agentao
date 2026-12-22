@@ -69,12 +69,15 @@ Some terminals aren't used. Either:
 
 ### "I cleared history but old context still leaks"
 
-`clear_history()` only resets `self.messages`. The **memory DB** persists — that's intentional. To also wipe memory:
+`clear_history()` only resets `self.messages`. The **memory files and session summaries** persist — that's intentional. To also clear them:
 
 ```python
 agent.clear_history()
-agent.memory.clear(scope="project")
+result = agent.clear_memory()   # both memory files, user.md included, and the summaries
+assert result.ok, result.not_cleared
 ```
+
+This cannot be undone, and it reaches further than this conversation: with the factory's defaults, `user.md` belongs to the whole account and the summaries to every session of the project. In a service with several users, call it only on an agent with a per-user `memory_dir=` or `memory_manager=`.
 
 ### Memory bleeds across tenants
 

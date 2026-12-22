@@ -214,7 +214,7 @@ ACP 是客户端驱动的——server 不能自己开会话——所以 `--resum
 
 ### 关键说明
 
-- `cwd` 决定了这个会话的**工作目录**——文件工具、`AGENTAO.md`、`.agentao/`（记忆、权限、`mcp.json`、会话）全部相对它。必须是已存在目录的绝对路径。多会话并发时务必不同
+- `cwd` 决定了这个会话的**工作目录**——文件工具、`AGENTAO.md`、`.agentao/`（`mcp.json`、技能、会话）全部相对它。记忆在 `~/.agentao/memory/`：每个项目根目录一个文件，`user.md` 由该账户的所有会话共用。必须是已存在目录的绝对路径。多会话并发时务必不同
 - `mcpServers` 必填，没有就传 `[]`
 - `configOptions` 列出 `session/set_config_option` 可选的模型（[C.8](/zh/appendix/c-acp-messages#c-8-session-set-config-option)）
 

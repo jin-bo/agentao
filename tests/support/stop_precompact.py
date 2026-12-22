@@ -148,7 +148,6 @@ def make_runner_with_stub_llm(
     agent.skill_manager = MagicMock()
     agent.skill_manager.get_active_skills.return_value = {}
     agent.memory_manager = MagicMock()
-    agent.memory_manager.write_version = 0
     agent.tools = MagicMock()
     agent.tools.to_openai_format.return_value = []
     agent.tool_runner = MagicMock()

@@ -346,7 +346,7 @@ One turn is one `Agentao.chat()` call. The kinds, grouped (full list: [`agentao/
 | Host projections | `tool_lifecycle`, `subagent_lifecycle`, `permission_decision` | Same shapes as the [`agentao.host`](/en/part-4/7-host-contract) models |
 | Sub-agents | `subagent_started`, `subagent_completed` | The child's events get their own `turn_id` and point back with `parent_turn_id` |
 | Interaction | `ask_user_requested`, `ask_user_answered`, `background_notification_injected` | |
-| State changes | `model_changed`, `permission_mode_changed`, `readonly_mode_changed`, `skill_activated`, `skill_deactivated`, `memory_write`, `memory_delete`, `memory_cleared`, `session_summary_written`, `plugin_hook_fired` | |
+| State changes | `model_changed`, `permission_mode_changed`, `readonly_mode_changed`, `skill_activated`, `skill_deactivated`, `memory_write`, `memory_delete`, `memory_cleared`, `session_summary_written`, `plugin_hook_fired` | `memory_write` and `memory_delete` appear only in recordings from before 0.6.0 |
 | Context | `context_compressed`, `compaction_settled`, `images_removed` | Read `compaction_settled` for every attempt, `context_compressed` for the successes |
 | Errors | `error` | |
 

@@ -47,6 +47,7 @@ Agentao(
     llm_client: LLMClient | None = None,
     logger: logging.Logger | None = None,
     memory_manager: MemoryManager | None = None,
+    memory_dir: str | os.PathLike[str] | None = None,  # 0.6.0；记忆文件的根目录；省略或 None = 关闭
     skill_manager: SkillManager | None = None,
     project_instructions: str | None = None,
     mcp_manager: McpClientManager | None = None,
@@ -91,7 +92,7 @@ def build_from_environment(
     ...
 ```
 
-CLI 风格的自动发现工厂：读 `.env`、`LLM_PROVIDER` 前缀的 env 变量、`~/.agentao/project_settings.json` 中本项目的设置（从不读取项目的 `.agentao/settings.json`）、`~/.agentao/permissions.json`（项目级文件故意不加载 —— 见 [5.4](/zh/part-5/4-permissions)）、`<wd>/.agentao/mcp.json` + `~/.agentao/mcp.json`（同名冲突时用户胜；项目级仅可新增）、内存目录；接上 `bg_store`、`sandbox_policy`、`replay_config`（显式传 `None` 即禁用）；然后用发现到的值构造 `Agentao`。**调用方传入的 `**overrides` 优先**。`~/.agentao/permissions.json` 存在但读不了或校验不过时，抛 `agentao.embedding.PermissionConfigError`（失败即关闭）。逐步顺序见 [2.2 工厂路径](/zh/part-2/2-constructor-reference#工厂路径-build-from-environment)。同样会触发上面构造器的互斥校验（如果 `overrides` 含 `llm_client`，工厂会先把发现到的 `api_key` / `base_url` / `model` 丢掉再转发）。
+CLI 风格的自动发现工厂：读 `.env`、`LLM_PROVIDER` 前缀的 env 变量、`~/.agentao/project_settings.json` 中本项目的设置（从不读取项目的 `.agentao/settings.json`）、`~/.agentao/permissions.json`（项目级文件故意不加载 —— 见 [5.4](/zh/part-5/4-permissions)）、`<wd>/.agentao/mcp.json` + `~/.agentao/mcp.json`（同名冲突时用户胜；项目级仅可新增）、记忆根目录；接上 `bg_store`、`sandbox_policy`、`replay_config`（显式传 `None` 即禁用）；然后用发现到的值构造 `Agentao`。**调用方传入的 `**overrides` 优先**。`~/.agentao/permissions.json` 存在但读不了或校验不过时，抛 `agentao.embedding.PermissionConfigError`（失败即关闭）。逐步顺序见 [2.2 工厂路径](/zh/part-2/2-constructor-reference#工厂路径-build-from-environment)。同样会触发上面构造器的互斥校验（如果 `overrides` 含 `llm_client`，工厂会先把发现到的 `api_key` / `base_url` / `model` 丢掉再转发）。
 
 ### 方法
 
@@ -100,7 +101,7 @@ CLI 风格的自动发现工厂：读 `.env`、`LLM_PROVIDER` 前缀的 env 变�
 | `chat` | `chat(user_message: str, max_iterations: int = 100, cancellation_token: CancellationToken | None = None, images: list[dict] | None = None) -> str` | 跑一轮，返回助手最终文本。`images`（0.4.8+）：内联图片附件——见[图片输入与视觉退化](#图片输入与视觉退化) |
 | `arun` | `async arun(user_message: str, max_iterations: int = 100, cancellation_token: CancellationToken | None = None, images: list[dict] | None = None) -> str` | 异步接口——在 Agentao 自己的 `agentao-arun-*` 线程池上运行 `chat()`，从不用事件循环的默认执行器（[2.3](/zh/part-2/3-lifecycle#异步宿主-arun-与轮次线程池)）。取消、replay、`max_iterations`、`images` 语义与同步版完全一致 |
 | `astream` | `astream(user_message: str, *, max_iterations: int = 100, images: list[dict] | None = None, cancellation_token: CancellationToken | None = None) -> AsyncGenerator[TextDelta | TurnOutcome, None]` | 跑一轮并流式输出：先产出 `TextDelta`，最后一项是本轮的 `TurnOutcome`。增量用于显示，结果以 outcome 为准——回答取 `TurnOutcome.text`，并先用 `.is_answer` 检查。用 `contextlib.aclosing(...)` 包住——关闭它（或取消消费方）会取消本轮。订阅 agent 的 transport，从不替换它。见 [4.7](/zh/part-4/7-host-contract#streaming-text-agent-astream) |
-| `clear_history` | `clear_history() -> None` | 清 `self.messages`、已激活 skills、todos 与 token 计数；不影响 memory DB。后台 agent 继续运行，但完成通知不再进入历史（用 `check_background_agent` 查看） |
+| `clear_history` | `clear_history() -> None` | 清 `self.messages`、已激活 skills、todos 与 token 计数；不影响记忆文件和会话摘要。后台 agent 继续运行，但完成通知不再进入历史（用 `check_background_agent` 查看） |
 | `close` | `close() -> None` | 先取消这个 agent 启动的后台子代理（最多等 5 秒；仍在运行的会在 warning 里写明），再关 agent 自己打开的 MCP 子进程与 DB handle（注入的 `mcp_manager=` / `memory_manager=` 由你释放）；可重复调用。请放 `finally:`，或用 `with` |
 | `aclose` | `async aclose() -> None` | 在独立线程上运行 `close()`，不阻塞事件循环。先结束 agent 的轮次；它不会等待或取消正在进行的轮次 |
 | `__enter__` / `__exit__`、`__aenter__` / `__aexit__` | `with Agentao(...) as agent:` / `async with ... as agent:` | context manager：返回 agent 本身；退出时调用 `close()`（同步）或 `aclose()`（异步）。块内的异常照常抛出 |

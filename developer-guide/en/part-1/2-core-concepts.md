@@ -100,7 +100,7 @@ A **session** is the lifetime from `Agentao()` to `close()`, matching one conver
 
 Not a static string. The model gets its instructions in two parts:
 
-1. **The system prompt**, a stable prefix that stays byte-identical across the turns of a session (so providers can cache it): `AGENTAO.md` (project instructions, read from working_directory), the base agent capability description, the available skill catalog, and the stable memories `<memory-stable>`.
+1. **The system prompt**, a stable prefix that stays byte-identical across the turns of a session (so providers can cache it): `AGENTAO.md` (project instructions, read from working_directory), the base agent capability description, the available skill catalog, and the memory block `<memory-stable>` (the memory files and earlier sessions' summaries).
 2. **A volatile tail**, rebuilt for every request and sent as one trailing `<system-reminder>` message that history never stores: which skills are active (a local skill's full text is stored in history once instead), and the task list (todos).
 
 The current date and time are in neither part: they go in a `<system-reminder>` at the start of each user message.
@@ -125,6 +125,6 @@ Hosts inject business knowledge here by writing `AGENTAO.md` or custom skills (P
 - **Skill = on-demand prompt knowledge.** Markdown bundle activated explicitly; not code.
 - **Transport = the UI bridge.** 4 callbacks: emit / confirm / ask_user / on_max_iterations.
 - **Working directory = process-isolated session root.** Always pass an explicit `Path`.
-- **System prompt = composed each turn** from AGENTAO.md + date + skills + memory.
+- **System prompt = a stable prefix**: AGENTAO.md + skill catalog + memory. The date goes in the user message.
 
 Next: [1.3 Integration Modes →](./3-integration-modes)

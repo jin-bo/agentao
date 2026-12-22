@@ -18,10 +18,10 @@ Canonical EN ↔ ZH terms used in this guide. If you find a translation that doe
 | Session | 会话 | One agent instance's lifetime of conversation, bound to a `working_directory` |
 | Turn | 一轮 / 一次 | One `chat()` call; may fire many tool calls internally |
 | Iteration | 迭代 | Each LLM round within a single turn, capped by `max_iterations` |
-| Working directory | 工作目录 | The filesystem root pinned at construction time; tool calls and memory DBs are scoped under it |
+| Working directory | 工作目录 | The filesystem root pinned at construction time; tool calls are scoped under it |
 | Tool | 工具 | A unit of capability the LLM can call — subclass of `Tool` ABC |
 | Skill | 技能 | A `SKILL.md` bundle injected into the system prompt when activated |
-| System prompt | 系统提示 | The composed header (AGENTAO.md + date + skills + memory) prepended to every turn |
+| System prompt | 系统提示 | The stable prefix (AGENTAO.md + skill catalog + memory) sent with every request |
 
 ## G.2 Extension points
 
@@ -32,7 +32,7 @@ Canonical EN ↔ ZH terms used in this guide. If you find a translation that doe
 | Permission engine | 权限引擎 | `PermissionEngine` — decides allow / deny / ask per tool call |
 | Permission mode | 权限模式 | `READ_ONLY` / `WORKSPACE_WRITE` / `FULL_ACCESS` / `PLAN` presets |
 | Memory | 记忆 | Long-term notes in Markdown files (one for the user, one per project), and session summaries |
-| Memory scope | 记忆作用域 | `project` (inside `working_directory`) vs `user` (`~/.agentao/`) |
+| Memory scope | 记忆作用域 | `project` (one file per project root) vs `user` (`user.md`, shared by every project); both under the memory root, by default `~/.agentao/memory/` |
 | MCP | MCP / Model Context Protocol | Third-party tool server protocol (stdio / Streamable HTTP / SSE) |
 | Sandbox | 沙箱 | macOS `sandbox-exec` profile wrapping the shell tool |
 | Skill activation | 激活技能 | Turning a skill on for the current agent so its prompt text is injected |

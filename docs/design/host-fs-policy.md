@@ -151,7 +151,10 @@ This changes (a)'s contract, so state it explicitly. Two options:
   neither protect nor break those under any semantics. (This corrects a tempting misread: declaring
   `writable=[share, tasks]` does **not** endanger the guest's `.agentao/` persistence. The thing a
   *replace* allow-list would have broken is the guest writing scratch files into its cwd via
-  `write_file` — and augment semantics keeps that working.)
+  `write_file` — and augment semantics keeps that working.) *Since 0.6.0:* session summaries go to
+  a JSONL file, not `memory.db`, still outside the chokepoint. Long-term memory is Markdown that the
+  model writes with `write_file` / `replace`, which allow exactly those two paths outside the
+  workspace (`file-based-memory.md` §4.2), so an `fs_policy` has to keep that exception.
 
 **Deliberate: augment is unconditional — there is no cwd-internal allow-list mode.** cwd is
 writable-by-default and `immutable` carves read-only subpaths out of it (deny-list posture). Why

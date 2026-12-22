@@ -85,7 +85,7 @@ Neither takes an argument. Since 0.5.17, any other argument (`/clear just the co
 When to use:
 - The current task is done; you don't want its context bleeding into the next one
 - Token usage is climbing (see `/context` in [7. Context & Status](./7-context-status))
-- You changed your mind and want a clean slate; use `/new` if you want to preserve long-term memory
+- You changed your mind and want a clean slate; use `/new` if you want to keep the project's session summaries too
 
 To resume or delete a saved session, use `/sessions` — see [11. Sessions, Agents & Tasks](./11-sessions-agents).
 
@@ -95,7 +95,7 @@ To resume or delete a saved session, use `/sessions` — see [11. Sessions, Agen
 > /exit
 ```
 
-Both do the same thing: flush any in-flight work, close MCP / ACP subprocesses, persist memory, and return to your shell. **Don't `Ctrl+C` to leave** — that bypasses cleanup and can leave child processes around. Save `Ctrl+C` for *cancelling the current turn* (the agent stops, the REPL stays open).
+Both do the same thing: flush any in-flight work, close MCP / ACP subprocesses, save the session, and return to your shell. **Don't `Ctrl+C` to leave** — that bypasses cleanup and can leave child processes around. Save `Ctrl+C` for *cancelling the current turn* (the agent stops, the REPL stays open).
 
 ## Pitfalls on day one
 
