@@ -46,9 +46,8 @@ def test_build_sections_contains_stable_prefix_keys():
     expected_stable = {
         "identity",
         "reliability",
-        "task_classification",
+        "task_quality_standards",
         "execution_protocol",
-        "completion_standard",
         "untrusted_input",
         "operational_guidelines",
     }
@@ -65,9 +64,8 @@ def test_build_sections_preserves_documented_order():
     stable_order = [
         "identity",
         "reliability",
-        "task_classification",
+        "task_quality_standards",
         "execution_protocol",
-        "completion_standard",
         "untrusted_input",
         "operational_guidelines",
     ]

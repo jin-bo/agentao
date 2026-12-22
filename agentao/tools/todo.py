@@ -28,11 +28,11 @@ class TodoWriteTool(Tool):
     @property
     def description(self) -> str:
         return (
-            "Replace the task list for this session. Use this tool at the start of "
-            "a task with several steps. Update each status as you work: pending, then "
-            "in_progress, then completed. Always send the complete task list, because "
-            "each call replaces the previous list. Do not use this tool for a request "
-            "with one simple step."
+            "Replace the task list for this session. Use this tool when a task list "
+            "helps you control long or complex work. Also use it when the user asks for "
+            "a task list. Keep each status accurate: pending, then in_progress, then "
+            "completed. Always send the complete task list, because each call replaces "
+            "the previous list."
         )
 
     @property

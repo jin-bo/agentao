@@ -57,9 +57,8 @@ def _seed_project_skill(name="probe-skill"):
 STABLE_PREFIX_MARKERS = [
     "You are Agentao",                    # Identity
     "=== Reliability Principles ===",
-    "=== Task Classification ===",
+    "=== Task Quality Standards ===",
     "=== Execution Protocol ===",
-    "=== Completion Standard ===",
     "=== Untrusted Input Boundary ===",
     "=== Operational Guidelines ===",
 ]
@@ -86,8 +85,8 @@ def test_stable_prefix_order_full():
     assert mem_idx > last, (
         f"<memory-stable> (pos {mem_idx}) must close the stable prefix after Operational Guidelines (pos {last})"
     )
-    print("✅ Stable prefix order: Identity → Reliability → Task Classification → Execution Protocol → "
-          "Completion Standard → Untrusted Input → Operational Guidelines → <memory-stable>")
+    print("✅ Stable prefix order: Identity → Reliability → Task Quality Standards → Execution Protocol → "
+          "Untrusted Input → Operational Guidelines → <memory-stable>")
 
 
 def test_the_volatile_blocks_are_not_in_the_system_message():
@@ -326,21 +325,41 @@ def test_tool_names_in_prompt_are_real():
 # Non-regression: plan-mode behavior preserved
 # ---------------------------------------------------------------------------
 
-def test_completion_standard_present_in_normal_mode():
-    """Completion Standard appears in normal mode."""
+def test_prompt_does_not_force_a_fixed_process():
+    """The domain standards combine, and the task list and re-checks are judgment
+    calls: no forced classification, no fixed todo count, no per-step re-check."""
+    prompt = _make_agent()._build_system_prompt()
+    standards = prompt.split("=== Task Quality Standards ===", 1)[1].split("===", 1)[0]
+    assert "Apply the standard for each domain that the task includes." in standards
+    for domain in ("Research", "Data analysis", "Project orchestration", "Coding"):
+        assert f"- {domain}: " in standards
+    assert "Check the result against the user's requirements." in prompt
+    assert "Report each important item that you did not check" in prompt
+    for old in ("name the dominant domain", "2-6 concrete steps", "calculate the statistic again"):
+        assert old not in prompt
+
+
+def test_todo_guidance_agrees_in_all_three_places():
+    """The protocol step, the tool description and the reminder all drive
+    ``todo_write``: a rule changed in one only leaves the others asking for it."""
     agent = _make_agent()
-    prompt = agent._build_system_prompt()
-    assert "=== Completion Standard ===" in prompt
-    print("✅ Completion Standard present in normal mode")
+    rule = (
+        "when a task list helps you control long or complex work. "
+        "Also use it when the user asks for a task list."
+    )
+    assert f"Use todo_write {rule}" in agent._build_system_prompt()
+    assert f"Use this tool {rule}" in agent.todo_tool.description
+    agent.todo_tool.execute(todos=[{"content": "a", "status": "pending"}])
+    assert "Use todo_write to keep each status accurate." in agent._build_volatile_tail()
 
 
-def test_task_classification_present_in_plan_mode():
+def test_task_quality_standards_present_in_plan_mode():
     """New stable sections are not suppressed by plan mode."""
     agent = _make_agent()
     agent._plan_session.phase = PlanPhase.ACTIVE
     prompt = agent._build_system_prompt()
     for marker in (
-        "=== Task Classification ===",
+        "=== Task Quality Standards ===",
         "=== Execution Protocol ===",
         "=== Untrusted Input Boundary ===",
     ):
@@ -365,8 +384,9 @@ if __name__ == "__main__":
         test_tool_result_summarization_clause,
         test_failure_retry_discipline_clause,
         test_tool_names_in_prompt_are_real,
-        test_completion_standard_present_in_normal_mode,
-        test_task_classification_present_in_plan_mode,
+        test_prompt_does_not_force_a_fixed_process,
+        test_todo_guidance_agrees_in_all_three_places,
+        test_task_quality_standards_present_in_plan_mode,
     ]
     passed = 0
     for t in tests:

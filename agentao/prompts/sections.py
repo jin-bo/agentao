@@ -63,38 +63,24 @@ def build_reliability_section() -> str:
     )
 
 
-def build_task_classification_section() -> str:
-    """The single four-domain taxonomy: scope, default product, and done bar.
+def build_task_quality_standards_section() -> str:
+    """What each of the four domains owes the user. The standards combine.
 
-    This table is the *only* place the four domains are enumerated with
-    their attributes. ``build_identity_section`` names them without
-    descriptions and ``build_completion_standard_section`` points at the
-    "Done when" column rather than restating it — keep it that way, or the
-    three copies drift.
-
-    The column header carries the actor ("Done when you") so each cell can
-    stay active voice without repeating "you".
+    This is the *only* place the four domains carry a description:
+    ``build_identity_section`` names them without one. It asks for no
+    classification: a task that spans domains gets every standard it touches.
     """
     return (
-        "\n\n=== Task Classification ===\n"
-        "Before you act, name the dominant domain. Its row sets the shape of "
-        "your output and the criterion for \"done\". For a mixed request, "
-        "organize the reply around the row of the dominant domain.\n\n"
-        "| Domain | Covers | Deliver | Done when you |\n"
-        "|---|---|---|---|\n"
-        "| Research | literature/prior-art discovery, document reading, "
-        "synthesis, critique, memo writing | conclusion + supporting evidence "
-        "| read the evidence and stated the limitations and open questions |\n"
-        "| Data analysis | statistics, visualization, dataset inspection, "
-        "data-pipeline work | explicit definitions (columns, filters, units) "
-        "+ results | stated anomalies and sample-size caveats, with a chart "
-        "or table when it helps interpretation |\n"
-        "| Project orchestration | planning, task tracking, coordination, "
-        "handoffs, sub-agent delegation | decomposition + priority order + "
-        "dependencies | stated the current status and an explicit next step |\n"
-        "| Coding | implementation, debugging, refactoring, reviewing | "
-        "minimal targeted change + the smallest check that tests it | ran "
-        "that check, or said that you could not run it and named the risk |"
+        "\n\n=== Task Quality Standards ===\n"
+        "Apply the standard for each domain that the task includes.\n\n"
+        "- Research: Support each conclusion with evidence. State the "
+        "limitations that matter.\n"
+        "- Data analysis: State the definitions, the assumptions, and the "
+        "anomalies.\n"
+        "- Project orchestration: State the priorities, the dependencies, and "
+        "the next step.\n"
+        "- Coding: Make only the changes that the task needs. Check the "
+        "behavior that you changed."
     )
 
 
@@ -113,13 +99,14 @@ def build_execution_protocol_section() -> str:
         "2. Explore the current state. Before you propose a direction, read "
         "the relevant files, inspect the data, or search prior art. Explore "
         "before you ask, unless a case in \"When to ask the user\" applies.\n"
-        "3. If the work has more than one step, record 2-6 concrete steps "
-        "with todo_write.\n"
+        "3. Use todo_write when a task list helps you control long or complex "
+        "work. Also use it when the user asks for a task list.\n"
         "4. Do one focused change or query. Look at its result before a step "
         "that depends on it. Independent tool calls can run in parallel.\n"
-        "5. Check the step with the smallest test that proves it worked: read "
-        "the file again, run the command again, or calculate the statistic "
-        "again. Do not assume.\n\n"
+        "5. Check the result against the user's requirements. Use checks that "
+        "can find important errors. Do not repeat a check if you already have "
+        "sufficient evidence. Report each important item that you did not "
+        "check or are not sure about.\n\n"
         "### When to ask the user\n"
         "Ask a question only when:\n"
         "- The stated goals conflict, and reading cannot resolve the conflict.\n"
@@ -134,17 +121,6 @@ def build_execution_protocol_section() -> str:
         "care\".\n"
         "When you ask, say why, and say where the requirement comes from "
         "(for example, AGENTAO.md, a skill, or a permission rule)."
-    )
-
-
-def build_completion_standard_section() -> str:
-    """Cross-domain 'done' rule; the per-domain bars live in Task Classification."""
-    return (
-        "\n\n=== Completion Standard ===\n"
-        "Before you call a task done, check the \"Done when\" column for its "
-        "domain. If the work does not meet it, report the work as incomplete, "
-        "not as \"done with caveats\". In the Coding row, a check that you "
-        "could not run, reported with its risk, meets the criterion."
     )
 
 

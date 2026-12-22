@@ -21,6 +21,12 @@ _Targeting 0.6.0. Add entries under the relevant heading as work lands._
 
 ### Changed
 
+- **The system prompt no longer fixes the process for every task.**
+  - The model no longer has to name one dominant domain. "Task Classification" is now "Task Quality Standards": one standard per domain, combined when a task spans several. "Completion Standard" is removed.
+  - A `todo_write` list is for long or complex work, or when the user asks for one, not for every task with more than one step. The tool description and the task-list reminder agree. Expect fewer checklists in clients that show them; to have one on every task, say so in `AGENTAO.md`.
+  - The model checks the result against the user's requirements, and does not repeat a check that has sufficient evidence.
+  - In a comparison on 8 small tasks, all runs passed before and after. One model made about 25% fewer requests, the other showed no measurable change (`docs/design/system-prompt-profile.md`, Appendix A change log).
+  - In `agentao.prompts`, `build_task_classification_section` is now `build_task_quality_standards_section`, and `build_completion_standard_section` is removed. The `prompt_sections` diagnostic keys change the same way.
 - **The cross-session summary tail is redacted** with `secret_scan.redact` before its last 800 characters are taken.
 - **Session summaries are stored in a project JSONL file, not in `.agentao/memory.db`** (design `docs/design/file-based-memory.md` §4.7).
   - `build_from_environment()` (the CLI, `agentao run` and ACP) appends one line per successful compaction to `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`. Sessions started anywhere in the project share it.
