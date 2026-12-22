@@ -220,6 +220,9 @@ class RunSpec(BaseModel):
     #: (``agentao/llm/thinking.py``).
     thinking: Optional[str] = None
     replay: Optional[bool] = None
+    #: ``False`` turns long-term memory off for the run: no memory files, and
+    #: session summaries neither read nor saved. Omitted or ``True``: on.
+    memory: Optional[bool] = None
     output: Optional[RunOutputOptions] = None
     instructions: Optional[str] = None
     parameters: Optional[List[RunParameter]] = None

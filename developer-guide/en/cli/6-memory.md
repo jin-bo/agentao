@@ -39,6 +39,8 @@ One block, `<memory-stable>`, at the end of the system prompt:
 
 Strings that look like credentials are redacted in the prompt. The file itself keeps them.
 
+To run `agentao run` without memory, pass [`--no-memory`](./12-non-interactive#long-term-memory-memory-no-memory).
+
 ## `/memory`: show the files
 
 ```text

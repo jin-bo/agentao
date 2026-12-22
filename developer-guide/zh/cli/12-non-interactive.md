@@ -90,6 +90,7 @@ skills: [string]               # 在自动发现的激活 skills 之上追加
 thinking: string               # 思考深度（0.5.15）：minimal | low | medium
                                # | high、模型接受的其他档位，或 "off"
 replay: boolean                # 这次 run 启用 ReplayManager
+memory: boolean                # 默认 true；false 表示不用长期记忆（0.6.1）
 output:
   format: text | json
 ```
@@ -109,6 +110,14 @@ CLI flag 只在用户**显式**提供时才覆盖 spec 值，argparse 默认值�
 | `openai-responses` | `reasoning.effort` | 同 `openai-completions` |
 
 `off` 移除显式设置的档位（例如 `LLM_EXTRA_BODY` 设置的），恢复 provider 的默认行为。它不承诺关闭模型的推理：默认就推理的模型仍会推理。请加引号写成 `thinking: "off"`。YAML 会把裸写的 `off`、`false`、`no` 读成布尔值 `false`，spec 也把它当作 `off`。`true` 和数字会被拒绝（退出码 `2`）。加了引号的 `"false"`、`"no"` 仍是字符串，会作为档位发送。多于一个词以退出码 `2` 失败。宿主的 LLM client 没有可写入的 `extra_body` dict 时，以退出码 `1` 失败（`runtime_error`）。结果 envelope 里的 `thinking` 给出该线路读取的字段里的档位（其他线路遗留的 `reasoning_effort` 不算），无论它来自 `thinking` 还是 `LLM_EXTRA_BODY`。它不保证请求里没有另一条线路的字段：宿主在 `LLM_EXTRA_BODY` 里设置的字段会原样发送。没有设置档位时不输出该字段。没有自动恢复：模型拒绝该档位时，每个请求都会失败。其他 provider 字段仍通过 `LLM_EXTRA_BODY` 发送。
+
+#### 长期记忆（`memory`、`--no-memory`）
+
+运行和交互式会话一样使用[长期记忆](./6-memory)。在每种权限模式下，记忆文件和之前会话的摘要都在 system prompt 里。在 `workspace-write` 下，模型写记忆文件不需要批准；压缩成功时还会为以后的会话保存一条摘要。
+
+如果批处理步骤不能依赖之前的运行，请传 `--no-memory`，或在 spec 里写 `memory: false`（0.6.1）。flag 优先于 spec。这时运行既不读取也不保存记忆文件和会话摘要，prompt 里不提它们，也没有规则允许写入它们。
+
+它只关闭记忆。其他用户级配置（skill、插件、`mcp.json`、`permissions.json`、`~/.env`）仍然生效。它也不是沙箱：权限规则允许的 shell 命令仍能访问这些文件。`agentao -p` 没有这个 flag，请用 `agentao run --no-memory --prompt "..."`。
 
 #### 交互策略（`interaction_policy`、`--interaction-policy`）
 

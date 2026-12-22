@@ -11,6 +11,8 @@ _Targeting 0.6.1. Add entries under the relevant heading as work lands._
 
 ### Added
 
+- **`agentao run --no-memory`, and `memory: false` in the run spec** (#800). The run neither reads nor saves the long-term memory files or session summaries, and its system prompt does not mention them. Without it nothing changes: memory stays on. Until now only a Python host could turn memory off (`memory_dir=None`).
+
 ### Changed
 
 ### Fixed
