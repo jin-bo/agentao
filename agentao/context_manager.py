@@ -1582,7 +1582,7 @@ class ContextManager:
         # run, whose only user message is that request, would otherwise see no
         # request at all.
         try:
-            summary_input = self._format_for_summary(to_summarize)
+            summary_input = self._format_for_summary(to_summarize, reason=reason)
         except Exception as exc:
             # Transcript assembly used to sit inside ``_summarize_messages``'s
             # ``try``, so a history entry it could not render (a non-dict, a
@@ -1679,7 +1679,7 @@ class ContextManager:
             if images:
                 text += f"\n[{images} attachment(s) of this request were not kept.]"
 
-        text = self._clip_ends_to_token_budget(text, self._summary_input_budget())
+        text = self._clip_ends_to_token_budget(text, self._summary_body_allowance())
         return {"role": "user", "content": KEPT_REQUEST_NOTE + text}
 
     def commit_compaction(
@@ -2220,7 +2220,7 @@ class ContextManager:
         summary: Optional[str] = None
 
         if decide is not None:
-            max_summary_tokens = self._summary_input_budget() // 2
+            max_summary_tokens = self._summary_body_allowance() // 2
             ctx = CompactionDecisionContext(
                 trigger=trigger,
                 kind=kind,
@@ -2229,7 +2229,7 @@ class ContextManager:
                 messages_to_summarize=len(prep.to_summarize),
                 messages_to_keep=len(prep.to_keep),
                 recently_read_files=tuple(prep.recently_read),
-                summary_input_budget=self._summary_input_budget(),
+                summary_input_budget=self._summary_input_budget(reason),
                 max_summary_tokens=max_summary_tokens,
                 can_provide_summary=True,
                 tool_results_to_clip=None,
@@ -2411,7 +2411,10 @@ class ContextManager:
     # keyed on content: a result carrying a failure is what the prompt actually
     # wants quoted, and failures are cheap — 23 of 167 measured results, 3% of
     # the bytes.
-    _TOOL_RESULT_TRUNCATION = 1_000
+    #
+    # 2_000 since 0.6.0. At 1_000, an instruction file or a report of 1,300 to
+    # 2,000 characters lost its end in every summary.
+    _TOOL_RESULT_TRUNCATION = 2_000
     # Strictly above ``MICROCOMPACT_TOOL_LIMIT`` plus the notice line
     # microcompaction leaves behind (~3_050 chars worst case), and that margin
     # is the point, not slack. ``compress_messages`` microcompacts the whole
@@ -2433,8 +2436,22 @@ class ContextManager:
     # improvement into a compaction outage. Budget is spent newest-first, so
     # what a long window loses is its oldest end rather than the tail of every
     # single message.
-    _SUMMARY_INPUT_BUDGET_RATIO = 0.10
+    #
+    # Half of the window, up to a fixed cap: at a tenth, a 40K window gave the
+    # summarizer 4,000 tokens of a 32,000-token history. The first messages go
+    # first, and those are often the instructions the work follows. The cap
+    # limits the cost on a large window. A window whose tenth is above the cap
+    # keeps the tenth. See :meth:`_summary_input_budget`.
+    _SUMMARY_INPUT_BUDGET_RATIO = 0.50
+    _SUMMARY_INPUT_BUDGET_CAP = 32_000  # tokens
+    # The allowance for text that goes into history *after* a compaction: the
+    # kept request, and half of it for a host's summary. It does not grow with
+    # the budget above, or a compaction would leave more history behind.
+    _SUMMARY_BODY_RATIO = 0.10
     _SUMMARY_INPUT_BUDGET_FLOOR = 2_000  # tokens
+    # Who made the cut. Without it, the summary records the cut as a limit of
+    # the tool, and the model reads the same file again in small parts.
+    _SUMMARY_CLIP_NOTE = "omitted from this copy for the summary; the tool returned them"
     _TOKEN_CLIP_PASSES = 8
 
     # A tool result is "high value" when it reports a failure — that is the
@@ -2444,7 +2461,7 @@ class ContextManager:
     # column 0, a non-zero exit, a runner's FAILED/ERROR column) rather than on
     # bare words. A bare-word scan is not the cheap over-approximation it looks
     # like: over-tiering does not cost "a few hundred characters", it costs a
-    # 4x share of the transcript budget below, and that budget is spent
+    # 2x share of the transcript budget below, and that budget is spent
     # newest-first — so every mis-tiered success evicts *older* messages
     # wholesale. Measured on this repo, ``traceback|exception|\berror\b|…``
     # matched **169 of 272** source files, i.e. two thirds of ordinary
@@ -2519,7 +2536,13 @@ class ContextManager:
         "supersedes it: carry forward everything from it that is still true, "
         "fold in what the transcript adds or changes, and drop nothing that is "
         "still relevant. The previous summary is the only record of that "
-        "earlier history — anything you omit is gone."
+        "earlier history — anything you omit is gone.\n\n"
+        "The transcript is a shortened copy of the conversation. A notice such as "
+        "[… 1,200 chars omitted from this copy for the summary …] or "
+        "[… 12 earlier message(s) omitted …] shows where text was removed to make "
+        "this copy smaller. The assistant received the full text. Do not record "
+        "such a cut as a tool limit or as an incomplete read. If the next step "
+        "needs the missing text, name the file to read again."
     )
 
     def _summarize_messages(self, messages: List[Dict[str, Any]]) -> str:
@@ -2659,7 +2682,9 @@ class ContextManager:
         head, closed, _ = body.rpartition("</summary>")
         return (head if closed else body).strip()
 
-    def _format_for_summary(self, messages: List[Dict[str, Any]]) -> str:
+    def _format_for_summary(
+        self, messages: List[Dict[str, Any]], *, reason: Optional[str] = None,
+    ) -> str:
         """Format messages as readable text for the summarization prompt.
 
         Each message renders to a *block* of lines (content and/or tool-call
@@ -2736,7 +2761,7 @@ class ContextManager:
                 # skill's body, not a request (#552).
                 origin_index = len(blocks) - 1
 
-        total = self._summary_input_budget()
+        total = self._summary_input_budget(reason)
         carry_section, carry_cost = self._render_carry_summary(carry_text, total // 2)
         live_budget = total - carry_cost
 
@@ -2882,9 +2907,14 @@ class ContextManager:
         :meth:`_clip_args` already documents one layer down: the summarizer
         cannot tell a clipped result from a complete one, so it quotes the
         amputated path or command as if it were the whole thing.
+
+        The notice also says that the cut is only in this copy. Not on a result
+        that an earlier clip already shortened: its count includes text that
+        the model may not have.
         """
         if len(text) <= cls._TOOL_RESULT_TRUNCATION:
             return text
+        note = "omitted" if cls._prior_omissions(text) else cls._SUMMARY_CLIP_NOTE
         if not cls._FAILURE_MARKERS.search(text):
             # Head-only: a success's useful part is its opening, and the two
             # disjoint fragments a head+tail split leaves read worse here.
@@ -2900,15 +2930,31 @@ class ContextManager:
                 + cls._prior_omissions(text)
                 - cls._prior_omissions(kept)
             )
-            return kept + f"\n[… {omitted:,} chars omitted …]"
-        return cls._head_tail_clip(text, cls._ERROR_RESULT_TRUNCATION)
+            return kept + f"\n[… {omitted:,} chars {note} …]"
+        return cls._head_tail_clip(text, cls._ERROR_RESULT_TRUNCATION, note=note)
 
-    def _summary_input_budget(self) -> int:
-        """Token ceiling for the assembled summary transcript."""
+    def _summary_body_allowance(self) -> int:
+        """Token ceiling for text a compaction puts back into history."""
         return max(
             self._SUMMARY_INPUT_BUDGET_FLOOR,
-            int(self.effective_max_tokens * self._SUMMARY_INPUT_BUDGET_RATIO),
+            int(self.effective_max_tokens * self._SUMMARY_BODY_RATIO),
         )
+
+    def _summary_input_budget(self, reason: Optional[str] = None) -> int:
+        """Token ceiling for the assembled summary transcript.
+
+        Never below :meth:`_summary_body_allowance`, and equal to it on
+        ``api_overflow``. There the provider refused a request for its length,
+        so its window can be smaller than the one configured, and a transcript
+        of half the configured window could be refused as well.
+        """
+        allowance = self._summary_body_allowance()
+        if reason == "api_overflow":
+            return allowance
+        return max(allowance, min(
+            self._SUMMARY_INPUT_BUDGET_CAP,
+            int(self.effective_max_tokens * self._SUMMARY_INPUT_BUDGET_RATIO),
+        ))
 
     def _block_cost(self, block: List[str]) -> int:
         """Estimated token cost of one rendered message block.

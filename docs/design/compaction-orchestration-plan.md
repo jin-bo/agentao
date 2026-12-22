@@ -782,7 +782,8 @@ handing over the text is an invitation to mutate it, which the top of this secti
 A host that genuinely needs the text reads `agent.messages` — its existing channel, with its existing
 consequences.
 
-**Budget and validation for a host summary.** `max_summary_tokens = _summary_input_budget() // 2`,
+**Budget and validation for a host summary.** `max_summary_tokens = _summary_body_allowance() // 2`
+(a tenth of the window, halved; until 0.6.0 this was also the summary input budget). It is at most
 the same half `_clip_carry_summary` gives the carried summary today (`:983-993`), for the same
 reason: this text comes back as `<previous-summary>` in the next summarization input, and past half
 it starves the live tail. Reject four shapes before committing: empty string, non-`str`, over
@@ -998,8 +999,8 @@ either. The three plans:
 | `messages_to_summarize` | `0` (nothing is summarized) | `len(to_summarize)` | `0` |
 | `messages_to_keep` | `len(messages)` (nothing dropped, only shortened) | `len(to_keep)` | the **effective** kept count — see the note below |
 | `recently_read_files` | `()` | the result from `:574` | `()` |
-| `summary_input_budget` | `None` | `_summary_input_budget()` | `None` |
-| `max_summary_tokens` | `None` | half the budget | `None` |
+| `summary_input_budget` | `None` | `_summary_input_budget(reason)` | `None` |
+| `max_summary_tokens` | `None` | half of `_summary_body_allowance()` | `None` |
 | `can_provide_summary` | `False` | `True` | `False` |
 | `tool_results_to_clip` | `len(targets)` | `None` | `None` |
 

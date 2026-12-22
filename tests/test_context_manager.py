@@ -878,7 +878,7 @@ def test_every_clip_tier_marks_the_cut():
     cm = _cm()
     plain = cm._clip_tool_result("x" * 50_000)
     failing = cm._clip_tool_result("Traceback (most recent call last):\n" + "x" * 50_000)
-    assert "49,000 chars omitted" in plain
+    assert "48,000 chars omitted" in plain
     assert "chars omitted" in failing
 
 
@@ -907,7 +907,7 @@ def test_a_microcompacted_failure_passes_through_the_summary_clip_untouched():
 
 
 def test_failure_markers_do_not_fire_on_ordinary_source_code():
-    """Over-tiering is not free: it takes a 4x share of a budget spent
+    """Over-tiering is not free: it takes a 2x share of a budget spent
     newest-first, so each mis-tiered success evicts *older* messages whole.
 
     The bare-word scan this replaced (``traceback|exception|\\berror\\b|…``)
@@ -1016,7 +1016,7 @@ def test_a_single_oversized_message_still_produces_a_transcript():
     characters cost ~2_600 — the first input that actually reaches the branch.
     """
     from agentao.context_manager import _heuristic_token_count
-    cm = _cm(max_tokens=20_000)          # budget == the 2_000-token floor
+    cm = _cm(max_tokens=4_000)           # budget == the 2_000-token floor
     msgs = [{"role": "user", "content": "严重错误：无法打开该文件。" * 500}]
     out = cm._format_for_summary(msgs)
     assert _heuristic_token_count(out) > cm._summary_input_budget(), (
@@ -1139,9 +1139,9 @@ def test_compress_does_not_microcompact_the_half_it_is_about_to_discard():
 
     real_format = cm._format_for_summary
 
-    def _capture(window):
+    def _capture(window, **kwargs):
         summarized["raw"] = "".join(str(x.get("content", "")) for x in window)
-        return real_format(window)
+        return real_format(window, **kwargs)
 
     # ``prepare_compaction`` assembles the summarizer's input by running
     # ``_format_for_summary`` over the to-summarize window; spy there so the
