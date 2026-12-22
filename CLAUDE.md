@@ -179,6 +179,11 @@ Design: `docs/design/compaction-orchestration-plan.md`. Six entry points hand of
 - `manual_cli` and `api_overflow` run as half-open probes (`_PROBE_REASONS`). A success or `clear_history()` closes the breaker.
 - The public entry is `Agentao.compact()`.
 
+**What counts as a summary** (`_summarize_formatted`, `_format_summary`):
+- A response with tool calls, or with only an unfinished `<analysis>`, is no summary. It takes the empty-summary failure path.
+- The body can quote `<summary>`, `</summary>` and `SUMMARY_END_MARKER`. An opening tag starts the body only where it opens a line, or where the response ends with the closing tag. Take the last closing tag, and split a carried summary at the **last** marker.
+- A summary cut off at the token limit is refused, except on `api_overflow`. There it carries `SUMMARY_TRUNCATED_NOTE` and is not saved to `summary_store`. Pass that as `commit_compaction(truncated=)`, never read `last_summary_truncated` there: it outlives a compaction and would mark a host's summary.
+
 **Events:** `skipped` emits nothing. `CONTEXT_COMPRESSED` fires only on `success`. `COMPACTION_SETTLED` fires on `success | cancelled | failed`.
 
 **Turn cancel:**
@@ -206,7 +211,7 @@ Design: `docs/design/compaction-orchestration-plan.md`. Six entry points hand of
 
 **A cut with nothing to shed** (#623, `_nothing_to_shed`): when the older half holds only what an earlier compaction wrote, or only a request whose copy costs as much, `prepare_compaction` returns `skipped` / `nothing_to_shed`. This is not a failure, because history changes once the model replies.
 
-**A cut that sheds too little** (#629, `_too_little_to_shed`): a full compaction that would shed less than `MIN_SHED_RATIO` (10%) of history returns `skipped` / `too_little_to_shed`, before any summarizer call. The size usually sits in a kept batch the model has not read. Shed is the summarized half less what comes straight back (the kept request, scaffolding, skill state notes), plus what clipping takes out of the kept window. `api_overflow` is exempt, because commit clips the unread results too.
+**A cut that sheds too little** (#629, `_too_little_to_shed`): a full compaction that would shed less than `MIN_SHED_RATIO` (10%) of history returns `skipped` / `too_little_to_shed`, before any summarizer call. The size usually sits in a kept batch the model has not read. Shed is the summarized half less what comes straight back (the kept request, scaffolding, skill state notes), plus what clipping takes out of the kept window. `api_overflow` is exempt, because commit clips the unread results too. A summarized half that holds an image is exempt as well: images count as zero tokens, so the estimate cannot see what removing one saves. The image of the request in progress does not count: its kept copy is text only. A summary can also cost more than it sheds; the outcome is still `success` (§3.2 of `docs/design/compaction-recovery-and-continuity.md`).
 
 **The last rung is not a plain tail slice. Do not simplify it back to one.**
 - `_minimal_history_start` repairs the boundary, so the window never opens on a `role: "tool"` message.
@@ -265,7 +270,7 @@ Long-term memory is Markdown files. `MemoryManager` (`agentao/memory/manager.py`
 | What | Path |
 |---|---|
 | Memory files (`memory/files.py`) | `~/.agentao/memory/user.md`, `.../projects/<name>-<hash12>.md` |
-| Session summaries (`memory/summaries.py`) | `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`, one JSON line per successful compaction |
+| Session summaries (`memory/summaries.py`) | `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`, one JSON line per successful compaction, except a truncated summary or one made from MCP skill content |
 
 - Session summaries: `MemoryManager.summary_store`, picked by `memory/summaries.py::default_summary_store`: project JSONL under the memory root with the default `filesystem` or exactly `LocalFileSystem`, else in memory; no memory root (bare `Agentao(...)` without `memory_dir=`) keeps them in memory; a host `memory_manager=` keeps them in its own store. The tail is read once per session (`_tail_cache`), replay reads `last_saved_summary`; `archive_session()` reads no store. Design: `docs/design/file-based-memory.md` §4.7.
 - Memory files (`memory_dir=`, design §4.1–§4.3): off for a bare `Agentao(...)`; the factory turns them on at `~/.agentao/memory/` unless the host passed `memory_manager=` or a non-default `filesystem=` (`memory/summaries.py::is_default_filesystem`, the one check).

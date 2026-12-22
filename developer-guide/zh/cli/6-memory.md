@@ -123,7 +123,7 @@ cp -R ~/.agentao/memory ~/agentao-memory-backup
 ### 会话摘要不见了
 
 - 只有一次完整压缩**成功**时才会写摘要。短会话根本不压缩，自然没有摘要。
-- 在 token 上限处被截断的摘要不会被采用：这次压缩以 `summary_truncated` 失败，历史保持原样。它和空摘要一样计入熔断器。例外是 API 报上下文溢出后的那次压缩：这时会保留被截断的摘要，并在 `agentao.log` 记一条 warning，因为下一步根本不保留摘要。
+- 在 token 上限处被截断的摘要不会被采用：这次压缩以 `summary_truncated` 失败，历史保持原样。它和空摘要一样计入熔断器。例外是 API 报上下文溢出后的那次压缩：如果响应里已有摘要正文，就保留它，注明不完整，并在 `agentao.log` 记一条 warning，因为最后一步根本不保留摘要。这样的摘要只供当前会话使用，不会保存给以后的会话。
 - 自动压缩连续失败三次后，熔断器会暂停自动压缩。这时 `/context` 显示 `Compact breaker: open (3/3 consecutive failures, last: …)`。跑一次 `/compact`：它以探针身份运行，成功即复位熔断器。`/clear` 同样会复位。
 - 压缩也可能被有意**取消**：`PreCompact` 命令钩子返回 `{"hookSpecificOutput": {"compactionDecision": "cancel"}}`，或宿主的 `compaction_controller=` 返回取消。取消不计入熔断器，`/context` 里也看不到，去 `agentao.log` 里找 `Compaction cancelled:`。
 - `/clear` 和 `/memory clear` 会删掉**所有**会话的摘要。`/new` 不删，以往会话的摘要照样进入 `<memory-stable>`。

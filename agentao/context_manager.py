@@ -248,6 +248,20 @@ def _is_tool_result(msg: Any) -> bool:
     return isinstance(msg, dict) and msg.get("role") == "tool"
 
 
+def _has_non_text_block(messages: List[Any]) -> bool:
+    """True when a message carries a content block that is not text (an image).
+
+    Such a block counts as zero tokens unless the host prices it, so a token
+    comparison cannot see what removing it saves.
+    """
+    return any(
+        isinstance(block, dict) and block.get("type") != "text"
+        for msg in messages
+        if isinstance(msg, dict) and isinstance(msg.get("content"), list)
+        for block in msg["content"]
+    )
+
+
 def _trailing_state_start(messages: List[Dict[str, Any]]) -> int:
     """Index where the trailing run of skill-state notes (#552) begins.
 
@@ -344,6 +358,9 @@ class ContextManager:
     MICROCOMPACT_TOOL_LIMIT = 3_000 # Max chars kept from any old tool result in microcompact
     MICROCOMPACT_PRESERVE_RECENT = 5  # Keep the most recent N tool results at full fidelity
     SUMMARY_END_MARKER = "--- END OF CONTEXT SUMMARY ---"  # Closes the summary block
+    SUMMARY_TRUNCATED_NOTE = (
+        "[This summary is incomplete: it was cut off at the token limit here.]"
+    )
 
     def __init__(self, llm_client, max_tokens: int = DEFAULT_MAX_TOKENS, memory_manager=None):  # Optional[MemoryManager]
         """Initialize ContextManager.
@@ -1535,8 +1552,22 @@ class ContextManager:
         kept_request = self._request_to_keep(to_summarize, to_keep)
         if self._nothing_to_shed(to_summarize, kept_request):
             return PrepareRejected("skipped", "nothing_to_shed", False)
-        if not clip_on_commit and self._too_little_to_shed(
-            messages, split_index, to_keep, kept_request,
+        # An image in the summarized half counts as zero tokens and does not come
+        # back, so the minimum would refuse a cut that sheds megabytes. Not the
+        # image of the request in progress: its copy is text only, so the turn
+        # would lose it for a cut that sheds next to nothing.
+        older = to_summarize
+        if kept_request is not None:
+            current = next(
+                i for i in reversed(range(len(older))) if is_user_request(older[i])
+            )
+            older = older[:current] + older[current + 1:]
+        if (
+            not clip_on_commit
+            and not _has_non_text_block(older)
+            and self._too_little_to_shed(
+                messages, split_index, to_keep, kept_request,
+            )
         ):
             return PrepareRejected("skipped", "too_little_to_shed", False)
 
@@ -1653,11 +1684,17 @@ class ContextManager:
         self,
         prep: "PreparedCompaction",
         summary: str,
+        *,
+        truncated: bool = False,
     ) -> List[Dict[str, Any]]:
         """The irreversible half: the summary write and the new message list.
 
         Everything here is reached only once a summary exists, so a
         cancelled or failed compaction leaves the store untouched.
+
+        ``truncated`` marks a summary that was cut off at the token limit and
+        kept because the API refused the request. It says so in history, and it
+        is not saved: a later session would read it as a complete record.
         """
         pre_tokens = prep.pre_tokens
 
@@ -1684,7 +1721,7 @@ class ContextManager:
                 mcp_origins.add("*")
 
         # --- Step 6: save session summary (MemoryManager.summary_store) ------
-        if self.memory_manager is not None and not mcp_origins:
+        if self.memory_manager is not None and not mcp_origins and not truncated:
             try:
                 self.memory_manager.save_session_summary(
                     summary=summary,
@@ -1710,6 +1747,7 @@ class ContextManager:
             "role": "system",
             "content": (
                 f"[Conversation Summary]\n{summary}\n"
+                + (f"{self.SUMMARY_TRUNCATED_NOTE}\n" if truncated else "")
                 + (f"{summary_marker(mcp_origins)}\n" if mcp_origins else "")
                 + f"{self.SUMMARY_END_MARKER}\n"
                 "(The above is historical context. Resume from the live messages "
@@ -1956,11 +1994,10 @@ class ContextManager:
 
         dropped = messages[:self._minimal_history_start(messages, keep_tail)]
         minimal_helps = self.minimal_history_would_help(messages, keep_tail=keep_tail)
-        if minimal_helps and self.image_token_estimator is None and any(
-            isinstance(block, dict) and block.get("type") != "text"
-            for msg in dropped
-            if isinstance(msg.get("content"), list)
-            for block in msg["content"]
+        if (
+            minimal_helps
+            and self.image_token_estimator is None
+            and _has_non_text_block(dropped)
         ):
             return False
         clip_shed = 0
@@ -2233,6 +2270,9 @@ class ContextManager:
                     except Exception:
                         pass
 
+        # Of this call only: ``last_summary_truncated`` outlives a compaction,
+        # and a host's summary must not inherit it.
+        truncated = False
         if summary is None:
             if cancellation_token is not None:
                 cancellation_token.check()
@@ -2242,6 +2282,7 @@ class ContextManager:
                 prep.summary_input, cancellation_token=cancellation_token,
                 accept_truncated=(reason == "api_overflow"),
             )
+            truncated = self.last_summary_truncated
 
         # Ahead of both the failure count and the commit, on either summary
         # source: the turn this compaction belongs to has been cancelled, so
@@ -2250,7 +2291,7 @@ class ContextManager:
             cancellation_token.check()
 
         if not summary:
-            _why = "summary_truncated" if self.last_summary_truncated else "summary_empty"
+            _why = "summary_truncated" if truncated else "summary_empty"
             internal_reason = (
                 f"{internal_reason}+{_why}" if internal_reason else _why
             )
@@ -2274,7 +2315,7 @@ class ContextManager:
                 detail=_compose_detail(internal_reason, decision_reason),
             )
 
-        result = self.commit_compaction(prep, summary)
+        result = self.commit_compaction(prep, summary, truncated=truncated)
         self.reset_compaction_circuit()  # a success closes the breaker
         return CompactionOutcome(
             status="success",
@@ -2494,9 +2535,13 @@ class ContextManager:
         up to a minute per wait — ends when the turn is cancelled.
 
         ``accept_truncated`` keeps a summary cut off at the token limit
-        instead of refusing it. API overflow passes it: the rung after a
-        failed full compaction is ``minimal_history``, which keeps no summary
-        at all, so a partial one still loses less.
+        instead of refusing it. API overflow passes it: the last rung,
+        ``minimal_history``, keeps no summary at all, so a partial one still
+        loses less. It must hold summary text: an unfinished ``<analysis>``
+        alone is refused there too.
+
+        A response with tool calls is refused even when it also has text. The
+        model was continuing the work, not summarizing it.
 
         Returns:
             Formatted summary text, or empty string on failure.
@@ -2522,15 +2567,27 @@ class ContextManager:
             _fr = getattr(response.choices[0], "finish_reason", None)
             if not _fr or not getattr(response, "finish_reason_reported", True):
                 self.last_summary_finish_reason_missing = True
+            # A list or tuple, not mere truth: a stand-in client answers any
+            # attribute.
+            message = response.choices[0].message
+            calls = getattr(message, "tool_calls", None)
+            if isinstance(calls, (list, tuple)) and calls:
+                try:
+                    self.llm_client.logger.warning(
+                        "Summarization refused: the model called a tool"
+                    )
+                except Exception:
+                    pass
+                return ""
+            summary = self._format_summary(message.content or "")
             # A summary cut off at the token limit is refused, not committed:
-            # it replaces history for good, so a half-written one (often still
-            # inside ``<analysis>``, which ``_format_summary`` then keeps as the
-            # whole summary) loses everything after the cut. Refused through the
+            # it replaces history for good, so a half-written one loses
+            # everything after the cut. Refused through the
             # empty-summary failure path, which history and the breaker
             # already handle. API overflow keeps it (``accept_truncated``).
             if isinstance(_fr, str) and _fr.strip().lower() in _LENGTH_FINISH_REASONS:
                 self.last_summary_truncated = True
-                if not accept_truncated:
+                if not accept_truncated or not summary:
                     try:
                         self.llm_client.logger.warning(
                             f"Summarization refused: output cut off at the token limit "
@@ -2547,8 +2604,7 @@ class ContextManager:
                     )
                 except Exception:
                     pass
-            raw = response.choices[0].message.content or ""
-            return self._format_summary(raw)
+            return summary
         except Exception as e:
             try:
                 self.llm_client.logger.warning(f"Summarization failed: {e}")
@@ -2558,14 +2614,32 @@ class ContextManager:
 
     @staticmethod
     def _format_summary(raw: str) -> str:
-        """Strip <analysis> block and unwrap <summary> tags."""
-        # Remove analysis scratchpad
+        """The summary body of a response, or an empty string if it has none.
+
+        The body can quote these tags, as a summary of work on this code does.
+        So finished analysis goes first, for a ``<summary>`` it mentions is not
+        the start of the body, and the body runs to the **last** closing tag, or
+        to the end when the output was cut off.
+
+        An analysis that never closed, or a summary written without the tags, can
+        mention ``<summary>`` too. So the tag starts the body only where it opens
+        a line, or where the response ends with the closing tag. Any other
+        mention is a quotation: a plain summary keeps the text before it, and an
+        unfinished analysis is no summary. Only a leading ``<analysis>`` counts,
+        for in plain prose that tag is a quotation as well.
+        """
         raw = re.sub(r"<analysis>.*?</analysis>", "", raw, flags=re.DOTALL).strip()
-        # Unwrap <summary>…</summary> if present
-        m = re.search(r"<summary>(.*?)</summary>", raw, re.DOTALL)
-        if m:
-            raw = m.group(1).strip()
-        return raw
+        start = re.search(r"^[ \t]*<summary>", raw, re.MULTILINE)
+        if start is None:
+            if raw.startswith("<analysis>"):
+                return ""
+            if raw.endswith("</summary>"):
+                start = re.search(r"<summary>", raw)
+        if start is None:
+            return raw
+        body = raw[start.end():]
+        head, closed, _ = body.rpartition("</summary>")
+        return (head if closed else body).strip()
 
     def _format_for_summary(self, messages: List[Dict[str, Any]]) -> str:
         """Format messages as readable text for the summarization prompt.
@@ -2600,7 +2674,9 @@ class ContextManager:
                 # so it doesn't accumulate when an old summary is re-summarized.
                 # Anchored on the summary prefix so an unrelated message that merely
                 # contains the marker substring is never truncated.
-                content = content.split(self.SUMMARY_END_MARKER)[0].rstrip()
+                # The last one: the framing comes after the body, and the body
+                # can quote the marker.
+                content = content.rsplit(self.SUMMARY_END_MARKER, 1)[0].rstrip()
                 is_carry = True
             if is_skill_state_message(msg):
                 # Only the first line (``Skill loaded: "<name>"``): the runtime

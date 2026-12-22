@@ -4,7 +4,7 @@ status: proposal
 
 # 长会话压缩后的恢复与上下文保留（0.6.0）
 
-2026-12-22 · 阶段 1 已在工作区实现，尚未发布。阶段 2、3 待实施 · [English](compaction-recovery-and-continuity.md)
+2026-12-22 · 阶段 1、2 已实现，尚未发布。阶段 3 待实施 · [English](compaction-recovery-and-continuity.md)
 
 **目标是让超窗请求有机会继续，同时尽量保留模型刚读到的内容。** 全量压缩先保留最近 5 条工具结果。只有明确超窗且常规恢复走不通时，才允许进一步裁剪。内置摘要只保留有效正文，截断摘要仅供当前会话使用。连续压缩时继承旧摘要的首尾和最近读取的文件路径。
 
@@ -69,15 +69,15 @@ status: proposal
 对[内置摘要正文](../../agentao/context_manager.py#L2560-L2568)按以下顺序处理。
 
 1. 先删除已闭合的 `<analysis>…</analysis>` 段并去掉首尾空白，避免把分析中提及的标签当成正文起点。
-2. 若剩余文本含 `<summary>`，取第一个起始标签之后、最后一个 `</summary>` 之前的内容。没有闭合标签时取到末尾。即使前面的分析段未闭合，也优先提取这段正文。
-3. 若无起始标签，仅当剩余文本以 `<analysis>` 开头时才将其视为未完成的分析并丢弃。保留纯文本中途引用该标签后的内容。最后去掉首尾空白并判空。
+2. 正文从第一个位于行首的 `<summary>` 开始。若没有，且响应不以未闭合的 `<analysis>` 开头、但以 `</summary>` 结尾，则从第一个 `<summary>` 开始。取到最后一个 `</summary>` 之前，没有闭合标签时取到末尾。即使前面的分析段未闭合，也优先提取这段正文。其他位置顺带提到的标签不算正文起点。
+3. 若无正文起点，仅当剩余文本以 `<analysis>` 开头时才将其视为未完成的分析并丢弃。保留纯文本中途引用该标签后的内容。最后去掉首尾空白并判空。
 
 | 内置响应 | 处理 |
 |---|---|
 | 含工具调用，或提取后正文为空 | 拒绝。只有未闭合的 `<analysis>` 也属空正文 |
 | `<analysis>use <summary> tags</analysis><summary>REAL</summary>` | 只取 `REAL` |
 | `<summary>quote </summary> here</summary>` | 保留 `quote </summary> here` |
-| `Discuss <analysis> next` | 原样保留整句 |
+| `Discuss <analysis> next` 或 `Discuss <summary> next` | 原样保留整句 |
 | 生成因长度截断 | 常规路径拒绝。仅 `api_overflow` 可保留有效正文，明确标注不完整，只供当前会话使用 |
 | 正文引用 `SUMMARY_END_MARKER` | 允许引用。[下一次读取旧摘要](../../agentao/context_manager.py#L2594-L2604)保留前缀检查，用 `rsplit(marker, 1)` 去掉最后的框架标记及说明 |
 
@@ -91,7 +91,7 @@ status: proposal
 
 [图片默认计 0 Token](../../agentao/context_manager.py#L615-L640)。评审复现中，一张 4 MB 旧图、几条短对话和 5 条各 20,000 字符的读取结果，让手动和阈值压缩都在调用前退让，留下 4,102,384 字节的请求。同一历史走溢出恢复后只剩 103,842 字节。
 
-在 [`prepare_compaction`](../../agentao/context_manager.py#L1517-L1544) 里，只检查切点前的原始消息 `to_summarize`。其中含非文本内容块时，手动和自动阈值路径跳过 [`too_little_to_shed` 的 10% 检查](../../agentao/context_manager.py#L1334-L1369)。纯文本块列表、图片只在保留区的情况仍按原规则处理。`api_overflow` 已跳过这道检查。保持触发阈值、合法切点、`nothing_to_shed`、宿主决定及取消语义不变。
+在 [`prepare_compaction`](../../agentao/context_manager.py#L1517-L1544) 里，只检查切点前的原始消息 `to_summarize`。其中含非文本内容块时，手动和自动阈值路径跳过 [`too_little_to_shed` 的 10% 检查](../../agentao/context_manager.py#L1334-L1369)。纯文本块列表、图片只在保留区，或图片只在当前请求里的情况仍按原规则处理。当前请求的保留副本只有文本，跳过检查会让本轮丢掉这张图。`api_overflow` 已跳过这道检查。保持触发阈值、合法切点、`nothing_to_shed`、宿主决定及取消语义不变。
 
 **0.6.0 保留前后 Token 统计，暂缓按净收益拒绝摘要。** [当前提交顺序](../../agentao/context_manager.py#L1686-L1740)先保存摘要，再裁剪保留区，最后才算出 `post_tokens`。即使只拦内置摘要，也需要协调写入、裁剪副本和失败结算。本版不增加候选提交步骤，不因估算上升而从宿主摘要回退到内置摘要器，也不新增错误码、熔断规则或 CLI 提示。
 
