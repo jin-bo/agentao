@@ -434,7 +434,7 @@ prompt 组成规则与约定见 [开发者指南 5.6](../../developer-guide/zh/p
 - **`projects/<name>-<hash12>.sessions.jsonl`**：会话摘要，每行一个 JSON 对象，项目里任何位置启动的会话共用。裸构造的 `Agentao(...)` 除非传了 `memory_dir=`，只放在内存里；注入的 `memory_manager=` 放在它自己的存储里。
 - **文件名**来自项目根目录的路径，所以移动项目后会从新文件开始。
 - **优先级。** 两个 Markdown 文件都会显示，项目文件不覆盖 `user.md`。
-- **清除。** `/clear` 删除本项目的摘要文件。`/memory clear` 在确认后还会清空两个 Markdown 文件，不留备份。
+- **清除。** `/memory clear` 在确认后清空两个 Markdown 文件并删除本项目的摘要文件，不留备份。`/new` 和 `/clear` 都会保留它们。
 - **子代理**不共用以上任何内容：它的摘要在内存里，也看不到记忆文件。
 - **不再打开 `memory.db`**（0.6.0）。0.5.x 写的项目 `.agentao/memory.db` 和 `~/.agentao/memory.db` 还留在磁盘上，里面的内容都不会到达模型。`agentao memory import [--project]` 把其中的长期记忆一次性复制到 Markdown 文件，不改动已存在的文件。
 

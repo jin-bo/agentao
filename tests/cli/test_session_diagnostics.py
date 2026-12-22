@@ -249,10 +249,9 @@ def test_no_plugins_still_records_a_report(tmp_path, printed):
     assert "(none)" in hooks
 
 
-@pytest.mark.parametrize("handler_name", ["handle_clear_command", "handle_new_command"])
-def test_a_reset_is_named_even_without_a_mode_change(tmp_path, printed, handler_name):
+def test_a_reset_is_named_even_without_a_mode_change(tmp_path, printed):
     """Already in workspace-write, a reset emits no mode event; the source still moves."""
-    from agentao.cli import commands
+    from agentao.cli.commands import handle_reset_command
 
     _layout(tmp_path, mode="workspace-write")
     cli = _start_cli(tmp_path)
@@ -261,7 +260,7 @@ def test_a_reset_is_named_even_without_a_mode_change(tmp_path, printed, handler_
     real_emit = cli.emit
     with patch.object(cli, "emit", side_effect=lambda e: (events.append(e), real_emit(e))), \
             patch("agentao.cli._utils.console"), patch("agentao.cli.commands.reset.console"):
-        getattr(commands, handler_name)(cli, "")
+        handle_reset_command(cli, "")
     assert not [e for e in events if e.type.name == "PERMISSION_MODE_CHANGED"]
     perm = _permission_text(cli, printed)
     assert "Mode: workspace-write" in perm

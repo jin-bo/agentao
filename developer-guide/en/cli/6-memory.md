@@ -82,12 +82,13 @@ Shows this session's compaction summaries, at most the 10 newest and the last 2,
 
 | Command | Conversation | Session summaries | Long-term memory files |
 |---------|--------------|-------------------|------------------------|
-| `/new` | Cleared | Kept | Kept |
-| `/clear` | Cleared | Cleared | Kept |
+| `/new`, `/clear` | Cleared | Kept | Kept |
 | `/memory clear` | Kept | Cleared | Cleared, after a confirmation |
 
 - "Session summaries" means those of **every** session in this project. Other projects keep theirs.
 - `/memory clear` empties `user.md` too, which every project shares. It lists what it will clear before it asks.
+- After `/new` or `/clear`, the summaries of earlier sessions still reach the prompt: up to 3 of them, 800 characters in total. If the session you left was compacted, its summary is one of them.
+- To delete only the summaries, delete the project's `.sessions.jsonl` in `~/.agentao/memory/projects/`, then start a new session. `/memory` shows the name of the project's `.md` file; the summary file has the same name with `.sessions.jsonl`.
 - There is no backup and no undo. To forget one fact, edit the file or ask the agent.
 - If something could not be cleared, the command names it instead of reporting success, and `agentao.log` has the reason. A memory file that is a symbolic link is not written through, so it is reported this way.
 
@@ -126,7 +127,7 @@ On another machine, or at another path, the project files need the name of the p
 - A summary cut off at the token limit is not used: the compaction fails with `summary_truncated`, and history stays as it was. It counts toward the breaker like an empty summary. The exception is a compaction after the API reports a context overflow: if the response already holds summary text, it is kept and marked incomplete, and `agentao.log` gets a warning, because the last step keeps no summary at all. Such a summary stays in the current session and is not saved for later ones.
 - After three failed automatic compactions in a row, the breaker pauses automatic compaction. `/context` then shows `Compact breaker: open (3/3 consecutive failures, last: …)`. Run `/compact`: it runs as a probe, and a success closes the breaker. `/clear` also closes it.
 - A compaction can be **cancelled** on purpose: by a `PreCompact` command hook that returns `{"hookSpecificOutput": {"compactionDecision": "cancel"}}`, or by a host's `compaction_controller=`. A cancel does not count toward the breaker and does not show in `/context`. Look for `Compaction cancelled:` in `agentao.log`.
-- `/clear` and `/memory clear` delete the summaries of **every** session. `/new` keeps them, and earlier sessions' summaries still reach `<memory-stable>`.
+- `/memory clear` deletes the summaries of **every** session. `/new` and `/clear` keep them.
 
 ## Where to go next
 

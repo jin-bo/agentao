@@ -309,12 +309,12 @@ def _build_command_table() -> Dict[str, "CommandHandler"]:
     which is control flow the table cannot express.
     """
     from .commands import (
-        handle_clear_command, handle_compact_command, handle_context_command,
+        handle_compact_command, handle_context_command,
         handle_diff_command, handle_export_command,
         handle_goal_command, handle_image_command, handle_mcp_command,
-        handle_mode_command, handle_model_command, handle_new_command,
+        handle_mode_command, handle_model_command,
         handle_permission_command, handle_plan_command, handle_provider_command,
-        handle_sandbox_command, handle_sessions_command, handle_skills_command,
+        handle_reset_command, handle_sandbox_command, handle_sessions_command, handle_skills_command,
         handle_temperature_command, handle_thinking_command, handle_todos_command,
         handle_tools_command,
     )
@@ -330,7 +330,7 @@ def _build_command_table() -> Dict[str, "CommandHandler"]:
         "acp": handle_acp_command,
         "agent": handle_agent_command,
         "agents": lambda cli, args: _show_agents_dashboard(cli, show_all=args.strip() == "--all"),
-        "clear": handle_clear_command,
+        "clear": handle_reset_command,
         "compact": handle_compact_command,
         "context": handle_context_command,
         "copy": _handle_copy_command,
@@ -345,7 +345,7 @@ def _build_command_table() -> Dict[str, "CommandHandler"]:
         "memory": _handle_memory_command,
         "mode": handle_mode_command,
         "model": handle_model_command,
-        "new": handle_new_command,
+        "new": handle_reset_command,
         "permission": handle_permission_command,
         "plan": handle_plan_command,
         "plugin": handle_plugins_command,

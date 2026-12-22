@@ -20,9 +20,8 @@ from unittest.mock import Mock, patch
 import pytest
 
 from agentao.cli.commands import (
-    handle_clear_command,
     handle_compact_command,
-    handle_new_command,
+    handle_reset_command,
 )
 from agentao.embedding import build_from_environment
 from agentao.permissions import PermissionMode
@@ -72,50 +71,30 @@ def _seed(cli):
     return _state(cli)
 
 
-@pytest.mark.parametrize("handler, notice", [
-    (handle_clear_command, "/clear takes no arguments; nothing was cleared"),
-    (handle_new_command, "/new takes no arguments; the session was not reset"),
-], ids=["clear", "new"])
 @pytest.mark.parametrize("args", ["just the conversation", "  --all  ", "\tx", "all of it", "ALL"])
-def test_a_reset_command_with_an_argument_changes_nothing(cli, printed, handler, notice, args):
+def test_a_reset_command_with_an_argument_changes_nothing(cli, printed, args):
     before = _seed(cli)
     with patch.object(cli.agent, "clear_history") as clear_history, \
             patch.object(cli.agent.memory_manager, "clear_all_session_summaries") as clear_summaries:
-        handler(cli, args)
+        handle_reset_command(cli, args)
 
     assert _state(cli) == before
     clear_history.assert_not_called()
     clear_summaries.assert_not_called()
     cli.on_session_end.assert_not_called()  # no SessionEnd / SessionStart hooks
     cli.on_session_start.assert_not_called()
-    assert len(printed) == 1 and notice in printed[0]
-
-
-def test_the_clear_notice_points_at_new(cli, printed):
-    handle_clear_command(cli, "only history")
-    assert "/new" in printed[0]
+    assert len(printed) == 1 and "take no arguments; the session was not reset" in printed[0]
 
 
 @pytest.mark.parametrize("args", ["", "   ", "\n", "all", "  all "])
-def test_clear_with_a_blank_argument_still_clears(cli, printed, args):
+def test_a_reset_with_a_blank_argument_keeps_summaries(cli, printed, args):
     _seed(cli)
     with patch.object(cli.agent, "clear_history") as clear_history:
-        handle_clear_command(cli, args)
+        handle_reset_command(cli, args)
 
     clear_history.assert_called_once()
     cli.on_session_end.assert_called_once_with(reason="clear")
     cli.on_session_start.assert_called_once_with(source="clear")
-    assert _summaries(cli) == []
-    assert cli.allow_all_tools is False
-    assert printed == []
-
-
-@pytest.mark.parametrize("args", ["", "  "])
-def test_new_with_a_blank_argument_still_resets_and_keeps_summaries(cli, printed, args):
-    _seed(cli)
-    handle_new_command(cli, args)
-
-    cli.on_session_end.assert_called_once_with(reason="clear")
     assert [r.summary_text for r in _summaries(cli)] == ["kept"]
     assert cli.allow_all_tools is False
     assert printed == []
@@ -156,5 +135,5 @@ def test_compact_with_a_blank_argument_still_compacts(printed):
 
 def test_the_permission_mode_is_untouched_by_a_refusal(cli, printed):
     cli._apply_mode(PermissionMode.FULL_ACCESS)
-    handle_clear_command(cli, "please")
+    handle_reset_command(cli, "please")
     assert cli.current_mode == PermissionMode.FULL_ACCESS

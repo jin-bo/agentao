@@ -1,16 +1,11 @@
 """What `/clear` and `/new` must not carry into the conversation they start.
 
-Two leaks, both in the shared reset path (``cli/commands/reset.py``):
-
-1. **Background-agent notifications.** The chat loop drains the store's queue
-   into whatever history exists at the next turn
-   (``runtime/chat_loop/_runner.py::_inject_background_notifications``), and
-   nothing on the reset path touched the queue — so a task launched before a
-   reset reported, result preview included, into the conversation after it.
-2. **A failed summary deletion reported as success.** A surviving summary is
-   not inert: ``get_cross_session_tail`` puts it back in the next prompt. And a
-   raise in the middle would abandon the reset after the history is gone but
-   before the permission mode is restored.
+Background-agent notifications, in the shared reset path
+(``cli/commands/reset.py``). The chat loop drains the store's queue into
+whatever history exists at the next turn
+(``runtime/chat_loop/_runner.py::_inject_background_notifications``), and
+nothing on the reset path touched the queue — so a task launched before a reset
+reported, result preview included, into the conversation after it.
 """
 
 from __future__ import annotations
@@ -23,7 +18,6 @@ from rich.console import Console
 
 from agentao.agent import Agentao
 from agentao.agents.bg_store import BackgroundTaskStore
-from agentao.permissions import PermissionMode
 
 
 @pytest.fixture
@@ -179,13 +173,6 @@ def test_clear_history_stops_old_tasks_reaching_the_next_turn(tmp_path, bg_store
     assert agent.messages == []
 
 
-# ── the memory wipe: never report a failure as success ──────────────────────
-
-
-def _raise(*_a, **_k):
-    raise RuntimeError("database is locked")
-
-
 # ── the commands, through the real CLI ──────────────────────────────────────
 
 
@@ -193,8 +180,7 @@ def _raise(*_a, **_k):
 def cli(tmp_path, monkeypatch):
     """A real AgentaoCLI rooted in ``tmp_path``.
 
-    HOME is redirected because ``/clear`` deletes the session summaries under
-    ``~/.agentao/memory/``.
+    HOME is redirected because the memory files are under ``~/.agentao/memory/``.
     """
     home = tmp_path / "home"
     home.mkdir()
@@ -219,42 +205,24 @@ def output(monkeypatch):
     return rec
 
 
-def test_clear_does_not_claim_success_when_summaries_survive(cli, output, monkeypatch):
-    from agentao.cli.commands import handle_clear_command
-
-    cli._apply_mode(PermissionMode.FULL_ACCESS)
-    mgr = cli.agent.memory_manager
-    mgr.save_session_summary("survivor", tokens_before=1, messages_summarized=1)
-    monkeypatch.setattr(mgr.summary_store, "clear_session_summaries", _raise)
-
-    handle_clear_command(cli, "")
-
-    text = output.export_text()
-    assert "summaries cleared" not in text
-    assert "session summaries could not be cleared" in text
-    assert cli.current_mode == PermissionMode.WORKSPACE_WRITE
-    assert cli.current_session_id is not None  # on_session_start ran
-
-
-@pytest.mark.parametrize("handler_name", ["handle_clear_command", "handle_new_command"])
-def test_reset_warns_about_agents_that_will_now_finish_silently(cli, output, handler_name):
-    from agentao.cli import commands
+def test_reset_warns_about_agents_that_will_now_finish_silently(cli, output):
+    from agentao.cli.commands import handle_reset_command
 
     bg_store = cli.agent.bg_store
     bg_store.register("worker-1", "worker", "task")
     bg_store.mark_running("worker-1")
 
-    getattr(commands, handler_name)(cli, "")
+    handle_reset_command(cli, "")
 
     assert "1 background agent(s) still running" in output.export_text()
     bg_store.update("worker-1", status="completed", result="late")
     assert bg_store.drain_notifications() == []
 
 
-def test_new_without_background_agents_prints_no_warning(cli, output):
-    from agentao.cli.commands import handle_new_command
+def test_a_reset_without_background_agents_prints_no_warning(cli, output):
+    from agentao.cli.commands import handle_reset_command
 
-    handle_new_command(cli, "")
+    handle_reset_command(cli, "")
 
     assert "background agent" not in output.export_text()
 
@@ -318,7 +286,7 @@ def test_reset_tolerates_a_runtime_without_bg_store():
             self.mode = mode
 
     cli = _Cli()
-    outcome = _reset_session(cli, clear_summaries=False)
+    detached = _reset_session(cli)
 
-    assert outcome.detached_agents == 0
+    assert detached == 0
     assert cli.started == "clear"

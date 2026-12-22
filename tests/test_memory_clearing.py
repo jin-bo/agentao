@@ -173,17 +173,17 @@ def memory(monkeypatch):
     return run
 
 
-def test_clear_deletes_summaries_and_keeps_the_files(cli, monkeypatch):
-    from agentao.cli.commands import handle_clear_command, reset
+def test_a_reset_keeps_the_files_and_the_summaries(cli, monkeypatch):
+    from agentao.cli.commands import handle_reset_command, reset
 
     user, project = _seed(cli.agent)
     console = Console(record=True, width=400)
     monkeypatch.setattr(reset, "console", console)
-    handle_clear_command(cli, "")
-    assert not cli.agent.memory_manager.summary_store.path.exists()
+    handle_reset_command(cli, "")
+    assert cli.agent.memory_manager.summary_store.path.exists()
     assert user.read_text(encoding="utf-8") == "- speaks Chinese\n"
     assert project.read_text(encoding="utf-8") == "- uses uv\n"
-    assert "Long-term memory is kept" in console.export_text()
+    assert "Long-term memory and session summaries are kept" in console.export_text()
 
 
 def test_memory_clear_clears_both_and_keeps_the_conversation(cli, memory, monkeypatch):

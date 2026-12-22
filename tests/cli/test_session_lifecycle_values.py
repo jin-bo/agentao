@@ -84,20 +84,8 @@ class _StubPlanSession:
     is_active = False
 
 
-class _StubMemory:
-    def wipe_all(self):
-        # The one method the CLI calls since #235; anything else is reported
-        # as an unwiped store, which would send `/clear` down its error branch.
-        from agentao.memory import MemoryWipeResult
-
-        return MemoryWipeResult()
-
-
 class _StubAgent:
     bg_store = None
-
-    def __init__(self):
-        self.memory_manager = _StubMemory()
 
     def clear_history(self):
         pass
@@ -116,16 +104,15 @@ class _ResetCli(_RecordingCli):
         self.permission_mode = mode
 
 
-@pytest.mark.parametrize("handler_name", ["handle_clear_command", "handle_new_command"])
-def test_clear_and_new_both_report_clear_on_both_events(handler_name):
-    # `/new` shares `_reset_session` with `/clear` and upstream has no value of
-    # its own for it, so both report `clear` — the nearest true value. Before
+def test_a_reset_reports_clear_on_both_events():
+    # Upstream has no value of its own for `/new`, so it reports `clear` too,
+    # the nearest true value. Before
     # this, `/clear` reported `startup`/`other`, i.e. a *named* cause as an
     # unnamed one.
     from agentao.cli.commands import reset
 
     cli = _ResetCli()
-    getattr(reset, handler_name)(cli)
+    reset.handle_reset_command(cli)
     assert [(kind, value) for kind, value, _ in cli.events] == [
         ("end", "clear"), ("start", "clear"),
     ]

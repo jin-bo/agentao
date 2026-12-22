@@ -27,13 +27,12 @@ from .provider import (
     handle_temperature_command,
     handle_thinking_command,
 )
-from .reset import handle_clear_command, handle_new_command
+from .reset import handle_reset_command
 from .sessions import handle_sessions_command, resume_session
 from .skills import handle_skills_command
 from .tools_intro import handle_tools_command
 
 __all__ = [
-    "handle_clear_command",
     "handle_compact_command",
     "handle_context_command",
     "handle_diff_command",
@@ -43,7 +42,7 @@ __all__ = [
     "handle_mcp_command",
     "handle_mode_command",
     "handle_model_command",
-    "handle_new_command",
+    "handle_reset_command",
     "handle_permission_command",
     "handle_plan_command",
     "handle_provider_command",

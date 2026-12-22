@@ -165,20 +165,21 @@ Only explicit project fact migration reads the old project store (§4.8). It nei
 
 | Command | Conversation | Session summaries | Long-term memory files |
 |---|---|---|---|
-| `/new` | Cleared | Kept | Kept |
-| `/clear` | Cleared | Cleared | Kept |
+| `/new`, `/clear` | Cleared | Kept | Kept |
 | `/memory clear` | Kept | Cleared | Cleared, after a confirmation |
+
+`/new` and `/clear` are one command. #788 first let `/clear` delete the summaries too. That deleted other sessions' summaries without asking, for a command that reads as "clear this conversation". The cost: a compacted session leaves up to 800 characters of its summary to the next one (§4.7).
 
 - `/memory` shows available Markdown paths, sizes, contents and truncation notices. End with “Use `/memory import` for 0.5.x long-term facts. Old session summaries stay in SQLite.” This command opens no database.
 - `/memory import [project]` runs the migration (§4.8).
-- `/memory session` still shows the current session’s ten most recent summaries. `/clear` and `/memory clear` clear summaries for every session in this project, including sessions started in subdirectories. Other projects keep their own summaries and project facts. Remove the remaining `/memory` subcommands.
+- `/memory session` still shows the current session’s ten most recent summaries. `/memory clear` clears summaries for every session in this project, including sessions started in subdirectories. Other projects keep their own summaries and project facts. Remove the remaining `/memory` subcommands.
 - No `.bak` copy is kept. A full plaintext copy of what the user asked to forget would defeat the request.
 
 **`Agentao.clear_memory() -> MemoryWipeResult`** is the one full clear, for `/memory clear` and for hosts:
 
 1. Truncate each Markdown file through the agent's `FileSystem`. Leave missing files absent.
 2. Even if one file fails, call `MemoryManager.clear_all_session_summaries()`. It works the same for every store: an exception from `store.clear_session_summaries()` is a failure, and the read-back `session_summaries_remain()` (`memory/manager.py:681`) cannot turn it into a success. Only when the clear raised nothing does an empty read-back confirm it. Today's method swallows the exception and returns `0` (`manager.py:663`); that changes. The clear also resets the tail cache and the last saved record.
-3. Verify the Markdown files by reading them back empty. `/clear` uses the same summary clear.
+3. Verify the Markdown files by reading them back empty.
 
 `ok` and `not_cleared` keep their meaning (`memory/models.py:125`); `not_cleared` names each file or "session summaries" still in place. The memories count is replaced by the names of the files cleared. With memory off, step 1 is skipped.
 
@@ -262,7 +263,7 @@ The accepted cost: a credential the model writes reaches the disk and reaches th
 | Release | Changes |
 |---|---|
 | **0.5.28** (#751, #738; shipped) | `save_memory` reports the scope and store it used, any downgrade, and whether it created or replaced the entry. |
-| **0.6.0** | Default to Markdown and project JSONL. Remove the obsolete paths listed in §4.7 and `MemoryManager.wipe_all()`. Add `memory_dir=`, `Agentao.clear_memory()`, `agentao memory import` and `/memory import`. `/clear` keeps long-term facts. `/memory clear` asks first. Deprecate the long-term methods on `MemoryStore` and `SQLiteMemoryStore`. |
+| **0.6.0** | Default to Markdown and project JSONL. Remove the obsolete paths listed in §4.7 and `MemoryManager.wipe_all()`. Add `memory_dir=`, `Agentao.clear_memory()`, `agentao memory import` and `/memory import`. `/clear` keeps all memory, as `/new` does. `/memory clear` asks first. Deprecate the long-term methods on `MemoryStore` and `SQLiteMemoryStore`. |
 | **0.7.0** | The deprecated `MemoryStore` methods are removed. Whether the migration stays is decided then: a user may upgrade from 0.5.x straight to 0.7.0. |
 
 **Release blocker, cleared by #788.** 0.6.0 could not ship between the slices: until the clearing changes of §4.6 landed, `/clear` and `/memory clear` reported all memories cleared (`MemoryManager.wipe_all()` returned `ok`) while the Markdown files still reached the next prompt. The confirmation of `/memory clear` and both result messages must match what was cleared.
@@ -290,7 +291,7 @@ The accepted cost: a credential the model writes reaches the disk and reaches th
 - **Prompt.** Both paths appear. No `save_memory` text remains in the prompt. A file over 4,096 bytes is cut at a complete line with the note. Content is redacted, escaped and tag-stripped. With `write_file` and `replace` disabled, the content is still injected and the write instructions are absent. A symlinked memory file is a note.
 - **Refresh.** A `write_file` to a memory file shows up in the next request of the same turn. Unchanged files leave the prefix byte-identical across batches and turns.
 - **#751 regression.** After a remember request, the tool result the model sees contains the absolute path of the memory file.
-- **Clearing.** `/clear` keeps both Markdown files. `/memory clear` asks, then empties both Markdown files and the summaries. `clear_memory()` reports `ok == False` and names the part when a file cannot be truncated or the summary store cannot be read. A failing `unlink` on a file holding only corrupt lines reports failure, though the read-back is empty. `MEMORY_CLEARED` carries the new fields. `MemoryManager` has no `wipe_all`.
+- **Clearing.** `/new` and `/clear` keep both Markdown files and the summaries. `/memory clear` asks, then empties both Markdown files and the summaries. `clear_memory()` reports `ok == False` and names the part when a file cannot be truncated or the summary store cannot be read. A failing `unlink` on a file holding only corrupt lines reports failure, though the read-back is empty. `MEMORY_CLEARED` carries the new fields. `MemoryManager` has no `wipe_all`.
 - **Removed paths.** Context stats and the end of a turn never call `get_all_entries()`; no `MEMORY_WRITE` is emitted; compaction calls no `MemoryCrystallizer`; `/crystallize` still works.
 - **Migration.** Without an argument, only `user` rows of the user store go to `user.md`. With `--project`, `project` rows of the project store go to the project file. In the home directory, where both are one database, each scope goes only to its own file. An existing target is skipped; an `EEXIST` at creation skips; an empty source creates no file; a second run imports nothing. A missing database is not created; one without a `memories` table imports nothing; a locked or corrupt one is reported and writes nothing; the source is unchanged afterwards. The terminal command runs with no API key configured.
 - **Summary I/O.** Append once on successful compaction and never on cancellation, failure or MCP origins. Multiline and Chinese text round-trip and stay readable in the file. A line with invalid UTF-8, invalid JSON or the wrong fields is skipped and valid records stay readable.
@@ -305,7 +306,7 @@ The accepted cost: a credential the model writes reaches the disk and reaches th
 3. **An injected manager owns summaries.** Otherwise local JSONL, when there is a project key and the default local filesystem; in memory in every other case. JSONL, not a capped JSON array: a cap by project would evict one session's summaries for another's, and a read-modify-write racing a clear would restore the whole cleared history. **Keyed by project root, not `working_directory`, on purpose**: every working directory under one root shares the file and its clear. For a host that runs tenants under one root this is a known, accepted cost; it isolates them by injecting a manager per tenant (`developer-guide/*/part-6/4-multi-tenant-fs.md`), which also isolates the user store. Keying by `working_directory` would split one project's CLI sessions and still share the user store.
 4. **Allow rules only outside the workspace, and only in an engine agentao built.** Reusing `add_run_rules` adds no permission tier; `snapshot()` stays unchanged.
 5. **Migration is an explicit, standalone command, and the argument is the consent.** No start-up import, no marker, no coupling to project trust, no interactive confirmation; it works from a terminal for ACP and `agentao run` users.
-6. **`/clear` keeps long-term memory; `/memory clear` is the only clear, and keeps no backup.**
+6. **`/clear` is `/new` and keeps all memory; `/memory clear` is the only clear, and keeps no backup.**
 7. **`Agentao.clear_memory()` replaces `MemoryManager.wipe_all()`,** with verified results; the old name fails loudly.
 8. **4 KB per Markdown file.** Refresh at turn start and after each tool batch. The summary tail has its own budget and is computed once per session.
 9. **Moving a project changes both project paths.** A rename, move or new worktree leaves the old Markdown and JSONL under `projects/`.
