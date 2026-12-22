@@ -494,7 +494,7 @@ All under `~/.agentao/memory/`, or under the host's `memory_dir=`:
 - **`projects/<name>-<hash12>.sessions.jsonl`**: session summaries, one JSON object per line, shared by sessions started anywhere in the project. A bare `Agentao(...)` keeps them in memory unless given `memory_dir=`; an injected `memory_manager=` keeps them in its own store.
 - **The name** comes from the project root's path, so a moved project starts with new files.
 - **Precedence.** Both Markdown files are shown; the project file does not override `user.md`.
-- **Clearing.** `/clear` deletes the project's summary file. `/memory clear` also empties both Markdown files, after a confirmation and without a backup.
+- **Clearing.** `/memory clear` empties both Markdown files and deletes the project's summary file, after a confirmation and without a backup. `/new` and `/clear` keep all of them.
 - **Sub-agents** share none of this. They keep their summaries in memory and see no memory file.
 - **`memory.db` is no longer opened** (0.6.0). The project's `.agentao/memory.db` and `~/.agentao/memory.db` that 0.5.x wrote stay on disk, and nothing in them reaches the model. `agentao memory import [--project]` copies their long-term memories into the Markdown files, once and without changing an existing file.
 

@@ -110,7 +110,7 @@ def cleanup_session_workdir(workdir: Path):
 按默认值，`build_from_environment()` 把记忆放在运行账户的 `~/.agentao/memory/` 下，与 `working_directory` 无关：
 
 - **`user.md`** 是该账户所有会话共用的一个文件。
-- **`projects/<name>-<hash12>.md`** 和 **`.sessions.jsonl`** 按工厂解析出的**项目根目录**区分，而不是按 `working_directory`。同一个项目下的租户目录（上层有 `.git` 或带配置的 `.agentao`，例如 `/srv/app/.git` 之下的 `/srv/app/users/alice`）共用这两个文件：一个租户的事实和压缩摘要会进到另一个租户的 `<memory-stable>`，在一个租户的会话里执行 `/clear` 或 `/memory clear` 会删掉所有租户的摘要。
+- **`projects/<name>-<hash12>.md`** 和 **`.sessions.jsonl`** 按工厂解析出的**项目根目录**区分，而不是按 `working_directory`。同一个项目下的租户目录（上层有 `.git` 或带配置的 `.agentao`，例如 `/srv/app/.git` 之下的 `/srv/app/users/alice`）共用这两个文件：一个租户的事实和压缩摘要会进到另一个租户的 `<memory-stable>`，在一个租户的会话里执行 `/memory clear` 会删掉所有租户的摘要。
 
 各自独立的进程（方案 B）只要共用 `HOME`，也共用这些文件。这是有意的设计：CLI 就是要在项目的各个子目录间共享记忆，所以隔离要由宿主负责：
 

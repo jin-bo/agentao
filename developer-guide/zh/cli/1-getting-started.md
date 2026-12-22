@@ -71,21 +71,22 @@ Model: gpt-5.4 · Mode: workspace-write
 
 ## `/clear` 与 `/new` — 开一个新会话
 
-这两个命令都会先保存当前会话，然后启动一个新的空对话，但保留范围不同：
+同一个命令的两个名字：先保存当前会话，然后启动一个新的空对话。
 
-| 命令 | 清掉什么 | 保留什么 |
-|---|---|---|
-| `/new` | 当前对话历史、上下文计数 | 长期记忆文件、会话摘要、模型、已发现的 skills |
-| `/clear` | 当前对话历史、本项目所有会话的会话摘要 | 长期记忆文件、模型、已发现的 skills |
+| 清掉什么 | 保留什么 |
+|---|---|
+| 对话历史、上下文计数、已激活的 skill | 长期记忆文件、会话摘要、模型、已发现的 skills |
 
-两者都会把权限模式重置成 `workspace-write`。`/clear all` 只是 `/clear` 的兼容别名。
+权限模式会重置成 `workspace-write`。`/clear all` 是兼容别名。
 
-两者都不接受参数。自 0.5.17 起，带其他参数（如 `/clear 只清对话`）时只打印提示，什么也不做：不重置会话、不删摘要、不触发 `SessionEnd` / `SessionStart` hook。之前参数会被忽略，命令照常完整执行。
+不接受参数。带其他参数（如 `/clear 只清对话`）时只打印提示，什么也不做：不重置会话，不触发 `SessionEnd` / `SessionStart` hook。
+
+0.6.0 之前，`/clear` 还会删除所有记忆和会话摘要。现在只有 [`/memory clear`](./6-memory#memory-clear、-clear-和-new) 会删除它们。
 
 什么时候用：
 - 当前任务做完，不想让它的 context 污染下一个任务
 - token 用量在攀升（见 [7. 上下文与状态](./7-context-status) 里的 `/context`）
-- 改主意了想从空状态开始；如果还要保留本项目的会话摘要，用 `/new`
+- 改主意了，想重新开始。如果旧会话压缩过，它的摘要仍可能有一小段进入新会话，见 [6. 记忆](./6-memory#memory-clear、-clear-和-new)
 
 要恢复或删除已保存会话，用 `/sessions` — 见 [11. 会话、子 Agent 与任务](./11-sessions-agents)。
 

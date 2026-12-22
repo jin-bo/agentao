@@ -280,7 +280,7 @@ Long-term memory is Markdown files. `MemoryManager` (`agentao/memory/manager.py`
   - **Allow rules (`injected:memory`) go only into an engine agentao built**: the factory's, `permission_mode=`'s, ACP's (`Agentao._allow_memory_writes`). Never into a host's `permission_engine=`.
   - The prompt shows each file up to 4,096 bytes, redacted, tag-stripped and escaped. The runner rebuilds the system prompt after a tool batch only when `_memory_files_changed()`.
 - **No runtime path opens SQLite.** `SQLiteMemoryStore` stays for hosts that inject one. The long-term and review methods of `MemoryStore` are deprecated and go in 0.7.0; never call them. 0.5.x `memory.db` files stay on disk, unread. Only `agentao memory import` / `/memory import` read them (`memory/migration.py`, read-only, never overwrites a target). Never call it at start-up or from an agent.
-- **What clears what:** `/new` clears neither. `/clear` clears the project's session summaries and keeps the files. `/memory clear` asks, then calls `Agentao.clear_memory()` (files + summaries) and keeps the conversation. **Check `ok`.** `clear_all_session_summaries()` returns `True` only on a confirmed delete and never raises.
+- **What clears what:** `/new` and `/clear` are one command (`cli/commands/reset.py`) and clear neither. `/memory clear` asks, then calls `Agentao.clear_memory()` (files + summaries) and keeps the conversation. **Check `ok`.** `clear_all_session_summaries()` returns `True` only on a confirmed delete and never raises.
 - **One prompt block, `<memory-stable>`:** the memory files, plus up to 3 summaries from *previous* sessions (`get_cross_session_tail`, redacted before the 800-char cut). The summaries of the current session are already in history.
 - **There is no memory tool.** Never add one, and never expose clearing to the model.
 - `SQLiteMemoryStore` holds its `RLock` for the whole `_connect` scope, in both backings. If a transient store reconnects after `close()`, it re-applies the schema and logs a warning.
@@ -333,7 +333,7 @@ The rules for config, transports, threading, SDK versions, protocol era, OAuth a
 
 - `/mode`, `/plan`, `/plan implement`, `/plan show`: see Permission modes.
 - `/goal <objective> [--for 30m] [--turns 10] [--unbounded]`, with `show|budget|pause|resume|edit|clear`. The host owns the loop (`cli/input_loop.py::run_goal_continuation`). State: `.agentao/goal.json`. The CLI injects `update_goal` with `add_tool`. See Common gotchas.
-- `/clear`: saves the session, then clears the conversation and the project's session summaries. Long-term memory files stay.
+- `/new` = `/clear`: saves the session, then clears the conversation. Memory files and session summaries stay.
 - `/model`, `/provider`, `/temperature`.
 - `/thinking [minimal|low|medium|high|off]` (`cli/commands/provider.py::handle_thinking_command`). Per wire:
   - `openai-completions` sets `reasoning_effort` in `extra_body`.

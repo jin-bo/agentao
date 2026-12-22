@@ -71,21 +71,22 @@ Shows the Git changes of the repository that holds the working directory, in thr
 
 ## `/clear` and `/new` — start a fresh session
 
-Both commands save the current session first, then start an empty conversation. They differ in what they reset:
+Two names for one command. It saves the current session, then starts an empty conversation.
 
-| Command | Clears | Preserves |
-|---------|--------|-----------|
-| `/new` | Current conversation history, context counters | Long-term memory files, session summaries, model, discovered skills |
-| `/clear` | Current conversation history, the session summaries of every session in this project | Long-term memory files, model, discovered skills |
+| Clears | Keeps |
+|--------|-------|
+| Conversation history, context counters, active skills | Long-term memory files, session summaries, model, discovered skills |
 
-Both reset permission mode to `workspace-write`. `/clear all` is a backward-compatible alias for `/clear`.
+It resets the permission mode to `workspace-write`. `/clear all` is a backward-compatible alias.
 
-Neither takes an argument. Since 0.5.17, any other argument (`/clear just the conversation`) prints a notice and does nothing: no reset, no summaries deleted, no `SessionEnd` / `SessionStart` hook. Before, the argument was ignored and the command ran in full.
+It takes no argument. Any other argument (`/clear just the conversation`) prints a notice and does nothing: no reset, no `SessionEnd` / `SessionStart` hook.
+
+Before 0.6.0, `/clear` also deleted all memories and session summaries. Now only [`/memory clear`](./6-memory#memory-clear-clear-and-new) deletes them.
 
 When to use:
 - The current task is done; you don't want its context bleeding into the next one
 - Token usage is climbing (see `/context` in [7. Context & Status](./7-context-status))
-- You changed your mind and want a clean slate; use `/new` if you want to keep the project's session summaries too
+- You changed your mind and want to start over. If the old session was compacted, a short part of its summary can still reach the new one: see [6. Memory](./6-memory#memory-clear-clear-and-new)
 
 To resume or delete a saved session, use `/sessions` — see [11. Sessions, Agents & Tasks](./11-sessions-agents).
 

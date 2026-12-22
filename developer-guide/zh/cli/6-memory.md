@@ -82,12 +82,13 @@ Agentao 0.6.0 不会自动读取旧数据库。请在终端或会话里执行一
 
 | 命令 | 会话历史 | 会话摘要 | 长期记忆文件 |
 |------|----------|----------|--------------|
-| `/new` | 清除 | 保留 | 保留 |
-| `/clear` | 清除 | 清除 | 保留 |
+| `/new`、`/clear` | 清除 | 保留 | 保留 |
 | `/memory clear` | 保留 | 清除 | 确认后清除 |
 
 - 「会话摘要」指本项目**所有**会话的摘要。其他项目的摘要不受影响。
 - `/memory clear` 也会清空所有项目共用的 `user.md`。它在询问之前先列出要清除的内容。
+- 执行 `/new` 或 `/clear` 后，以前会话的摘要仍会进入 prompt：至多 3 条，合计 800 字符。刚离开的会话如果压缩过，它的摘要也在其中。
+- 只想删除摘要时，删掉 `~/.agentao/memory/projects/` 里本项目的 `.sessions.jsonl`，再开一个新会话。`/memory` 会显示本项目 `.md` 文件的名字，摘要文件与它同名，后缀是 `.sessions.jsonl`。
 - 没有备份，也不能撤销。只想忘掉一条事实，就编辑文件，或让 agent 去改。
 - 有内容没能清除时，命令会指出是哪一项，不会报告成功；原因在 `agentao.log` 里。符号链接形式的记忆文件不会被写穿，所以会这样报告。
 
@@ -126,7 +127,7 @@ cp -R ~/.agentao/memory ~/agentao-memory-backup
 - 在 token 上限处被截断的摘要不会被采用：这次压缩以 `summary_truncated` 失败，历史保持原样。它和空摘要一样计入熔断器。例外是 API 报上下文溢出后的那次压缩：如果响应里已有摘要正文，就保留它，注明不完整，并在 `agentao.log` 记一条 warning，因为最后一步根本不保留摘要。这样的摘要只供当前会话使用，不会保存给以后的会话。
 - 自动压缩连续失败三次后，熔断器会暂停自动压缩。这时 `/context` 显示 `Compact breaker: open (3/3 consecutive failures, last: …)`。跑一次 `/compact`：它以探针身份运行，成功即复位熔断器。`/clear` 同样会复位。
 - 压缩也可能被有意**取消**：`PreCompact` 命令钩子返回 `{"hookSpecificOutput": {"compactionDecision": "cancel"}}`，或宿主的 `compaction_controller=` 返回取消。取消不计入熔断器，`/context` 里也看不到，去 `agentao.log` 里找 `Compaction cancelled:`。
-- `/clear` 和 `/memory clear` 会删掉**所有**会话的摘要。`/new` 不删，以往会话的摘要照样进入 `<memory-stable>`。
+- `/memory clear` 会删掉**所有**会话的摘要。`/new` 和 `/clear` 不删。
 
 ## 接下来读什么
 

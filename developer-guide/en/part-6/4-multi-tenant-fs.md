@@ -109,7 +109,7 @@ def cleanup_session_workdir(workdir: Path):
 With its defaults, `build_from_environment()` keeps memory under the account's `~/.agentao/memory/`, whatever the `working_directory`:
 
 - **`user.md`** is one file for every session of the account.
-- **`projects/<name>-<hash12>.md`** and **`.sessions.jsonl`** are keyed by the **project root** the factory resolves, not by `working_directory`. Tenant directories below one project (a `.git` or a configured `.agentao` above them, such as `/srv/app/.git` over `/srv/app/users/alice`) share both: one tenant's facts and compaction summaries reach another tenant's `<memory-stable>`, and `/clear` or `/memory clear` in one tenant's session deletes every tenant's summaries.
+- **`projects/<name>-<hash12>.md`** and **`.sessions.jsonl`** are keyed by the **project root** the factory resolves, not by `working_directory`. Tenant directories below one project (a `.git` or a configured `.agentao` above them, such as `/srv/app/.git` over `/srv/app/users/alice`) share both: one tenant's facts and compaction summaries reach another tenant's `<memory-stable>`, and `/memory clear` in one tenant's session deletes every tenant's summaries.
 
 Separate processes (Solution B) share these files too when they share `HOME`. This is by design, because the CLI shares memory across a project's subdirectories, so the isolation is the host's job:
 

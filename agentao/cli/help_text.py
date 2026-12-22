@@ -13,14 +13,12 @@ All commands start with `/`:
 - `/provider` - List or switch API providers
   - `/provider` - Show current provider and available providers
   - `/provider <NAME>` - Switch to provider (reads XXXX_API_KEY, XXXX_BASE_URL, XXXX_MODEL from env)
-- `/clear` - Save current session, clear the conversation and this project's session summaries, and start a new one
-  - Keeps long-term memory; `/memory clear` clears it
+- `/new` or `/clear` - Save current session and start a fresh conversation (two names for one command)
+  - Keeps long-term memory and session summaries (both still reach the prompt); `/memory clear` clears them
   - Resets permission mode to workspace-write
   - `/clear all` - Alias for `/clear` (backward compatible)
-  - Any other argument is refused, and nothing is cleared
-- `/new` - Save current session and start a fresh conversation
-  - Preserves long-term memory and earlier session summaries (both still reach the prompt); resets permission mode to workspace-write
-- Both: background agents keep running but no longer report into the conversation — check `/agents --all` once they finish
+  - Any other argument is refused, and the session is not reset
+  - Background agents keep running but no longer report into the conversation — check `/agents --all` once they finish
 - `/status` - Show conversation status
 - `/diff` - Show the repo's staged changes, unstaged changes and untracked files (read-only, no model turn; long output is cut and says so)
 - `/sessions [subcommand]` - Manage saved sessions

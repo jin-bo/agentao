@@ -81,8 +81,7 @@ All commands start with `/`:
   - `/model` - Show current and available models
   - `/model gpt-5.4` - Switch to GPT-4o
   - `/model claude-sonnet-4-6` - Switch to Claude Sonnet
-- `/clear` - Clear conversation history and this project's session summaries; long-term memory files are kept
-- `/new` - Start a fresh conversation, keeping long-term memories and earlier session summaries
+- `/new` or `/clear` - Start a fresh conversation, keeping long-term memory and session summaries
 - `/status` - Show conversation status (includes current model)
 - `/context` - Show context-window token usage (`/context limit <n>` to change it)
 - `/compact` - Summarize older history now into a compact block (manual compaction)
@@ -121,8 +120,7 @@ You: /model gpt-5.4       (switch to GPT-4o)
 You: /skills list        (list all skills)
 You: /memory             (show memories)
 You: /status             (show status and current model)
-You: /new                (fresh conversation, all memory kept)
-You: /clear              (clear history and session summaries)
+You: /new                (fresh conversation, all memory kept; same as /clear)
 ```
 
 ### Code Analysis

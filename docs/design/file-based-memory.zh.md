@@ -165,20 +165,21 @@ status: proposal
 
 | 命令 | 当前对话 | 会话摘要 | 长期记忆文件 |
 |---|---|---|---|
-| `/new` | 清空 | 保留 | 保留 |
-| `/clear` | 清空 | 清空 | 保留 |
+| `/new`、`/clear` | 清空 | 保留 | 保留 |
 | `/memory clear` | 保留 | 清空 | 确认后清空 |
+
+`/new` 和 `/clear` 是同一个命令。#788 最初让 `/clear` 同时删除摘要，但这个命令看起来只清当前对话，却会不经确认删掉其他会话的摘要。代价是：压缩过的会话会给下一个会话留下至多 800 字符的摘要（§4.7）。
 
 - `/memory` 显示可用的 Markdown 路径、大小、内容及截断提示。末尾注明“`/memory import` 可导入 0.5.x 的长期记忆，旧会话摘要不迁移”。它不打开 SQLite 数据库。
 - `/memory import [project]` 执行迁移（§4.8）。
-- `/memory session` 仍显示当前会话最近 10 条摘要。`/clear` 和 `/memory clear` 清空当前项目所有会话的摘要，影响从子目录启动的会话。其他项目的摘要和项目记忆不变。其余 `/memory` 子命令删除。
+- `/memory session` 仍显示当前会话最近 10 条摘要。`/memory clear` 清空当前项目所有会话的摘要，影响从子目录启动的会话。其他项目的摘要和项目记忆不变。其余 `/memory` 子命令删除。
 - 不保留 `.bak` 副本。为用户要求忘掉的内容留一份完整明文副本，违背了这个要求本身。
 
 **`Agentao.clear_memory() -> MemoryWipeResult`** 是唯一的完整清理入口，供 `/memory clear` 和宿主使用：
 
 1. 通过 agent 的 `FileSystem` 分别清空两个 Markdown 文件。缺失的文件视为空，不创建。
 2. 即使某个文件清空失败，也调用 `MemoryManager.clear_all_session_summaries()`。所有存储走同一条路径：`store.clear_session_summaries()` 抛出异常即为失败，回读 `session_summaries_remain()`（`memory/manager.py:681`）不能把它变成成功；只有清理未抛异常时，回读为空才算确认。现有方法吞掉异常并返回 `0`（`manager.py:663`），这一点要改。清理同时重置尾部缓存和最近保存的记录。
-3. Markdown 读回确认为空。`/clear` 复用同一摘要清理逻辑。
+3. Markdown 读回确认为空。
 
 `ok` 和 `not_cleared` 保持原有含义（`memory/models.py:125`）；`not_cleared` 列出仍然存在的每个文件或"session summaries"。记忆条数改为已清空的文件名。记忆关闭时跳过第 1 步。
 
@@ -262,7 +263,7 @@ status: proposal
 | 版本 | 改动 |
 |---|---|
 | **0.5.28**（#751、#738；已发布） | `save_memory` 回报实际使用的 scope 和库、是否降级，以及条目是新建还是覆盖。 |
-| **0.6.0** | 默认采用 Markdown 和项目 JSONL。删除 §4.7 列出的旧调用路径及 `MemoryManager.wipe_all()`。新增 `memory_dir=`、`Agentao.clear_memory()`、`agentao memory import` 和 `/memory import`。`/clear` 保留长期记忆，`/memory clear` 先确认。弃用 `MemoryStore` 和 `SQLiteMemoryStore` 的长期记忆方法。 |
+| **0.6.0** | 默认采用 Markdown 和项目 JSONL。删除 §4.7 列出的旧调用路径及 `MemoryManager.wipe_all()`。新增 `memory_dir=`、`Agentao.clear_memory()`、`agentao memory import` 和 `/memory import`。`/clear` 与 `/new` 一样保留全部记忆，`/memory clear` 先确认。弃用 `MemoryStore` 和 `SQLiteMemoryStore` 的长期记忆方法。 |
 | **0.7.0** | 删除 deprecated 的 `MemoryStore` 方法。届时再决定是否保留迁移：用户可能从 0.5.x 直接升级到 0.7.0。 |
 
 **发布阻断项，已由 #788 解除。** 0.6.0 不能在各切片之间发布：§4.6 的清理改动合入之前，`/clear` 和 `/memory clear` 会报告所有记忆已清除（`MemoryManager.wipe_all()` 返回 `ok`），而 Markdown 文件仍会进入下一次 prompt。`/memory clear` 的确认提示和两个命令的结果消息，都必须与实际清除的内容一致。
@@ -290,7 +291,7 @@ status: proposal
 - **Prompt。** 两个路径都出现。prompt 中不再有任何 `save_memory` 文字。超过 4,096 字节的文件在完整行处截断并附说明。内容经过脱敏、转义和 tag 剥除。禁用 `write_file` 和 `replace` 后，内容仍然注入，写入指令不出现。本身是符号链接的记忆文件显示为一行说明。
 - **刷新。** 对记忆文件的 `write_file`，会出现在同一轮的下一次请求中。文件不变时，前缀在各批次和各轮之间逐字节一致。
 - **#751 回归。** 在一次"记住"请求之后，模型看到的工具结果包含记忆文件的绝对路径。
-- **清理。** `/clear` 保留两个 Markdown 文件。`/memory clear` 先确认，再清空两个 Markdown 文件和会话摘要。文件无法清空或摘要库不可读时，`clear_memory()` 返回 `ok == False` 并写明是哪一部分。文件只含损坏行且 `unlink` 失败时，即使回读为空也报告失败。`MEMORY_CLEARED` 携带新字段。`MemoryManager` 上没有 `wipe_all`。
+- **清理。** `/new` 和 `/clear` 保留两个 Markdown 文件和会话摘要。`/memory clear` 先确认，再清空两个 Markdown 文件和会话摘要。文件无法清空或摘要库不可读时，`clear_memory()` 返回 `ok == False` 并写明是哪一部分。文件只含损坏行且 `unlink` 失败时，即使回读为空也报告失败。`MEMORY_CLEARED` 携带新字段。`MemoryManager` 上没有 `wipe_all`。
 - **删除的路径。** 上下文统计和轮次结束时都不调用 `get_all_entries()`；不发出 `MEMORY_WRITE`；压缩时不调用 `MemoryCrystallizer`；`/crystallize` 照常可用。
 - **迁移。** 不带参数时，只有用户库的 `user` 行进入 `user.md`。带 `--project` 时，项目库的 `project` 行进入项目文件。在主目录下两者是同一个数据库时，每种 scope 只进自己的文件。已存在的目标被跳过；创建时遇到 `EEXIST` 跳过；空来源不创建文件；第二次执行不导入任何内容。不存在的库不会被创建；没有 `memories` 表的库不导入任何内容；被锁或损坏的库报告错误，不写入任何内容；来源在迁移后不变。终端命令在没有配置 API key 时也能运行。
 - **摘要读写。** 成功压缩追加一条，取消、失败或带 MCP 来源不追加。多行正文和中文正文能往返，在文件中可直接阅读。非法 UTF-8、非法 JSON 或字段不对的行被跳过，有效记录仍可读。
@@ -305,7 +306,7 @@ status: proposal
 3. **自带 manager 接管摘要。** 未注入时，有项目 key 且使用默认本地文件系统就用本地 JSONL，其他情况一律用内存。选 JSONL 而不是有容量上限的 JSON 数组：按项目设上限会让一个会话的摘要把另一个会话的挤掉，而读-改-写与清理并发会把已清空的整段历史写回来。**有意按项目根目录而不是 `working_directory` 区分**：同一根目录下的所有工作目录共用这个文件，也共用它的清除。对在同一根目录下运行多个租户的宿主，这是已知并接受的代价；宿主应给每个租户注入自己的 manager 来隔离（`developer-guide/*/part-6/4-multi-tenant-fs.md`），这样连用户库也一并隔离了。按 `working_directory` 区分会把同一项目的 CLI 会话拆开，用户库仍然共享。
 4. **allow 规则只针对工作区之外的文件，并且只注入 agentao 自己构造的引擎。** 复用 `add_run_rules` 不新增权限层级；`snapshot()` 保持不变。
 5. **迁移是一个显式的独立命令，参数本身就是同意。** 没有启动时导入，没有标记文件，不与项目信任耦合，不需要交互确认；ACP 和 `agentao run` 的用户在终端中即可执行。
-6. **`/clear` 保留长期记忆；`/memory clear` 是唯一的清理方式，且不保留备份。**
+6. **`/clear` 等同于 `/new`，保留全部记忆；`/memory clear` 是唯一的清理方式，且不保留备份。**
 7. **`Agentao.clear_memory()` 取代 `MemoryManager.wipe_all()`，** 结果经过确认；旧名字会直接报错。
 8. **每个 Markdown 文件 4 KB。** 每轮开始和每个工具批次结束后刷新。摘要尾部另计，每个会话计算一次。
 9. **移动项目会改变两个项目文件的路径。** 项目改名、移动或新建 worktree 后，原 Markdown 和 JSONL 留在 `projects/` 下。

@@ -1,7 +1,7 @@
 """Test that /clear command resets tool confirmation mode.
 
 These tests drive the production reset path rather than simulating it. `/clear`
-(``agentao/cli/commands/reset.py::handle_clear_command``) resets blanket tool
+(``agentao/cli/commands/reset.py::handle_reset_command``) resets blanket tool
 auto-approval indirectly, by calling
 ``cli._apply_mode(PermissionMode.WORKSPACE_WRITE)`` — which is where
 ``allow_all_tools = False`` actually lives (``agentao/cli/app.py::_apply_mode``).
@@ -33,8 +33,8 @@ from agentao.permissions import PermissionMode
 def cli(tmp_path, monkeypatch):
     """An AgentaoCLI backed by a real runtime rooted in ``tmp_path``.
 
-    HOME is redirected first: ``/clear`` deletes the session summaries under
-    ``~/.agentao/memory/``, whatever the ``working_directory``.
+    HOME is redirected first: the memory files are under ``~/.agentao/memory/``,
+    whatever the ``working_directory``.
     """
     home = tmp_path / "home"
     home.mkdir()
@@ -50,9 +50,9 @@ def cli(tmp_path, monkeypatch):
 
 def _clear_reset(cli):
     """Run the real `/clear` handler."""
-    from agentao.cli.commands import handle_clear_command
+    from agentao.cli.commands import handle_reset_command
 
-    handle_clear_command(cli, "")
+    handle_reset_command(cli, "")
 
 
 def test_clear_resets_confirmation(cli):

@@ -722,10 +722,10 @@ def _acp_allowed(cli):
 
 
 def _new(cli):
-    from agentao.cli.commands.reset import handle_new_command
+    from agentao.cli.commands.reset import handle_reset_command
 
     before = cli.current_session_id
-    handle_new_command(cli, "")
+    handle_reset_command(cli, "")
     return cli.current_session_id != before
 
 
@@ -791,14 +791,13 @@ def test_untrusted_and_still_untrusted_switches_without_a_question(tmp_path, rea
     assert _new(cli) and not cli.agent.project_trust.trusted and not _skills(cli)
 
 
-@pytest.mark.parametrize("command", ["new", "clear"])
-def test_new_and_clear_stay_when_the_user_declines(tmp_path, real_cli, command):
+def test_a_reset_stays_when_the_user_declines(tmp_path, real_cli):
     from agentao.cli.commands import reset
 
     root = _project(tmp_path)
     cli = real_cli(root, "2", "3")
     before = cli.current_session_id
-    (reset.handle_new_command if command == "new" else reset.handle_clear_command)(cli, "")
+    reset.handle_reset_command(cli, "")
     assert cli.current_session_id == before and _skills(cli)
 
 

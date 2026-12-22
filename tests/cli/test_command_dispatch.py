@@ -100,18 +100,16 @@ def test_table_is_rebuilt_not_cached_across_calls():
 
 def test_handlers_are_bound_to_the_right_function(table):
     """Key-set comparisons never touch the values, so a swapped binding
-    (``"clear": handle_new_command``) would go unnoticed. Spot-check the
+    (``"clear": handle_compact_command``) would go unnoticed. Spot-check the
     pairs where a mix-up is both plausible and damaging."""
     from agentao.cli.commands import (
-        handle_clear_command,
         handle_mode_command,
-        handle_new_command,
+        handle_reset_command,
         handle_permission_command,
         handle_skills_command,
     )
 
-    assert table["clear"] is handle_clear_command
-    assert table["new"] is handle_new_command
+    assert table["clear"] is table["new"] is handle_reset_command
     assert table["mode"] is handle_mode_command
     assert table["permission"] is handle_permission_command
     assert table["skills"] is handle_skills_command
