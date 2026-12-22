@@ -804,8 +804,9 @@ _SHELL_READ_ONLY_ALLOW_RE = (
 # Write targets that ask in ``workspace-write``: a ``.git`` directory or file
 # (submodules and worktrees included) and ``.agentao``, at any depth.
 # Case-insensitive: on macOS's and Windows' default filesystems ``.GIT/config``
-# is ``.git/config``, and resolving a path does not fold its case.
-_PROTECTED_WRITE_PATH_RE = r"(?i)(?:^|/)\.(?:git|agentao)(?:/|$)"
+# is ``.git/config``, and resolving a path does not fold its case. Either
+# separator: on Windows a path outside the project has only ``\`` spellings.
+_PROTECTED_WRITE_PATH_RE = r"(?i)(?:^|[/\\])\.(?:git|agentao)(?:[/\\]|$)"
 
 # Credential files that ask in ``workspace-write``, at any depth: ``.env`` and
 # its variants, and ``*.pem`` / ``*.key``. A write can replace a key or plant

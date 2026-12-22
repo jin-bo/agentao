@@ -575,7 +575,7 @@ def test_a_secret_split_by_tag_characters_is_redacted(tmp_path):
     files = MemoryFiles(tmp_path / "mem", _project(tmp_path))
     files.ensure_dirs()
     key = "sk-proj-" + "a" * 30
-    files.user_path.write_text("- k " + key[:5] + "\U000E0041" + key[5:] + "\n")
+    files.user_path.write_text("- k " + key[:5] + "\U000E0041" + key[5:] + "\n", encoding="utf-8")
     rendered = files.render_content()
     assert key not in rendered and key[8:] not in rendered
 

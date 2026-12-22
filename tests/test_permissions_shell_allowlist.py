@@ -176,6 +176,17 @@ def test_workspace_write_allows_ordinary_paths(tmp_path, tool, path):
     assert e.decide(tool, {"file_path": path}) == ALLOW
 
 
+@pytest.mark.parametrize("path", [
+    r"C:\other\.git\config",
+    r"C:\Users\me\.agentao\mcp.json",
+    r"C:\Users\me\.agentao",
+])
+def test_windows_spellings_outside_the_project_are_protected(tmp_path, path):
+    # Outside the project no POSIX-form candidate exists, only the raw one.
+    e = _engine(tmp_path)
+    assert e.decide("write_file", {"file_path": path}) == ASK
+
+
 def test_symlink_alias_of_git_dir_is_protected(tmp_path):
     (tmp_path / ".git").mkdir()
     try:

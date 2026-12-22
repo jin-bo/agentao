@@ -35,6 +35,8 @@ _Targeting 0.6.0. Add entries under the relevant heading as work lands._
 
 ### Fixed
 
+- **On Windows, a `workspace-write` write to `.git` or `.agentao` outside the project asks.** The preset rule matched only `/`, so a `C:\...\.agentao\...` path was allowed by the engine. The built-in tools still refused such a path in their workspace check.
+
 ## [0.5.29] — 2026-12-21
 
 ### Added
