@@ -203,7 +203,7 @@
 **内置 preset** 在 `permissions.py::_PRESET_RULES`，按上述顺序追加在自定义规则之后（或在 `full-access` / `plan` 下放在前面）：
 
 - `workspace-write` —— 自动放行 `write_file` / `replace`，但目标位于任意层级的 `.git` 或 `.agentao` 目录下（或是 `.git` 文件）时改为 ask：`.git/config` 能让下一次 `git status` 执行命令（`core.fsmonitor`），`.agentao/` 里有 MCP server、hook 和插件。凭据文件同样 ask，不限层级：`.env` 与 `.env.*`（`.env.example`、`.sample`、`.template`、`.dist` 除外）、`*.pem`、`*.key`。只读 shell（`ls`、`cat`、`grep`、`head`、`tail`、`wc`、`diff`、`du`、`df`、`ps`、`pwd`、`which`、`echo`、`git status|log|diff|show|…`）仅在命令不含 shell 运算符、引号、反斜杠、括号、glob/花括号字符（cmd 下还不能含 `%`、`^`、`!`，PowerShell 下不能含 `@`；0.5.23 起），且 git 命令不带 `--output`、`--ext-diff`、`--textconv`（含其缩写）时才放行，其余 ask。git 配置中已有的驱动仍可能由这些 git 命令触发；拒绝任意选项写法的递归强制 `rm`（`-rf`、`-fr`、`-r -f`、`--recursive --force`；0.5.23 起）/ `sudo` / `mkfs` / `dd if=`；放行受信任文档站点（`.github.com`、`.docs.python.org`、`.wikipedia.org`、`.pypi.org`、`.readthedocs.io`、`r.jina.ai`）；屏蔽 SSRF 目标（`localhost`、`127.0.0.1`、`0.0.0.0`、`169.254.169.254`、`.internal`、`.local`、`::1`）；其余 → ask。
-- `read-only` —— preset 为空；`ToolRunner` 用 `tool.is_read_only` 直接短路，拒绝所有非只读工具。无论模式来自 runner 的标志（CLI、`agentao run`），还是只设了引擎（ACP 的 `session/set_mode`、嵌入宿主调用 `set_mode`），都会生效。只读工具是各读取类工具，外加只改会话状态的 `activate_skill` 和 `todo_write`。
+- `read-only` —— preset 为空；`ToolRunner` 用 `tool.is_read_only` 直接短路，拒绝所有非只读工具。只有真正的 `True` 才算：漏写 `@property` 或属性抛异常的宿主工具会被拒绝（自 0.6.1 起）。无论模式来自 runner 的标志（CLI、`agentao run`），还是只设了引擎（ACP 的 `session/set_mode`、嵌入宿主调用 `set_mode`），都会生效。只读工具是各读取类工具，外加只改会话状态的 `activate_skill` 和 `todo_write`。
 - `full-access` —— 单条 `{"tool": "*", "action": "allow"}`。
 - `plan` —— 拒绝所有写入；放行只读 shell allowlist；web 规则与 `workspace-write` 相同。其他非只读工具（MCP 或宿主工具，以及 `cancel_background_agent`）一律拒绝，用户规则或 run spec 规则写了 `allow` 也一样（0.6.1 起）。
 

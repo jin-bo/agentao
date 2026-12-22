@@ -451,6 +451,8 @@ you set the posture; you do not disable the engine.
   `replace` and `run_shell_command` — user rules are
   evaluated ahead of that preset — rather than `read-only`. Declare
   `is_read_only = True` only on a tool with no effect outside the session.
+  Only a real `True` counts (since 0.6.1): forget `@property` and the tool
+  is denied, as is one whose property raises.
   (`examples/ticket-automation` and `examples/saas-assistant` are the two
   worked versions.)
 - Rules come from `~/.agentao/permissions.json` (user scope only — a

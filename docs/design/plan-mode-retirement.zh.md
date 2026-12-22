@@ -60,7 +60,7 @@ ACP 的 `sessionUpdate: "plan"` 是 `todo_write` 的进度清单，与本文无�
 ```python
 if (
     self._plan_mode_active()
-    and not _declares_read_only(tool)
+    and not declares_read_only(tool)
     and not _allowed_by_mode_preset(engine_detail)
 ):
     return DENY, _synth(PermissionDecision.DENY, "mode-preset:plan")
@@ -68,7 +68,7 @@ if (
 
 `_plan_mode_active` 读取引擎的 `active_mode`。没有引擎时为假；读取抛异常时为真，即限制这次调用，而不中断整轮。
 
-`_declares_read_only` 只认 `is_read_only is True`：漏写 `@property` 的宿主工具返回的是绑定方法（真值），属性抛异常也不能中断整轮，两者都按非只读处理。
+`declares_read_only` 只认 `is_read_only is True`：漏写 `@property` 的宿主工具返回的是绑定方法（真值），属性抛异常也不能中断整轮，两者都按非只读处理。
 
 `_allowed_by_mode_preset` 要求判定为 `ALLOW`，**并且** `reason` 以 `mode-preset:` 开头。这个前缀是 `decide_detail` 已有的稳定格式，用户规则和运行规格的 `allow` 都是 `user-rule:`，所以不需要新字段。只看判定结果会放过用户的 `allow`；只处理“无匹配”会漏掉 `ask`。
 

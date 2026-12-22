@@ -60,7 +60,7 @@ The check goes in `agentao/runtime/tool_planning.py::ToolCallPlanner._decide`, a
 ```python
 if (
     self._plan_mode_active()
-    and not _declares_read_only(tool)
+    and not declares_read_only(tool)
     and not _allowed_by_mode_preset(engine_detail)
 ):
     return DENY, _synth(PermissionDecision.DENY, "mode-preset:plan")
@@ -68,7 +68,7 @@ if (
 
 `_plan_mode_active` reads the engine's `active_mode`. Without an engine it is false. If the property raises, it is true, so the call is restricted and the turn goes on.
 
-`_declares_read_only` accepts only `is_read_only is True`. A host tool that forgets `@property` answers a bound method, which is truthy, and a property that raises must not end the turn. Both count as not read-only.
+`declares_read_only` accepts only `is_read_only is True`. A host tool that forgets `@property` answers a bound method, which is truthy, and a property that raises must not end the turn. Both count as not read-only.
 
 `_allowed_by_mode_preset` requires an `ALLOW` decision **and** a `reason` that starts with `mode-preset:`. `decide_detail` already guarantees that format, and an `allow` from a user rule or a run spec reads `user-rule:`, so no new field is needed. Checking the decision alone would let a user `allow` through. Handling only "no match" would miss `ask`.
 

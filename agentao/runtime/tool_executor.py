@@ -45,6 +45,7 @@ from . import identity as _identity
 from .tool_planning import (
     ToolCallDecision,
     ToolCallPlan,
+    declares_read_only,
     is_foreground_subagent_call,
     is_pre_tool_hook_reason,
     pre_tool_hook_detail,
@@ -268,10 +269,7 @@ def _all_read_only(plans: List[ToolCallPlan], *, readonly_mode: bool = False) ->
             continue
         if is_foreground_subagent_call(plan.tool, plan.function_args, readonly_mode):
             return False
-        try:
-            if plan.tool.is_read_only is not True:
-                return False
-        except Exception:
+        if not declares_read_only(plan.tool):
             return False
     return True
 
@@ -425,7 +423,7 @@ class ToolExecutor:
             self._logger.info(f"Tool {fn} denied")
             detail = plan.permission_detail
             deny_reason = detail.reason if detail is not None else None
-            if readonly_mode and not tool.is_read_only:
+            if readonly_mode and not declares_read_only(tool):
                 # ``is True``: a duck-typed tool (or a MagicMock) answers any
                 # attribute, and only a real McpTool says this.
                 untrusted_mark = (

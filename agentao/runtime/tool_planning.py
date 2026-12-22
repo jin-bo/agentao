@@ -109,12 +109,12 @@ PRE_TOOL_HOOK_REASON_MAX_CHARS = 500
 _HOOK_REASON_ELISION = " [...]"
 
 
-def _declares_read_only(tool: Any) -> bool:
+def declares_read_only(tool: Any) -> bool:
     """Whether ``tool.is_read_only`` is exactly ``True``.
 
     A host tool that forgets ``@property`` answers a bound method, which is
     truthy, and one whose property raises must be denied, not end the turn.
-    Same reading as ``tool_executor._all_read_only``.
+    The one reading for the read-only gate, plan mode and batching.
     """
     try:
         return tool.is_read_only is True
@@ -843,7 +843,7 @@ class ToolCallPlanner:
         ``matched_rule=None`` so the public event still fires with the
         right ``outcome``.
         """
-        if readonly_mode and not tool.is_read_only:
+        if readonly_mode and not declares_read_only(tool):
             # Use the ``mode-preset:`` reason family so the string is
             # host-parseable like every other preset decision. The
             # ``read-only`` preset rule list is intentionally empty —
@@ -876,7 +876,7 @@ class ToolCallPlanner:
         # (docs/design/plan-mode-retirement.md §3.1).
         if (
             self._plan_mode_active()
-            and not _declares_read_only(tool)
+            and not declares_read_only(tool)
             and not _allowed_by_mode_preset(engine_detail)
         ):
             return ToolCallDecision.DENY, _synth(
