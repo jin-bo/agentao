@@ -228,6 +228,10 @@ class ToolRunner:
         # after setting it) must not stay pinned on the long-lived runner.
         self.last_tool_image = None
 
+    def note_history_compacted(self) -> None:
+        """Tell the doom-loop guard that a compaction replaced history."""
+        self._planner.note_history_compacted()
+
     def normalize_tool_calls(self, tool_calls: Any, availability: Any = None):
         """Surrogate-sanitize and name-repair tool_calls in one pass.
 

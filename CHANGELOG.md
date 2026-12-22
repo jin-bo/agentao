@@ -65,6 +65,7 @@ _Targeting 0.6.0. Add entries under the relevant heading as work lands._
 
 ### Fixed
 
+- **A turn no longer stops when the model reads a file again after a compaction.** The doom-loop guard counts identical tool calls, and a compaction did not clear the counts, so the third read of a file ended the turn with `doom_loop` although the model no longer had the content. A compaction that changes history now clears the counts of the calls that are not potential writes or background sub-agent launches. Three identical calls with no compaction between them still stop the turn, and so does the tenth identical call whatever the number of compactions.
 - **`agentao mcp` refuses `--stdio`, `--no-plugins` and `--trust-project` without `--acp`**, with exit `2` like every other command. It ignored them.
 - **On Windows, a `workspace-write` write to `.git` or `.agentao` outside the project asks.** The preset rule matched only `/`, so a `C:\...\.agentao\...` path was allowed by the engine. The built-in tools still refused such a path in their workspace check.
 

@@ -36,7 +36,13 @@ _planning_logger = logging.getLogger(__name__)
 
 # Repeating identical (name, args_raw) this many times trips doom-loop.
 # A potential write that is new this turn clears the other counts (#543).
+# A compaction clears the counts of the calls that ``note_history_compacted`` names.
 DOOM_LOOP_THRESHOLD = 3
+
+# The same limit for a count that a compaction does not clear. Without it, a
+# model that reads, compacts and reads again would loop until
+# ``max_iterations``, with a summarizer call in each round.
+DOOM_LOOP_ACROSS_COMPACTIONS = 10
 
 # Per-tool consecutive parse failures (with *different* malformed strings
 # each time, so the identical-args counter doesn't catch them) that trip
@@ -442,9 +448,15 @@ class ToolCallPlanner:
         #: consulted only after every DENY path, so it never loosens one.
         self.mcp_skill_gate: Optional[Callable[[str, Dict[str, Any], Any], Optional[str]]] = None
         self._doom_counter: Counter = Counter()
+        # The same counts, but kept across a compaction.
+        self._doom_total: Counter = Counter()
         # Keys of the potential writes planned this turn. Cleared only by
         # ``reset()``, so a repeated write never clears the counts again.
         self._seen_writes: set = set()
+        # Keys that are not recorded as potential writes, but whose counts a
+        # compaction must not clear: background sub-agent launches, and calls
+        # of a tool whose ``is_read_only`` raises.
+        self._kept_on_compaction: set = set()
         # Counts *consecutive* parse failures per tool name; reset on the
         # first successful parse for that tool. Distinct from
         # ``_doom_counter`` (which keys on identical-args repeats).
@@ -459,9 +471,25 @@ class ToolCallPlanner:
     def reset(self) -> None:
         """Clear the doom-loop counter. Call between ``chat()`` invocations."""
         self._doom_counter.clear()
+        self._doom_total.clear()
         self._seen_writes.clear()
+        self._kept_on_compaction.clear()
         self._consecutive_parse_failures.clear()
         self._empty_name_calls = 0
+
+    def note_history_compacted(self) -> None:
+        """Clear the identical-args counts of the calls that a compaction can excuse.
+
+        A compaction can take the results of earlier reads out of history, so
+        the model must read again, and that is not a loop. The counts of
+        potential writes and of background sub-agent launches stay: to lose a
+        result is no reason to repeat a write or to start the same child again.
+        So do those of a tool whose ``is_read_only`` raises: it may write.
+        ``DOOM_LOOP_ACROSS_COMPACTIONS`` still limits the total.
+        """
+        kept = self._seen_writes | self._kept_on_compaction
+        for key in [k for k in self._doom_counter if k not in kept]:
+            del self._doom_counter[key]
 
     def plan(
         self,
@@ -532,15 +560,21 @@ class ToolCallPlanner:
 
             doom_key = (function_name, function_args_raw)
             self._doom_counter[doom_key] += 1
+            self._doom_total[doom_key] += 1
+            repeats = 0
             if self._doom_counter[doom_key] >= DOOM_LOOP_THRESHOLD:
+                repeats = DOOM_LOOP_THRESHOLD
+            elif self._doom_total[doom_key] >= DOOM_LOOP_ACROSS_COMPACTIONS:
+                repeats = DOOM_LOOP_ACROSS_COMPACTIONS
+            if repeats:
                 self._logger.warning(
                     f"Doom-loop detected: {function_name} called "
-                    f"{DOOM_LOOP_THRESHOLD}+ times with identical args"
+                    f"{repeats}+ times with identical args"
                 )
                 result.early_messages.append(make_tool_result_message(
                     normalized_id, function_name,
                     f"[Doom-loop detected] Tool '{function_name}' was called "
-                    f"{DOOM_LOOP_THRESHOLD} times with identical arguments. "
+                    f"{repeats} times with identical arguments. "
                     f"Execution stopped to prevent an infinite loop. "
                     f"Please try a different approach or tool.",
                 ))
@@ -700,15 +734,23 @@ class ToolCallPlanner:
         try:
             read_only = tool.is_read_only is True
         except Exception:
-            return  # Unknown: keep the counts, so the guard stays as strong as before.
+            # Unknown: keep the counts, so the guard stays as strong as before.
+            self._kept_on_compaction.add(doom_key)
+            return
         if is_foreground_subagent_call(tool, function_args, readonly_mode):
             read_only = False
+        elif (
+            isinstance(tool, AgentToolWrapper)
+            and function_args.get("run_in_background") is True
+        ):
+            self._kept_on_compaction.add(doom_key)
         if read_only or doom_key in self._seen_writes:
             return
         self._seen_writes.add(doom_key)
-        own = self._doom_counter[doom_key]
-        self._doom_counter.clear()
-        self._doom_counter[doom_key] = own
+        for counter in (self._doom_counter, self._doom_total):
+            own = counter[doom_key]
+            counter.clear()
+            counter[doom_key] = own
 
     def _mcp_skill_note(
         self, tool: RegistrableTool, function_name: str, function_args: Dict[str, Any],
