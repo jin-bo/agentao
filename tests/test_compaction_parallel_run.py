@@ -302,6 +302,32 @@ def test_an_overflow_counts_and_clips_the_same_unread_results():
     assert [len(m["content"]) < 20_000 for m in out if m["role"] == "tool"] == [True] * 3 + [False] * 5
 
 
+@pytest.mark.parametrize("count", [1, 2, 3, 4, 5, 8])
+def test_the_standalone_clip_takes_the_most_recent_results_too(count):
+    cm = _cm()
+    history = [_request()] + _batch(count, content="y" * 20_000)
+
+    assert cm.microcompact_would_mutate(history, overflow=True, clip_recent=True) is True
+    assert cm.prepare_microcompact(
+        history, overflow=True, clip_recent=True,
+    ).tool_results_to_clip == count
+    out = cm.microcompact_messages(history, overflow=True, clip_recent=True)
+
+    assert all(
+        len(m["content"]) <= ContextManager.MICROCOMPACT_TOOL_LIMIT
+        for m in out if m["role"] == "tool"
+    )
+    assert _pairs_hold(out)
+
+
+def test_the_standalone_clip_keeps_a_result_the_tail_points_at():
+    cm = _cm()
+    cm.mcp_pointer_provider = lambda messages: {3}
+    history = [_request()] + _batch(3, content="y" * 20_000)
+
+    assert cm._microcompactable_indices(history, overflow=True, clip_recent=True) == {2, 4}
+
+
 def test_a_model_reply_makes_results_old_enough_to_clip():
     cm = _cm()
     history = _band_history() + [{"role": "assistant", "content": "read them"}]
@@ -552,7 +578,9 @@ def test_a_real_window_at_the_limit_recovers_by_clipping(isolated_cwd):
     assert any(is_kept_request(m) for m in last)
     assert any("[Conversation Summary]" in str(m.get("content")) for m in last)
     clipped = [c for c in turn.tool_contents(last) if "full result saved to" in c]
-    assert len(clipped) == 11
+    # The threshold compaction already ran, so the overflow has nothing to
+    # summarize and the standalone clip takes the most recent results too.
+    assert len(clipped) == 16
     for content in clipped:
         path = Path(content.split("saved to ")[1].split(",")[0])
         saved = path.read_text()
@@ -614,7 +642,7 @@ def test_a_first_request_that_fans_out_recovers_by_clipping(isolated_cwd):
     last = turn.requests[-1]
     assert last[1]["role"] == "user" and "do the batch" in last[1]["content"]
     assert not any("[Conversation Summary]" in str(m.get("content")) for m in last)
-    assert len([c for c in turn.tool_contents(last) if "full result saved to" in c]) == 11
+    assert len([c for c in turn.tool_contents(last) if "full result saved to" in c]) == 16
     turn.agent.close()
 
 
@@ -691,6 +719,365 @@ def test_a_413_with_no_cut_does_not_clip(isolated_cwd):
     assert out.startswith("[LLM API error:")
     assert all("omitted by microcompact" not in str(m.get("content")) for m in turn.agent.messages)
     turn.agent.close()
+
+
+# ---------------------------------------------------------------------------
+# The overflow ladder, step by step
+# (docs/design/compaction-recovery-and-continuity.md §2.3)
+# ---------------------------------------------------------------------------
+
+
+class _Ladder:
+    """A turn whose provider refuses the next ``refusals`` requests.
+
+    By count and not by size, so a test picks which step the ladder reaches.
+    The error names no window, so nothing is learned from it.
+    """
+
+    def __init__(self, history, refusals, controller=None, error=None):
+        self.turn = _Turn([], hard_limit=None, compaction_controller=controller)
+        self.agent, self.cm = self.turn.agent, self.turn.cm
+        self.cm.max_tokens = 1_000_000  # no threshold tier runs
+        self.agent.messages.extend(history)
+        self.refusals = refusals
+        self.error = error or (lambda n: Exception(f"maximum context length exceeded #{n}"))
+        self.sent = []
+        self.runs = []
+        run = self.agent.compaction_coordinator.run
+
+        def recorded(request, **kwargs):
+            out = run(request, **kwargs)
+            self.runs.append((request.kind, out.outcome.status))
+            return out
+
+        self.agent.compaction_coordinator.run = recorded
+        self.agent._llm_call = self._llm
+
+    def _llm(self, messages, tools, token):
+        self.sent.append(json.dumps(messages))
+        if len(self.sent) <= self.refusals:
+            raise self.error(len(self.sent))
+        return _response("done")
+
+    def go(self):
+        """Run the ladder on the history as it stands, with no new user message."""
+        from agentao.cancellation import CancellationToken
+        from agentao.runtime.chat_loop._runner import ChatLoopRunner
+
+        system = self.agent._build_system_prompt()
+        out = ChatLoopRunner(self.agent)._call_llm_with_overflow_recovery(
+            [{"role": "system", "content": system}] + self.agent.messages,
+            system, [], CancellationToken(),
+        )
+        self.agent.close()
+        assert len(set(self.sent)) == len(self.sent), "an unchanged request was sent again"
+        assert _pairs_hold(self.agent.messages)
+        return out
+
+    def whole(self, size=20_000):
+        return sum(
+            len(m["content"]) == size for m in self.agent.messages if m.get("role") == "tool"
+        )
+
+
+BIG = "y" * 20_000
+
+
+def test_a_full_compaction_that_is_enough_keeps_the_recent_results(isolated_cwd):
+    ladder = _Ladder([_request()] + _older_work() + _batch(8, content=BIG), refusals=1)
+
+    assert ladder.go().error_return is None
+
+    assert ladder.runs == [("full", "success")]
+    assert len(ladder.sent) == 2
+    assert ladder.whole() == 5
+
+
+def test_an_overflow_after_the_full_compaction_clips_the_recent_run(isolated_cwd):
+    """Minimal history would drop the summary and keep the five results whole."""
+    ladder = _Ladder([_request()] + _older_work() + _batch(8, content=BIG), refusals=2)
+
+    assert ladder.go().error_return is None
+
+    assert ladder.runs == [("full", "success"), ("microcompact", "success")]
+    assert len(ladder.sent) == 3
+    assert ladder.whole() == 0
+    assert "[Conversation Summary]" in ladder.sent[-1]
+
+
+def test_minimal_history_runs_when_its_window_holds_no_large_result(isolated_cwd):
+    history = [_request()] + _older_work() + _batch(8, content=BIG)
+    ladder = _Ladder(history + [{"role": "assistant", "content": "ok"}, _request("next")], refusals=2)
+
+    assert ladder.go().error_return is None
+
+    assert [kind for kind, _ in ladder.runs] == ["full", "minimal_history"]
+    assert len(ladder.sent) == 3
+
+
+def test_minimal_history_runs_when_the_size_is_not_in_the_results(isolated_cwd):
+    """The window holds a clippable result, but the clip would shed almost nothing."""
+    write = _batch(1, "w", content="ok")
+    write[0]["tool_calls"][0]["function"]["arguments"] = json.dumps({"content": "z" * 200_000})
+    history = [_request()] + _older_work() + write + _batch(1, "r", content="y" * 3_100)
+    ladder = _Ladder(history, refusals=2)
+
+    assert ladder.go().error_return is None
+
+    assert ladder.runs == [("full", "success"), ("minimal_history", "success")]
+    assert "z" * 1_000 not in ladder.sent[-1]
+
+
+@pytest.mark.parametrize("priced", [False, True], ids=["unpriced", "priced"])
+def test_an_image_minimal_history_would_drop_decides_for_it(priced):
+    """Images count as zero tokens by default, so the clip looked better and
+    the last resend still carried every image."""
+    cm = _cm()
+    if priced:
+        cm.image_token_estimator = lambda block: 10
+    image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}
+    request = {"role": "user", "content": [{"type": "text", "text": REMINDER + "look"}, image]}
+    summary = {"role": "system", "content": "[Conversation Summary]\n" + "earlier work\n" * 50}
+    history = [summary, request] + _batch(3, content=BIG)
+
+    assert cm.clip_sheds_more_than_minimal_history(history) is priced
+    assert cm.clip_sheds_more_than_minimal_history([summary, _request()] + _batch(3, content=BIG)) is True
+
+
+def test_a_skill_body_that_is_synced_back_is_not_shed():
+    """Minimal history looked better by the size of a body the runner appends
+    again, so the last resend was as large as the refused one."""
+    cm = _cm()
+    summary = {"role": "system", "content": "[Conversation Summary]\nearlier work"}
+    history = (
+        [summary, _request(), _skill_loaded(90_000)]
+        + _batch(1, "a", content="ok") + _batch(3, content=BIG)
+    )
+
+    assert cm.minimal_history_would_help(history) is True
+    assert cm.clip_sheds_more_than_minimal_history(history) is True
+
+
+@pytest.mark.parametrize("latest", ["unloaded", "reloaded"])
+def test_a_skill_body_that_does_not_come_back_is_shed(latest):
+    """A deactivated or replaced body counted as synced back, so the clip ran
+    and the last resend still carried it."""
+    from agentao.skills.manager import _skill_unloaded_message
+
+    cm = _cm()
+    summary = {"role": "system", "content": "[Conversation Summary]\nearlier work"}
+    note = (
+        {"role": "user", "content": _skill_unloaded_message("wiki")}
+        if latest == "unloaded" else _skill_loaded(100)
+    )
+    history = (
+        [summary, _request(), _skill_loaded(90_000), note]
+        + _batch(1, "a", content="ok") + _batch(3, content=BIG)
+    )
+
+    assert cm.clip_sheds_more_than_minimal_history(history) is False
+
+
+def test_an_mcp_note_that_a_newer_activation_replaced_is_shed():
+    from agentao.skills.provenance import mcp_activation_name
+
+    cm = _cm()
+    summary = {"role": "system", "content": "[Conversation Summary]\nearlier work"}
+    note = _skill_loaded(90_000)
+    note["content"] = note["content"].replace('"wiki"', '"mcp:s/wiki"', 1)
+    activation = _batch(1, "a", content="Skill Activated: mcp:s/wiki\nbody")
+    activation[1]["name"] = "activate_skill"
+    history = [summary, _request(), note] + activation + _batch(3, content=BIG)
+    cm.mcp_pointer_provider = lambda messages: {4}
+    assert mcp_activation_name(history[4]) == "mcp:s/wiki"
+
+    assert cm.clip_sheds_more_than_minimal_history(history) is False
+
+
+def test_an_mcp_skill_body_that_is_synced_back_is_not_shed():
+    """An active MCP skill's body is in its activation result, and it comes
+    back as a ``Skill loaded`` message when minimal history drops that result."""
+    cm = _cm()
+    summary = {"role": "system", "content": "[Conversation Summary]\nearlier work"}
+    history = (
+        [summary, _request()]
+        + _batch(1, "a", content="b" * 90_000) + _batch(3, content=BIG)
+    )
+
+    cm.mcp_pointer_provider = lambda messages: {3}
+
+    assert cm.minimal_history_would_help(history) is True
+    assert cm.clip_sheds_more_than_minimal_history(history) is True
+
+
+@pytest.mark.parametrize("count", [1, 2, 3, 4, 5])
+def test_a_small_first_batch_recovers(isolated_cwd, count):
+    """Up to five results used to be protected at every step."""
+    ladder = _Ladder([_request()] + _batch(count, content=BIG), refusals=1)
+
+    assert ladder.go().error_return is None
+
+    assert ladder.runs == [("full", "skipped"), ("microcompact", "success")]
+    assert len(ladder.sent) == 2
+    assert ladder.whole() == 0
+
+
+def test_a_failed_summary_clips_then_falls_to_minimal_history(isolated_cwd):
+    history = (
+        [_request()] + _older_work() + _batch(6, content=BIG)
+        + [{"role": "assistant", "content": "ok"}, _request("next")]
+    )
+    ladder = _Ladder(history, refusals=2)
+    ladder.cm._summarize_formatted = lambda formatted, **k: ""
+
+    assert ladder.go().error_return is None
+
+    assert ladder.runs == [
+        ("full", "failed"), ("microcompact", "success"), ("minimal_history", "success"),
+    ]
+    assert len(ladder.sent) == 3
+
+
+def test_nothing_changed_goes_straight_to_minimal_history(isolated_cwd):
+    """No large result to clip: the request is not sent again as it was."""
+    history = [_request()] + _older_work() + [{"role": "user", "content": "hm"}]
+    ladder = _Ladder(history, refusals=1)
+    ladder.cm._summarize_formatted = lambda formatted, **k: ""
+
+    assert ladder.go().error_return is None
+
+    assert [kind for kind, _ in ladder.runs] == ["full", "microcompact", "minimal_history"]
+    assert ladder.runs[1] == ("microcompact", "skipped")
+    assert len(ladder.sent) == 2
+
+
+def test_no_step_left_returns_the_first_error_without_a_resend(isolated_cwd):
+    ladder = _Ladder([_request()] + _batch(8), refusals=9)
+
+    out = ladder.go()
+
+    assert "#1" in out.error_return
+    assert ladder.runs == [
+        ("full", "skipped"), ("microcompact", "skipped"), ("minimal_history", "skipped"),
+    ]
+    assert len(ladder.sent) == 1
+
+
+AFTER_THE_BATCH = [{"role": "assistant", "content": "ok"}, _request("next")]
+
+
+@pytest.mark.parametrize("after", [AFTER_THE_BATCH, []], ids=["minimal_history", "microcompact"])
+def test_the_ladder_resends_at_most_twice(isolated_cwd, after, request):
+    ladder = _Ladder(
+        [_request()] + _older_work() + _batch(8, content=BIG) + after, refusals=9,
+    )
+
+    out = ladder.go()
+
+    assert "#3" in out.error_return, "the most recent error is the one returned"
+    assert [kind for kind, _ in ladder.runs] == ["full", request.node.callspec.id]
+    assert len(ladder.sent) == 3
+
+
+def test_a_clip_already_tried_is_not_tried_again(isolated_cwd):
+    ladder = _Ladder([_request()] + _batch(8, content=BIG), refusals=9)
+
+    out = ladder.go()
+
+    assert "#2" in out.error_return
+    assert ladder.runs == [
+        ("full", "skipped"), ("microcompact", "success"), ("minimal_history", "skipped"),
+    ]
+    assert len(ladder.sent) == 2
+
+
+@pytest.mark.parametrize(
+    "refused, after", [("minimal_history", AFTER_THE_BATCH), ("microcompact", [])],
+)
+def test_a_host_refusal_late_in_the_ladder_returns_the_latest_error(isolated_cwd, refused, after):
+    from agentao.compaction.types import CompactionDecision
+
+    asked = []
+
+    def controller(ctx):
+        asked.append((ctx.kind, ctx.tool_results_to_clip))
+        return CompactionDecision(action="cancel" if ctx.kind == refused else "allow")
+
+    ladder = _Ladder(
+        [_request()] + _older_work() + _batch(8, content=BIG) + after,
+        refusals=9, controller=controller,
+    )
+
+    out = ladder.go()
+
+    assert "#2" in out.error_return
+    assert len(ladder.sent) == 2
+    assert any(
+        "[Conversation Summary]" in str(m.get("content")) for m in ladder.agent.messages
+    ), "a refused step changes nothing"
+    if refused == "microcompact":
+        assert ladder.whole() == 5
+        assert asked[-1] == ("microcompact", 5), "the host sees what the clip would take"
+
+
+def test_another_error_on_the_retry_ends_the_recovery(isolated_cwd):
+    ladder = _Ladder(
+        [_request()] + _older_work() + _batch(8, content=BIG), refusals=9,
+        error=lambda n: Exception("maximum context length exceeded" if n == 1 else "server fell over"),
+    )
+
+    out = ladder.go()
+
+    assert "server fell over" in out.error_return
+    assert [kind for kind, _ in ladder.runs] == ["full"]
+
+
+def test_a_cancel_during_a_retry_stays_a_cancel(isolated_cwd):
+    from agentao.cancellation import AgentCancelledError
+
+    ladder = _Ladder(
+        [_request()] + _older_work() + _batch(8, content=BIG), refusals=9,
+        error=lambda n: Exception("maximum context length exceeded") if n == 1
+        else AgentCancelledError("user"),
+    )
+
+    with pytest.raises(AgentCancelledError):
+        ladder.go()
+
+
+def test_a_clip_whose_copy_cannot_be_saved_still_recovers(isolated_cwd):
+    ladder = _Ladder([_request()] + _batch(3, content=BIG), refusals=1)
+    ladder.cm.clipped_result_saver = lambda name, content: None
+
+    assert ladder.go().error_return is None
+
+    assert ladder.whole() == 0
+    assert "saved to" not in ladder.sent[-1]
+
+
+def test_a_413_keeps_the_recent_results(isolated_cwd):
+    """One full compaction and one resend: never the standalone clip."""
+    import httpx
+    import openai
+
+    def too_large(n):
+        return openai.APIStatusError(
+            "Error code: 413",
+            response=httpx.Response(
+                413, request=httpx.Request("POST", "https://example.test/v1/chat/completions"),
+            ),
+            body={"message": "failed to parse request", "code": ""},
+        )
+
+    ladder = _Ladder(
+        [_request()] + _older_work() + _batch(8, content=BIG), refusals=9, error=too_large,
+    )
+
+    assert ladder.go().error_return is not None
+
+    assert ladder.runs == [("full", "success")]
+    assert len(ladder.sent) == 2
+    assert ladder.whole() == 5
 
 
 def test_every_refused_shape_leaves_a_valid_history(isolated_cwd):

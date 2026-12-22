@@ -473,7 +473,8 @@ def test_a_genuine_overflow_that_mentions_images_keeps_them_on_every_exit(script
 
     def fake_run(request, *, system_prompt, messages_with_system=None, **_):
         return SimpleNamespace(
-            outcome=SimpleNamespace(status=queue.pop(0), detail=None),
+            outcome=SimpleNamespace(
+                kind=request.kind, status=queue.pop(0), detail=None),
             system_prompt=system_prompt,
             messages_with_system=[{"role": "system", "content": system_prompt}] + agent.messages,
         )

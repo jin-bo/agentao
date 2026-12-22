@@ -423,8 +423,8 @@ case.
 |---|---|
 | Microcompaction | that pass is skipped; no error; not re-asked this turn |
 | Threshold | not re-asked this turn; if the API then overflows the host is asked **again**, with `reason=api_overflow` — a different question |
-| Overflow, full compaction did not succeed (0.5.20+) | asked with `kind=microcompact`, `reason=api_overflow` when the full compaction found no cut or failed, but not when it was cancelled. `tool_results_to_clip` can count results that the model has not read yet. A cancel returns the provider's error |
-| API overflow (either rung) | the provider's context-length error is returned to the caller. It does **not** fall through to `messages[-2:]` |
+| Overflow, standalone clip (0.5.20+) | asked with `kind=microcompact`, `reason=api_overflow` when the full compaction found no cut or failed, but not when it was cancelled. Since 0.6.0 also when the full compaction succeeded, the resend still overflowed, and clipping the tool results would shed more than minimal history. It is asked at most once per overflow. `tool_results_to_clip` can count results that the model has not read yet, and since 0.6.0 the five most recent too. A cancel returns the provider's latest error |
+| API overflow (either rung) | the provider's latest context-length error is returned to the caller. It does **not** fall through to `messages[-2:]` |
 | A bare `413` (0.5.17+) | the provider's `413` is returned to the caller. A `413` whose body names no token overflow and no image asks with `reason=api_overflow` too, but gets one compaction and one retry only: never minimal history, never image removal on that error alone. Since 0.5.24, a `400` that states a request-body byte limit (`decoded body exceeds N bytes`, OpenCode Go) is handled the same way |
 | Manual `/compact` | reported as cancelled; an immediate retry dispatches normally (it never latches) |
 

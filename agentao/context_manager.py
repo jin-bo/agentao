@@ -40,9 +40,6 @@ except ImportError:
     _tiktoken = None
     _TIKTOKEN_AVAILABLE = False
 
-# Switch to fast len/4 approximation for very large strings (from gemini-cli)
-_FAST_PATH_CHARS = 100_000
-
 
 #: Model names counted with ``o200k_base``. Checked before the ``cl100k_base``
 #: rule, which would otherwise take ``gpt-4o`` / ``gpt-4.1`` by its ``gpt-4``
@@ -139,8 +136,7 @@ _MESSAGE_ENVELOPE_TOKENS = 4
 def _heuristic_token_count(text: str, cjk_ratio: int = _CJK_RATIO_DEFAULT) -> int:
     """CJK-aware token estimation (adapted from gemini-cli tokenCalculation.ts).
 
-    Fast path for strings > 100K chars: len/4.
-    Otherwise weighted by character class:
+    Weighted by character class, at every length:
       ASCII (0-127):    0.25 tokens/char
       non-ASCII / CJK:  ``cjk_ratio`` / 100 tokens/char (1.3 by default;
                         :func:`_heuristic_cjk_ratio` gives it per model)
@@ -155,7 +151,7 @@ def _heuristic_token_count(text: str, cjk_ratio: int = _CJK_RATIO_DEFAULT) -> in
     fallback (T1.2).
     """
     n = len(text)
-    if n > _FAST_PATH_CHARS:
+    if text.isascii():
         return n // 4
     ascii_count = len(text.encode("ascii", "ignore"))
     non_ascii = n - ascii_count
@@ -776,8 +772,17 @@ class ContextManager:
         )
 
     @classmethod
-    def _head_tail_clip(cls, text: str, limit: int, note: str = "omitted") -> str:
+    def _head_tail_clip(
+        cls,
+        text: str,
+        limit: int,
+        note: str = "omitted",
+        head_ratio: Optional[float] = None,
+    ) -> str:
         """Keep the head + tail of ``text`` and say how much fell out between.
+
+        ``head_ratio`` is the head's share of what is kept,
+        :attr:`MICROCOMPACT_HEAD_RATIO` by default.
 
         One copy, because the call sites — microcompaction and the summary
         transcript's failure tier — need the identical shape, and the notice is
@@ -814,7 +819,7 @@ class ContextManager:
         # carried).
         reserve = len(f"\n[… {len(text) + cls._prior_omissions(text):,} chars {note} …]\n")
         avail = max(1, limit - reserve)
-        head = int(avail * cls.MICROCOMPACT_HEAD_RATIO)
+        head = int(avail * (cls.MICROCOMPACT_HEAD_RATIO if head_ratio is None else head_ratio))
         tail = avail - head
         kept = text[:head] + text[len(text) - tail:] if tail else text[:head]
         omitted = (
@@ -829,7 +834,11 @@ class ContextManager:
         )
 
     def _microcompactable_indices(
-        self, messages: List[Dict[str, Any]], *, overflow: bool = False,
+        self,
+        messages: List[Dict[str, Any]],
+        *,
+        overflow: bool = False,
+        clip_recent: bool = False,
     ) -> set:
         """Indices of tool messages a microcompact pass would actually shorten.
 
@@ -850,7 +859,30 @@ class ContextManager:
         Results the model has not read are not shortened either (#625), unless
         ``overflow`` says the provider refused the request. Then the choice is a
         clipped result or a failed turn.
+
+        ``clip_recent`` also drops the protection of the most recent results.
+        Only the standalone overflow clip passes it: a full compaction may have
+        shed enough already, and the model still needs what it just read.
         """
+        kept = self._pointer_results(messages)
+        tool_indices = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
+        # Never a count of 0 in the slice: ``tool_indices[-0:]`` is every index.
+        preserve = (
+            set() if clip_recent
+            else set(tool_indices[-self.MICROCOMPACT_PRESERVE_RECENT:])
+        )
+        if not overflow:
+            preserve |= _unread_tool_results(messages)
+        return {
+            i for i in tool_indices
+            if i not in preserve
+            and i not in kept
+            and isinstance(messages[i].get("content"), str)
+            and len(messages[i]["content"]) > self.MICROCOMPACT_TOOL_LIMIT
+        }
+
+    def _pointer_results(self, messages: List[Dict[str, Any]]) -> set:
+        """Indices of the results that hold an active MCP skill's body."""
         from .skills.provenance import can_carry_pointer, latest_mcp_activations
 
         kept = self._pointer_targets(messages)
@@ -863,17 +895,7 @@ class ContextManager:
                 i for i in latest_mcp_activations(messages).values()
                 if can_carry_pointer(messages[i]["content"])
             }
-        tool_indices = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
-        preserve = set(tool_indices[-self.MICROCOMPACT_PRESERVE_RECENT:])
-        if not overflow:
-            preserve |= _unread_tool_results(messages)
-        return {
-            i for i in tool_indices
-            if i not in preserve
-            and i not in kept
-            and isinstance(messages[i].get("content"), str)
-            and len(messages[i]["content"]) > self.MICROCOMPACT_TOOL_LIMIT
-        }
+        return kept
 
     def _pointer_targets(self, messages: List[Dict[str, Any]]) -> Optional[set]:
         """Indices the active-skills block points at, from the agent, or ``None``.
@@ -896,7 +918,11 @@ class ContextManager:
         return answer
 
     def microcompact_would_mutate(
-        self, messages: List[Dict[str, Any]], *, overflow: bool = False,
+        self,
+        messages: List[Dict[str, Any]],
+        *,
+        overflow: bool = False,
+        clip_recent: bool = False,
     ) -> bool:
         """True when :meth:`microcompact_messages` would shorten something.
 
@@ -907,7 +933,9 @@ class ContextManager:
         would fork a ``PreCompact`` hook subprocess per iteration and emit a
         ``CONTEXT_COMPRESSED`` reporting ``pre == post``.
         """
-        return bool(self._microcompactable_indices(messages, overflow=overflow))
+        return bool(self._microcompactable_indices(
+            messages, overflow=overflow, clip_recent=clip_recent,
+        ))
 
     def _clip_note(self, msg: Dict[str, Any], overflow: bool) -> str:
         """The omission note for one clip, naming a saved copy if there is one."""
@@ -925,6 +953,7 @@ class ContextManager:
         messages: List[Dict[str, Any]],
         *,
         overflow: bool = False,
+        clip_recent: bool = False,
     ) -> List[Dict[str, Any]]:
         """Truncate large tool results without calling the LLM.
 
@@ -937,7 +966,8 @@ class ContextManager:
         Results the model has not read stay whole, unless ``overflow`` says the
         provider refused the request (:meth:`_microcompactable_indices`). Then
         each clipped result is saved first, and the note names the copy
-        (:attr:`clipped_result_saver`).
+        (:attr:`clipped_result_saver`). ``clip_recent`` shortens the most recent
+        results too.
 
         Records whether anything was actually shortened on
         :attr:`last_microcompact_mutated`. The return value cannot carry it —
@@ -947,7 +977,9 @@ class ContextManager:
         ``last_summary_finish_reason_missing``, and for the same reason: this
         class holds no agent reference, so the call sites fold it in.
         """
-        targets = self._microcompactable_indices(messages, overflow=overflow)
+        targets = self._microcompactable_indices(
+            messages, overflow=overflow, clip_recent=clip_recent,
+        )
 
         result = []
         for i, msg in enumerate(messages):
@@ -1614,17 +1646,7 @@ class ContextManager:
             if images:
                 text += f"\n[{images} attachment(s) of this request were not kept.]"
 
-        budget = self._summary_input_budget()
-        cost = self.count_tokens_in_text(text)
-        # The cut is proportional, and the ends it keeps can cost more per
-        # character than the middle it drops, so one pass can miss the budget.
-        for _ in range(self._KEPT_REQUEST_CLIP_PASSES):
-            if cost <= budget:
-                break
-            text = self._head_tail_clip(
-                text, max(1, len(text) * budget // cost),
-            )
-            cost = self.count_tokens_in_text(text)
+        text = self._clip_ends_to_token_budget(text, self._summary_input_budget())
         return {"role": "user", "content": KEPT_REQUEST_NOTE + text}
 
     def commit_compaction(
@@ -1739,6 +1761,7 @@ class ContextManager:
         messages: List[Dict[str, Any]],
         *,
         overflow: bool = False,
+        clip_recent: bool = False,
     ) -> "PreparedMicrocompact":
         """Count what a microcompaction pass would shorten, without doing it.
 
@@ -1756,7 +1779,9 @@ class ContextManager:
         """
         return PreparedMicrocompact(
             tool_results_to_clip=len(
-                self._microcompactable_indices(messages, overflow=overflow),
+                self._microcompactable_indices(
+                    messages, overflow=overflow, clip_recent=clip_recent,
+                ),
             ),
         )
 
@@ -1900,6 +1925,75 @@ class ContextManager:
         return kept is None or (
             self.estimate_tokens(messages[:start]) > self.estimate_tokens([kept])
         )
+
+    def clip_sheds_more_than_minimal_history(
+        self, messages: List[Dict[str, Any]], *, keep_tail: int = 2,
+    ) -> bool:
+        """True when the standalone clip would shrink history more than the last rung.
+
+        A batch of results at the end of history cannot be cut, so minimal
+        history keeps all of it and drops the summary instead. When the size is
+        in that batch, the clip is the step that helps. A large result there is
+        not enough to say so: the size can also be in a message that only
+        minimal history drops, such as the arguments of an earlier call.
+
+        ``False`` when minimal history would drop an image and nothing prices
+        images: they count as zero tokens, so the comparison cannot see what
+        dropping one saves, and the clip keeps them all.
+
+        Skill bodies that minimal history would drop do not count as shed: the
+        runner syncs an active skill's body back before the resend. A body is a
+        skill's latest state note, if that is ``Skill loaded``, or the activation
+        result of an active MCP skill (:meth:`_pointer_results`). An older copy,
+        or the body of a skill that is no longer active, does not come back, so
+        it counts as shed.
+
+        Pure: it saves no copy and leaves :attr:`last_microcompact_mutated`.
+        """
+        from .skills.provenance import (
+            is_loaded_state, mcp_activation_name, skill_state_name,
+        )
+
+        dropped = messages[:self._minimal_history_start(messages, keep_tail)]
+        minimal_helps = self.minimal_history_would_help(messages, keep_tail=keep_tail)
+        if minimal_helps and self.image_token_estimator is None and any(
+            isinstance(block, dict) and block.get("type") != "text"
+            for msg in dropped
+            if isinstance(msg.get("content"), list)
+            for block in msg["content"]
+        ):
+            return False
+        clip_shed = 0
+        for i in self._microcompactable_indices(
+            messages, overflow=True, clip_recent=True,
+        ):
+            content = messages[i]["content"]
+            clipped = self._head_tail_clip(content, self.MICROCOMPACT_TOOL_LIMIT)
+            clip_shed += (
+                self.count_tokens_in_text(content) - self.count_tokens_in_text(clipped)
+            )
+        minimal_shed = 0
+        if minimal_helps:
+            minimal_shed = self.estimate_tokens(messages) - self.estimate_tokens(
+                self.apply_minimal_history(messages, keep_tail=keep_tail)
+            )
+            latest_state: Dict[str, int] = {}
+            for i, msg in enumerate(messages):
+                name = skill_state_name(msg)
+                if name is not None:
+                    latest_state[name] = i
+            pointed = self._pointer_results(messages)
+            for i in pointed:
+                # The result is the copy in use, so an older note is not.
+                latest_state.pop(mcp_activation_name(messages[i]), None)
+            synced_back = pointed | {
+                i for i in latest_state.values()
+                if is_loaded_state(messages[i]["content"])
+            }
+            minimal_shed -= self.estimate_tokens([
+                m for i, m in enumerate(dropped) if i in synced_back
+            ])
+        return clip_shed > minimal_shed
 
     def prepare_minimal_history(
         self,
@@ -2271,11 +2365,6 @@ class ContextManager:
     # limit makes an already-clipped result pass through untouched.
     _ERROR_RESULT_TRUNCATION = 4_000
     _MESSAGE_TRUNCATION = 2_000
-    # A rehydrated ``[Conversation Summary]`` folded into a new one. Larger than
-    # an ordinary message, and exempt from budget eviction in
-    # :meth:`_join_within_budget`, because it is the only surviving record of
-    # everything before the previous compaction — see :meth:`_render_carry_summary`.
-    _CARRY_SUMMARY_TRUNCATION = 8_000
 
     # Total ceiling on the assembled transcript, as a fraction of the context
     # window. Raising the per-entry caps without this would be trading one
@@ -2287,7 +2376,7 @@ class ContextManager:
     # single message.
     _SUMMARY_INPUT_BUDGET_RATIO = 0.10
     _SUMMARY_INPUT_BUDGET_FLOOR = 2_000  # tokens
-    _KEPT_REQUEST_CLIP_PASSES = 3
+    _TOKEN_CLIP_PASSES = 8
 
     # A tool result is "high value" when it reports a failure — that is the
     # text ``## 4. Errors and Fixes`` asks to be quoted verbatim.
@@ -2622,17 +2711,49 @@ class ContextManager:
         The ceiling is **not** optional and is restated here rather than
         inherited: this text comes back as context in front of the live
         transcript, and past half the budget it starves the messages it exists
-        to give context to. Returns ``(section, cost)`` where the cost covers
+        to give context to. Under it the summary stays whole. Past it both ends
+        stay, half each: a summary opens with the user's request and closes
+        with the pending work and the next step. Returns ``(section, cost)`` where the cost covers
         the rendered section including its tags, so the caller's
         ``carry + live <= budget`` arithmetic is about what is actually sent.
         """
         if not text:
             return "", 0
-        clipped = self._clip_to_token_budget(
-            text[: self._CARRY_SUMMARY_TRUNCATION], budget,
+        frame = "<previous-summary>\n{}\n</previous-summary>\n\n"
+        clipped = self._clip_ends_to_token_budget(
+            text,
+            # One more for rounding: the two parts are counted apart here and
+            # together below.
+            max(1, budget - self.count_tokens_in_text(frame) - 1),
+            head_ratio=0.5,
         )
-        section = f"<previous-summary>\n{clipped}\n</previous-summary>\n\n"
+        section = frame.replace("{}", clipped)
         return section, self.count_tokens_in_text(section)
+
+    def _clip_ends_to_token_budget(
+        self, text: str, budget: int, *, head_ratio: Optional[float] = None,
+    ) -> str:
+        """Keep both ends of ``text`` within ``budget`` tokens and state the gap.
+
+        The cut is proportional, and the ends it keeps can cost more per
+        character than the middle it drops, so one pass can miss the budget.
+        Later passes cut a tenth more: with dense ends the proportional cut
+        alone only creeps towards the budget.
+        """
+        limit, clipped = len(text), text
+        cost = self.count_tokens_in_text(text)
+        for attempt in range(self._TOKEN_CLIP_PASSES):
+            if cost <= budget:
+                break
+            # From the whole text each time, so the notice counts what is
+            # missing from it and not an earlier pass's notice as well.
+            limit = limit * budget // cost
+            if attempt:
+                limit = limit * 9 // 10
+            limit = max(1, limit)
+            clipped = self._head_tail_clip(text, limit, head_ratio=head_ratio)
+            cost = self.count_tokens_in_text(clipped)
+        return clipped
 
     def _clip_to_token_budget(self, text: str, budget: int) -> str:
         """Clip ``text`` so it costs at most ``budget`` tokens.

@@ -487,6 +487,26 @@ def test_the_heuristic_counts_cjk_at_the_models_ratio():
     assert cm.count_tokens_in_text("中" * 100) == 100
 
 
+@pytest.mark.parametrize("unit", ["a", "中", "ab中"], ids=["ascii", "cjk", "mixed"])
+def test_the_heuristic_does_not_drop_at_100k_characters(unit):
+    """Past 100,000 characters every text was counted as ASCII, so one more
+    Chinese character cut the estimate from 130,000 to 25,000 and the
+    threshold compaction did not run."""
+    from agentao.context_manager import _heuristic_token_count
+    text = (unit * 100_001)[:100_001]
+    below, at, above = (_heuristic_token_count(text[:n]) for n in (99_999, 100_000, 100_001))
+    assert below <= at <= above
+    assert above - below <= 3
+
+
+def test_a_long_chinese_history_reaches_the_threshold():
+    from agentao.context_manager import ContextManager
+    cm = ContextManager(_make_mock_llm(), max_tokens=128_000)
+    cm._encoding = None
+    for size in (99_999, 100_001, 120_000):
+        assert cm.needs_compression([{"role": "user", "content": "中" * size}]), size
+
+
 def test_a_model_switch_moves_the_ratio_with_the_encoding(tmp_path):
     from agentao.runtime.model import set_model
     from tests.support.stop_precompact import make_bare_agent
