@@ -74,6 +74,13 @@ _Targeting 0.6.0. Add entries under the relevant heading as work lands._
 
 ### Fixed
 
+- **A context overflow recovers in more cases** (design `docs/design/compaction-recovery-and-continuity.md` §2.3).
+  - A first request that reads up to five large files at once could not recover: every step protected the five most recent tool results. When a full compaction does not succeed, or it succeeds and the request is still too long because of those results, the clip now shortens them too. Each clipped result still names its saved copy, except MCP skill content. A full compaction that is enough by itself keeps them whole.
+  - Agentao does not send an unchanged request again. When neither the full compaction nor the clip changed history, it goes straight to minimal history. There are at most two resends.
+  - A turn cancelled during a resend ends as cancelled, not with an `[LLM API error: …]` reply.
+  - A `413`, or a `400` that states a request-body byte limit, is handled as before.
+- **Repeated compactions keep the end of the previous summary.** It was cut at 8,000 characters before it went into the next summary, so the pending work and the next step were lost. It now stays whole within half of the summary input budget. Past that, both ends stay.
+- **Long Chinese text is no longer counted as ASCII.** Without a `tiktoken` encoding, a text over 100,000 characters was estimated at a quarter token per character. A 100,001-character Chinese text dropped from 130,000 tokens to 25,000, so automatic compaction could miss it.
 - **A turn no longer stops when the model reads a file again after a compaction.** The doom-loop guard counts identical tool calls, and a compaction did not clear the counts, so the third read of a file ended the turn with `doom_loop` although the model no longer had the content. A compaction that changes history now clears the counts of the calls that are not potential writes or background sub-agent launches. Three identical calls with no compaction between them still stop the turn, and so does the tenth identical call whatever the number of compactions.
 - **`agentao mcp` refuses `--stdio`, `--no-plugins` and `--trust-project` without `--acp`**, with exit `2` like every other command. It ignored them.
 - **On Windows, a `workspace-write` write to `.git` or `.agentao` outside the project asks.** The preset rule matched only `/`, so a `C:\...\.agentao\...` path was allowed by the engine. The built-in tools still refused such a path in their workspace check.

@@ -162,7 +162,7 @@ Design: `docs/design/compaction-orchestration-plan.md`. Six entry points hand of
 | 3 | API overflow, rung 1 (`runtime/chat_loop/_runner.py`) | `full` | `api_overflow` |
 | 4 | API overflow, rung 2 (same file) | `minimal_history` | `api_overflow_after_compression` |
 | 5 | Manual `/compact` (`cli/commands/compact.py`) | `full` | `manual_cli` |
-| 6 | API overflow, clip after rung 1 did not succeed (`runtime/chat_loop/_runner.py`) | `microcompact` | `api_overflow` |
+| 6 | API overflow, standalone clip (`runtime/chat_loop/_runner.py::_clip_tool_results_on_overflow`), at most once | `microcompact` | `api_overflow` |
 
 **Ownership:** the coordinator decides whether to run, whose summary to take, and what to emit. `ContextManager` does every content transform, and neither imports nor holds a coordinator. Shared types are in the neutral `types.py`.
 
@@ -200,7 +200,7 @@ Design: `docs/design/compaction-orchestration-plan.md`. Six entry points hand of
 
 **A run of parallel tool results** (#625, `ContextManager._walk_back_split`):
 - When no safe cut exists at or after the start, the cut walks back to the assistant that opened the run, if that assistant is at index 2 or later. At index 0 or 1, the result is `skipped` / `nothing_to_shed` when only the request or scaffolding comes before the run (a first request that fans out), else `no_safe_split`. That walk-back overrides the kept window and any keep-token budget.
-- **The model has not read the results at the end of history** (`_unread_tool_results`). No compaction clips them, except on `api_overflow`. The one filter is `_microcompactable_indices`, so the clip, `microcompact_would_mutate` and `tool_results_to_clip` agree. A test of the clip by age must end its history on a model reply, or a "not clipped" assertion passes by default.
+- **The model has not read the results at the end of history** (`_unread_tool_results`). No compaction clips them, except on `api_overflow`, and even then the full compaction keeps the 5 most recent. The one filter is `_microcompactable_indices`, so the clip, `microcompact_would_mutate` and `tool_results_to_clip` agree. A test of the clip by age must end its history on a model reply, or a "not clipped" assertion passes by default.
 - `prepare_compaction` writes no file. On `api_overflow`, `commit_compaction` clips, and each clipped result names a saved copy (`clipped_result_saver`, `tool_result_formatter.py::save_clipped_result`). MCP skill content gets no copy.
 - A `413`, or a `400` that states a request-body byte limit (`is_request_too_large_error`), does not get entry point 6, because it does not say that tokens are the problem.
 
@@ -216,6 +216,12 @@ Design: `docs/design/compaction-orchestration-plan.md`. Six entry points hand of
 - `minimal_history_would_help` returns `skipped` when no cut is useful.
 - At this rung, the runner returns the context-length error on **any** result that is not success.
 
+**The overflow ladder** (`docs/design/compaction-recovery-and-continuity.md` §2.3) resends at most twice, and never sends an unchanged request again:
+- Rung 1 is the full compaction. Its commit clips older results but keeps the 5 most recent whole, because the summary alone is often enough.
+- Entry point 6 also clips the most recent results (`clip_recent=True`, passed only by the coordinator for `microcompact` / `api_overflow`). It runs when rung 1 did not succeed, or as the last step when it would shed more than minimal history (`clip_sheds_more_than_minimal_history`). A large result in the window is not enough: the size can be in a message that only minimal history drops. An image that minimal history would drop also decides for minimal history, because images count as zero tokens unless the host prices them. A skill's latest `Skill loaded` note and the activation result of an active MCP skill do not count as shed, because the runner syncs an active body back. An older copy and the body of a deactivated skill do count. `no_valid_minimal_cut` cannot decide that: after a full compaction there is always a boundary and a summary to cut.
+- If neither rung 1 nor the clip changed history, go straight to minimal history without a resend.
+- A host's cancel at any step returns the latest provider error. A turn cancel during a resend stays a cancel.
+
 **Two token units:** `CONTEXT_COMPRESSED.pre/post_est_tokens` include the system prompt. `COMPACTION_SETTLED.pre/post_tokens_history` exclude it. Never wire one into the other.
 
 **Two windows:**
@@ -228,7 +234,7 @@ Design: `docs/design/compaction-orchestration-plan.md`. Six entry points hand of
 - `ContextManager.compress_messages()` is the legacy wrapper. Tests pin its signature. It bypasses the control plane and the probe policy.
 - **Summarizer input** (`_format_for_summary`):
   - `<previous-summary>` is outside the newest-first eviction pool.
-  - The carried summary uses at most half the budget. Carry plus live uses at most the whole budget.
+  - The carried summary uses at most half the budget, tags included. Carry plus live uses at most the whole budget. Under its half it stays whole; past it both ends stay, half each. Do not add a character cap: it cut off the next step.
   - The surviving transcript is always a **contiguous suffix**.
 - `keep_recent_token_ratio` and `image_token_estimator` default to `None`. They are opt-in.
 

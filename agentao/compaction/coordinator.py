@@ -332,8 +332,12 @@ class CompactionCoordinator:
                 )
                 return self._skipped(request, "circuit_open")
 
+        # An overflow's own clip runs when nothing gentler helped, so it may take
+        # the most recent results too. The clip inside a full compaction's
+        # commit keeps them (``ContextManager.commit_compaction``).
+        overflow = request.reason == "api_overflow"
         if request.kind == "microcompact" and not cm.microcompact_would_mutate(
-            agent.messages, overflow=request.reason == "api_overflow",
+            agent.messages, overflow=overflow, clip_recent=overflow,
         ):
             # Being *in* the band says nothing about there being anything
             # left to shorten: once every old tool result is at or under the
@@ -393,7 +397,9 @@ class CompactionCoordinator:
         # ``ContextManager`` method, never here.
         if request.kind == "microcompact":
             overflow = request.reason == "api_overflow"
-            prep = cm.prepare_microcompact(agent.messages, overflow=overflow)
+            prep = cm.prepare_microcompact(
+                agent.messages, overflow=overflow, clip_recent=overflow,
+            )
             cancelled = self._ask(
                 request,
                 decide,
@@ -410,7 +416,7 @@ class CompactionCoordinator:
                 # On an overflow the provider has refused the request, so this
                 # clips results the model has not read: each one is saved first.
                 messages=cm.microcompact_messages(
-                    agent.messages, overflow=overflow,
+                    agent.messages, overflow=overflow, clip_recent=overflow,
                 ),
                 # Both null deliberately. Microcompaction runs on every
                 # iteration inside its band; two extra full-history estimates

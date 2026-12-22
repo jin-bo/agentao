@@ -339,8 +339,8 @@ host 摘要在提交前会被校验（非空、是 `str`、不超过 `ctx.max_su
 |---|---|
 | 微压缩 | 跳过这一趟；不报错；本轮不再问 |
 | 阈值压缩 | 本轮不再问；若 API 随后真的溢出，会**再问一次**，`reason=api_overflow`——那是另一个问题 |
-| 溢出且完整压缩未成功（0.5.20+） | 完整压缩找不到切点或失败时（被取消时不会），以 `kind=microcompact`、`reason=api_overflow` 询问。`tool_results_to_clip` 可能包含模型还没读过的结果。取消后返回 provider 的错误 |
-| API 溢出（两级都是） | 把 provider 自己的 context-length 错误返回给调用方，**不会**悄悄落到 `messages[-2:]` |
+| 溢出后的独立裁剪（0.5.20+） | 完整压缩找不到切点或失败时（被取消时不会），以 `kind=microcompact`、`reason=api_overflow` 询问。自 0.6.0 起，完整压缩成功、重发仍溢出，且裁剪工具结果比最小历史缩减得更多时，也会询问。每次溢出最多问一次。`tool_results_to_clip` 可能包含模型还没读过的结果，自 0.6.0 起也包含最近 5 条。取消后返回 provider 最近一次的错误 |
+| API 溢出（两级都是） | 把 provider 最近一次的 context-length 错误返回给调用方，**不会**悄悄落到 `messages[-2:]` |
 | 无信息的 `413`（0.5.17+） | 把 provider 的 `413` 返回给调用方。正文既不说 token 溢出、也不提图片的 `413` 同样以 `reason=api_overflow` 询问，但只压缩一次、重试一次：不进入最小历史裁剪，也不单凭这个错误删除图片。自 0.5.24 起，说明请求体字节上限的 `400`（`decoded body exceeds N bytes`，OpenCode Go）也这样处理 |
 | 手动 `/compact` | 报 cancelled；紧接着重试会照常分发（它从不进闩锁） |
 

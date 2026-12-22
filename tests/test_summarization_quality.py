@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from unittest.mock import Mock
 
+import pytest
+
 from agentao.context_manager import ContextManager
 
 
@@ -144,6 +146,56 @@ def test_the_two_budgets_cannot_exceed_the_whole():
 
         assert cm.count_tokens_in_text(carry) <= total // 2 + 50, max_tokens
         assert cm.count_tokens_in_text(out) <= total + 200, max_tokens
+
+
+def _carried(out):
+    return out.split("<previous-summary>\n")[1].split("\n</previous-summary>")[0]
+
+
+def test_a_carried_summary_that_fits_stays_whole():
+    """It was cut at 8,000 characters, which dropped the next step."""
+    cm = _cm(128_000)
+    text = "## 1. Primary Request\nSHIP IT\n" + "detail line\n" * 1_000 + "## 9. Next Step\nRUN THE TESTS"
+    assert len(text) > 8_000
+
+    assert _carried(cm._format_for_summary([_carry(text)])).endswith(text)
+
+
+@pytest.mark.parametrize(
+    "head, middle, tail",
+    [("a", "b", "c"), ("中", "b", "文"), ("中", "文", "字"), ("a中", "b", "文c")],
+    ids=["ascii", "dense-ends", "cjk", "mixed"],
+)
+@pytest.mark.parametrize("window", [20_000, 40_000, 128_000])
+def test_a_carried_summary_over_the_budget_keeps_both_ends(window, head, middle, tail):
+    cm = _cm(window)
+    cm._encoding = None
+    budget = cm._summary_input_budget() // 2
+    text = "FIRST" + head * 20_000 + middle * 60_000 + tail * 20_000 + "LAST"
+
+    section, cost = cm._render_carry_summary(text, budget)
+
+    assert cost <= budget
+    assert cost > budget // 2, "most of the allowance is used"
+    body = _carried(section)
+    assert body.startswith("FIRST") and body.endswith("LAST")
+    before, after = body.split("\n[… ")[0], body.split(" …]\n")[1]
+    assert abs(len(before) - len(after)) <= 1
+    omitted = int(body.split("[… ")[1].split(" ")[0].replace(",", ""))
+    assert omitted == len(text) - len(before) - len(after), "the count covers every pass"
+
+
+@pytest.mark.parametrize("dense, middle", [(3_000, 20_000), (3_000, 100_000), (2_600, 60_000)])
+def test_short_dense_ends_do_not_push_a_carried_summary_over_its_half(dense, middle):
+    """Each proportional cut removed mostly the cheap middle, so three passes
+    left 8,314 tokens in an allowance of 6,400."""
+    cm = _cm(128_000)
+    cm._encoding = None
+    budget = cm._summary_input_budget() // 2
+
+    _, cost = cm._render_carry_summary("中" * dense + "b" * middle + "文" * dense, budget)
+
+    assert budget // 2 < cost <= budget
 
 
 def test_the_newest_carried_summary_wins():

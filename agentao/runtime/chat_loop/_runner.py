@@ -1740,7 +1740,10 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
                 measure_system_tokens=False,
                 cancellation_token=token,
             )
-            run = self._clip_if_not_compacted(run)
+            clip_tried = False
+            if run.outcome.status not in ("success", "cancelled"):
+                run = self._clip_tool_results_on_overflow(run)
+                clip_tried = True
             if run.outcome.status == "cancelled":
                 # The host said no to the *overflow* question, which is a
                 # separate question from the threshold one it may have
@@ -1753,71 +1756,80 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
                     "returning the context-length error"
                 )
                 return self._llm_error_outcome(e, None)
-            system_prompt = run.system_prompt
+            if run.outcome.status == "success":
+                messages_with_system = self._sync_skill_state(
+                    run.messages_with_system, run.system_prompt,
+                )
+                try:
+                    response = _send(messages_with_system)
+                    return ChatLoopRunner._LlmOutcome(
+                        response=response,
+                        messages_with_system=messages_with_system,
+                        system_prompt=run.system_prompt,
+                    )
+                except AgentCancelledError:
+                    raise
+                except Exception as e2:
+                    if not is_context_too_long_error(e2):
+                        return self._llm_error_outcome(
+                            e2, "LLM call failed after compression"
+                        )
+                    agent.context_manager.observe_overflow_error(e2)
+                    e = e2
+            else:
+                # Neither step changed history, so the same request would only
+                # be refused again.
+                messages_with_system = run.messages_with_system
+            # The last retry. Minimal history cannot cut a batch of results at
+            # the end of history: it would drop the new summary and keep them
+            # whole. When the clip would shed more, clip them instead.
+            if not clip_tried and agent.context_manager.clip_sheds_more_than_minimal_history(
+                agent.messages
+            ):
+                agent.llm.logger.warning(
+                    "Context still too long after compression, clipping recent tool results"
+                )
+                run = self._clip_tool_results_on_overflow(run)
+            else:
+                agent.llm.logger.warning(
+                    "Context still too long after compression, keeping minimal history"
+                )
+                run = agent.compaction_coordinator.run(
+                    CompactionRequest(
+                        "auto", "minimal_history", "api_overflow_after_compression",
+                    ),
+                    system_prompt=run.system_prompt,
+                    messages_with_system=messages_with_system,
+                    measure_system_tokens=False,
+                )
+            if run.outcome.status != "success":
+                # Cancelled by the host, or nothing left to shed. Either way
+                # history did not shrink, so the provider's own error is the
+                # honest answer: retrying would spend the turn's last attempt
+                # on the request the provider just refused.
+                agent.llm.logger.warning(
+                    "Overflow recovery did not shrink history "
+                    f"({run.outcome.kind}: {run.outcome.status}"
+                    + (f": {run.outcome.detail}" if run.outcome.detail else "")
+                    + "); returning the context-length error"
+                )
+                return self._llm_error_outcome(e, None)
             messages_with_system = self._sync_skill_state(
-                run.messages_with_system, system_prompt,
+                run.messages_with_system, run.system_prompt,
             )
             try:
                 response = _send(messages_with_system)
                 return ChatLoopRunner._LlmOutcome(
                     response=response,
                     messages_with_system=messages_with_system,
-                    system_prompt=system_prompt,
+                    system_prompt=run.system_prompt,
                 )
-            except Exception as e2:
-                if is_context_too_long_error(e2):
-                    agent.llm.logger.warning(
-                        "Context still too long after compression, keeping minimal history"
-                    )
-                    agent.context_manager.observe_overflow_error(e2)
-                    run = agent.compaction_coordinator.run(
-                        CompactionRequest(
-                            "auto", "minimal_history", "api_overflow_after_compression",
-                        ),
-                        system_prompt=system_prompt,
-                        messages_with_system=messages_with_system,
-                        measure_system_tokens=False,
-                    )
-                    if run.outcome.status != "success":
-                        # A separate dispatch site from the rung above, and
-                        # reachable only once that one was allowed, compacted
-                        # successfully, and the request *still* overflowed —
-                        # so it gets its own answer, with the same semantics:
-                        # honoured and reported, never a quiet fall-through to
-                        # an unchanged history.
-                        #
-                        # Not just ``cancelled``: this rung also stands down
-                        # when the smallest *valid* window is the whole
-                        # history or none of it (``no_valid_minimal_cut``),
-                        # and retrying then means spending the turn's last
-                        # attempt on the request the provider just refused.
-                        # Every non-success here means history did not shrink,
-                        # so the provider's own error is the honest answer.
-                        agent.llm.logger.warning(
-                            "Minimal-history compaction did not shrink history "
-                            f"({run.outcome.status}"
-                            + (f": {run.outcome.detail}" if run.outcome.detail else "")
-                            + "); returning the context-length error"
-                        )
-                        return self._llm_error_outcome(e2, None)
-                    messages_with_system = self._sync_skill_state(
-                        run.messages_with_system, system_prompt,
-                    )
-                    try:
-                        response = _send(messages_with_system)
-                        return ChatLoopRunner._LlmOutcome(
-                            response=response,
-                            messages_with_system=messages_with_system,
-                            system_prompt=system_prompt,
-                        )
-                    except Exception as e3:
-                        return self._llm_error_outcome(
-                            e3, "LLM call failed after compression"
-                        )
-                else:
-                    return self._llm_error_outcome(
-                        e2, "LLM call failed after compression"
-                    )
+            except AgentCancelledError:
+                raise
+            except Exception as e3:
+                return self._llm_error_outcome(
+                    e3, "LLM call failed after compression"
+                )
 
     # ------------------------------------------------------------------
     # Tool-result images (docs/design/tool-result-media.md)
@@ -1948,25 +1960,28 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
             )
         return response
 
-    def _clip_if_not_compacted(self, run: "CompactionRun") -> "CompactionRun":
-        """Clip tool results when an overflow's full compaction did not succeed (#625).
+    def _clip_tool_results_on_overflow(self, run: "CompactionRun") -> "CompactionRun":
+        """Clip every large tool result, the most recent ones too (#625).
 
-        A first request that fans out, or a compaction that already holds only
-        the newest run, leaves nothing to summarize: the size is in the results
-        themselves. Sending the same request again can only fail, and the last
-        rung has to keep the whole run too. So this clips them, with a saved copy
-        of each, even though the model has not read them. A summarizer failure
-        gets the clip as well: it keeps more history than the last rung would.
+        Two places in the overflow ladder need it, and it runs at most once:
+
+        * The full compaction failed or was skipped. A first request that fans
+          out, or a compaction that already holds only the newest run, leaves
+          nothing to summarize: the size is in the results themselves. A
+          summarizer failure gets the clip as well, since it keeps more history
+          than minimal history would.
+        * The full compaction succeeded, the retry still overflowed, and
+          clipping would shed more than minimal history
+          (``ContextManager.clip_sheds_more_than_minimal_history``).
+
+        Each clipped result has a saved copy, even one the model has not read.
 
         Not on a 413 or a byte-limit 400, which do not say that tokens are the
         problem (:meth:`_recover_request_too_large`).
 
-        Through the coordinator, so the hooks and the host can refuse it. A host's
-        cancel of the full compaction stands, and no clip runs after it. With
-        nothing to clip, the outcome is ``skipped`` and the ladder goes on.
+        Through the coordinator, so the hooks and the host can refuse it. With
+        nothing to clip, the outcome is ``skipped``.
         """
-        if run.outcome.status in ("success", "cancelled"):
-            return run
         return self._agent.compaction_coordinator.run(
             CompactionRequest("auto", "microcompact", "api_overflow"),
             system_prompt=run.system_prompt,
