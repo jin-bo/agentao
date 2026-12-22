@@ -32,7 +32,7 @@ Context Window Status:
 | Project trust | Whether this session loaded the project's MCP servers, plugins, ACP servers and skills ([project trust](/en/cli/10-config-reference#project-trust)): the session's decision (`trusted for this session only`, or the saved decision it follows), then what is out of line with it: MCP servers and plugins that need a restart, skills that need `/skills reload`, or what is withheld with a pointer to `/trust`. `nothing in the project needs trust` when nothing is gated |
 | Compact failures | How many times the auto-compactor has failed in this session, out of the circuit-breaker limit. Hits the limit → auto-compact disables for safety. |
 | Last compact | When auto-compaction last ran; pre/post token counts; how many messages were summarized vs kept |
-| Re-injected files | Files re-attached to context after compaction (kept "live" because the agent recently read them) |
+| Re-injected files | The last 5 of the files listed by path after the compaction, latest read last. The list holds the paths, not the contents |
 
 ::: tip Why the color thresholds are below 100%
 The bar isn't "you crashed at 100%". Auto-compaction triggers well before the model's hard limit because part of the budget is reserved for the next response and tool outputs. By the time you're at 65%+ red, compaction is imminent.
@@ -73,7 +73,7 @@ When `/context` usage approaches the configured limit, the context manager:
 2. Asks the LLM to summarize them into a `[Conversation Summary]` block
 3. Replaces those messages with the summary in `agent.messages`
 4. Keeps the most recent N messages and the in-progress tool loop intact
-5. Re-injects file contents the agent recently read (the `Re-injected files` line)
+5. Lists the paths of the last 10 files read with `read_file` in the summarized messages, so the agent can read them again (the `Re-injected files` line). Paths from the previous compaction's list carry over. File contents are not put back
 6. Appends the summary to this project's session summary file (see [6. Memory](./6-memory))
 
 The summary lives both in the live message history (so the next turn sees it) and in the summary file (so later sessions in this project can see it).

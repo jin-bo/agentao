@@ -32,7 +32,7 @@ Context Window Status:
 | Project trust | 本次会话是否加载了项目的 MCP 服务器、插件、ACP 服务器和 skill（[项目信任](/zh/cli/10-config-reference#project-trust)）：本次会话的决定（`trusted for this session only`，或所跟随的已保存决定），以及与之不一致的部分：需要重启才能加载的 MCP 服务器和插件、需要 `/skills reload` 的 skill，或被暂缓的内容并提示 `/trust`。没有受约束的内容时显示 `nothing in the project needs trust` |
 | Compact failures | 本会话中自动压缩失败次数 / 熔断阈值。打到阈值就关掉自动压缩 |
 | Last compact | 上次自动压缩的时间、压缩前后 token 数、被摘要的消息数 vs 保留的消息数 |
-| Re-injected files | 压缩后被重新挂回上下文的文件（agent 最近读过的，被判为"还活着"） |
+| Re-injected files | 压缩后按路径列出的文件中的最后 5 个，最近读取的排在最后。列表只有路径，没有文件内容 |
 
 ::: tip 为什么颜色阈值都低于 100%
 不是说"到 100% 才崩"。自动压缩在远未到模型硬上限时就触发了 — 因为预算的一部分要留给下一轮回答和工具输出。看到红色 65%+ 时压缩快来了。
@@ -73,7 +73,7 @@ Context limit set to 500,000 tokens
 2. 让 LLM 把它们摘要成一个 `[Conversation Summary]` 块
 3. 在 `agent.messages` 里把那段消息替换成摘要
 4. 保留最近 N 条消息 + 进行中的工具循环不动
-5. 把 agent 最近读过的文件内容重新挂回上下文（即 `Re-injected files`）
+5. 列出被摘要的消息里最近用 `read_file` 读过的 10 个文件路径，方便 agent 重新读取（即 `Re-injected files`）。上一次压缩列出的路径会继承下来。不会放回文件内容
 6. 把摘要追加到本项目的会话摘要文件（见 [6. 记忆](./6-memory)）
 
 摘要既存在于活的消息历史里（下一轮看得见），又存在摘要文件里（本项目以后的会话能看到）。

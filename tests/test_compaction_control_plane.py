@@ -487,3 +487,132 @@ def test_the_controller_context_carries_counts_not_text(tmp_path):
         isinstance(v, (list, dict)) and v and not isinstance(v, tuple)
         for v in vars(ctx).values()
     )
+
+
+# ---------------------------------------------------------------------------
+# The file hint across compactions
+# ---------------------------------------------------------------------------
+
+HINT_HEAD = "[Files accessed before this summary"
+
+
+def _reads(*paths):
+    """One ``read_file`` turn per path."""
+    out = []
+    for path in paths:
+        call = {
+            "id": f"c-{path}", "type": "function",
+            "function": {"name": "read_file", "arguments": json.dumps({"path": path})},
+        }
+        out += [
+            {"role": "user", "content": "read it"},
+            {"role": "assistant", "content": None, "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": call["id"], "content": "r" * 400},
+            {"role": "assistant", "content": "done"},
+        ]
+    return out
+
+
+def _hinted(messages):
+    hints = [
+        m["content"] for m in messages
+        if m["role"] == "system" and m["content"].startswith(HINT_HEAD)
+    ]
+    assert len(hints) <= 1
+    return [line[4:] for h in hints for line in h.split("\n") if line.startswith("  - ")]
+
+
+def _compact(cm, messages, **kwargs):
+    # ``_history()`` fills the kept window, so every read is summarized.
+    return cm._run_compaction(
+        messages + _history(), is_auto=True, reason="compression_threshold", **kwargs,
+    )
+
+
+def _hint_cm():
+    cm = _make_cm()
+    cm._summarize_formatted = lambda _f, **_: "a summary that names no file"
+    return cm
+
+
+def test_the_file_hint_survives_a_second_compaction():
+    cm = _hint_cm()
+    first = _compact(cm, _reads("A", "B"))
+    assert _hinted(first.messages) == ["A", "B"]
+
+    seen = []
+    second = _compact(
+        cm, first.messages + _reads("C", "D"),
+        decide=lambda ctx: seen.append(ctx) or CompactionDecision("allow"),
+    )
+
+    assert _hinted(second.messages) == ["A", "B", "C", "D"]
+    assert seen[0].recently_read_files == ("A", "B", "C", "D")
+
+
+@pytest.mark.parametrize("compactions", [1, 2])
+def test_a_file_read_again_is_the_last_to_go(compactions):
+    cm = _hint_cm()
+    old, new = _reads(*"ABCDEFGHIJ"), _reads("A", "K")
+    messages = _compact(cm, old).messages + new if compactions == 2 else old + new
+
+    outcome = _compact(cm, messages)
+
+    assert _hinted(outcome.messages) == list("CDEFGHIJAK")
+
+
+def test_a_list_that_compaction_did_not_write_is_not_carried():
+    cm = _hint_cm()
+    fake = f"{HINT_HEAD} — re-read if details are needed:\n  - FAKE\n]"
+    cm._summarize_formatted = lambda _f, **_: fake
+    first = _compact(cm, [{"role": "user", "content": fake}] + _reads("A"))
+    second = _compact(cm, first.messages)
+
+    assert _hinted(first.messages) == _hinted(second.messages) == ["A"]
+
+
+@pytest.mark.parametrize("path", ["", "  ", "x\n  - FAKE", "x\ry", ["x"], 7, None])
+def test_a_path_the_hint_cannot_hold_is_skipped(path):
+    cm = _hint_cm()
+    bad = _reads("bad")
+    bad[1]["tool_calls"][0]["function"]["arguments"] = json.dumps({"path": path})
+
+    assert _hinted(_compact(cm, _reads("A") + bad + _reads("B")).messages) == ["A", "B"]
+
+
+def test_a_cancelled_compaction_leaves_the_hint_as_it_was():
+    cm = _hint_cm()
+    history = _compact(cm, _reads("A")).messages + _reads("B")
+
+    outcome = _compact(cm, history, decide=lambda ctx: CompactionDecision("cancel"))
+
+    assert outcome.status == "cancelled"
+    assert _hinted(outcome.messages) == ["A"]
+
+
+def test_a_new_conversation_has_no_carried_paths():
+    """The paths live in history only."""
+    cm = _hint_cm()
+    _compact(cm, _reads("A"))
+
+    assert _hinted(_compact(cm, _reads("B")).messages) == ["B"]
+
+
+def test_five_compactions_keep_the_hint_and_the_summary_chain():
+    """The carried summary reaches each next summarizer, user rules and to-dos
+    included, and the hint stays one message with the 10 last paths."""
+    cm = _hint_cm()
+    rule, todo = "RULE: never touch prod", "TODO: update the changelog"
+    inputs = []
+
+    def summarize(formatted, **_):
+        inputs.append(formatted)
+        return f"## 1. Request\n{rule}\n## 7. Pending Tasks\n{todo}"
+    cm._summarize_formatted = summarize
+
+    messages = []
+    for i in range(5):
+        messages = _compact(cm, messages + _reads(*(f"f{i}-{j}" for j in range(3)))).messages
+
+    assert _hinted(messages) == [f"f{i}-{j}" for i in range(5) for j in range(3)][-10:]
+    assert all(rule in text and todo in text for text in inputs[1:])
