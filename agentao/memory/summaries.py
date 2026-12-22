@@ -228,4 +228,48 @@ __all__ = [
     "JsonlSummaryStore",
     "project_sessions_path",
     "project_stem",
+    "is_default_filesystem",
+    "default_summary_store",
 ]
+
+
+def is_default_filesystem(filesystem: Any) -> bool:
+    """``None`` (tools build a ``LocalFileSystem`` lazily) or exactly a ``LocalFileSystem``.
+
+    The one test for "may agentao use the local disk for memory by default".
+    Exact on purpose: a subclass a host wrote to restrict paths, or to separate
+    tenants, does not count (design ``file-based-memory.md`` §4.1).
+    """
+    from ..capabilities.filesystem import LocalFileSystem
+
+    return filesystem is None or type(filesystem) is LocalFileSystem
+
+
+def default_summary_store(
+    memory_root: Optional[Path], project_root: Optional[Path], filesystem: Any,
+) -> Any:
+    """The session-summary store of a manager agentao builds itself (design
+    ``file-based-memory.md`` §4.1 / §4.7). First match wins:
+
+    - no memory root, or a project root without a project key: in memory;
+    - the default filesystem (:func:`is_default_filesystem`): the project's
+      local JSONL file;
+    - any other ``FileSystem``: in memory.
+
+    A host that passes ``memory_manager=`` never reaches this: its manager
+    owns its summaries.
+
+    Keyed by the project root, not ``working_directory``, on purpose: every
+    working directory under one root shares the file and its clear. A host
+    running tenants under one root isolates them by injecting a manager per
+    tenant (design §7 decision 3; multi-tenant guide). Pinned by
+    ``tests/test_session_summaries_jsonl.py``.
+    """
+    if memory_root is None or project_root is None:
+        return InMemorySummaryStore()
+    if not is_default_filesystem(filesystem):
+        return InMemorySummaryStore()
+    path = project_sessions_path(memory_root, project_root)
+    if path is None:
+        return InMemorySummaryStore()
+    return JsonlSummaryStore(path)

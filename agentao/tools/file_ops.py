@@ -228,8 +228,25 @@ class ReadFileTool(Tool):
             return f"Error reading file: {str(e)}"
 
 
+def _contain_write(tool: Any, file_path: str) -> Path:
+    """The path a write tool may write: a memory file outside the workspace
+    that ``file_path`` names exactly (the parent agent's tools only, design
+    ``file-based-memory.md`` §4.2), else the workspace containment check.
+    Raises :class:`PathPolicyError` either way."""
+    target = getattr(tool, "memory_write_target", None)
+    if target is not None:
+        path = target(file_path)
+        if path is not None:
+            return path
+    return PathPolicy.for_tool(tool).contain_file(file_path)
+
+
 class WriteFileTool(Tool):
     """Tool for writing content to a file."""
+
+    #: Set by the agent that owns this instance when long-term memory is on:
+    #: maps a raw ``file_path`` to a memory file outside the workspace.
+    memory_write_target: Optional[Callable[[str], Optional[Path]]] = None
 
     @property
     def name(self) -> str:
@@ -274,7 +291,7 @@ class WriteFileTool(Tool):
     def execute(self, file_path: str, content: str, append: bool = False) -> str:
         """Write content to file."""
         try:
-            path = PathPolicy.for_tool(self).contain_file(file_path)
+            path = _contain_write(self, file_path)
         except PathPolicyError as e:
             return f"Error: {e}"
         try:
@@ -287,6 +304,9 @@ class WriteFileTool(Tool):
 
 class EditTool(Tool):
     """Tool for editing files by replacing text."""
+
+    #: See :attr:`WriteFileTool.memory_write_target`.
+    memory_write_target: Optional[Callable[[str], Optional[Path]]] = None
 
     @property
     def name(self) -> str:
@@ -471,7 +491,7 @@ class EditTool(Tool):
                 "to create or overwrite a file use write_file instead."
             )
         try:
-            path = PathPolicy.for_tool(self).contain_file(file_path)
+            path = _contain_write(self, file_path)
         except PathPolicyError as e:
             return f"Error: {e}"
         fs = self._get_fs()

@@ -489,6 +489,14 @@ def handle_session_new(
         # this session. Set before any tool can run so no event is emitted
         # under the placeholder id (#748, ``_plugins.bind_session_id``).
         bind_session_id(agent, session_id, context="session/new")
+        # ACP built this engine from the permission files, so it may carry
+        # the memory allow rules when the agent kept it (design
+        # ``file-based-memory.md`` §4.2). A custom factory's own engine is
+        # left alone.
+        if getattr(agent, "permission_engine", None) is permission_engine:
+            allow_memory_writes = getattr(agent, "_allow_memory_writes", None)
+            if callable(allow_memory_writes):
+                allow_memory_writes()
         # Summaries this session writes must carry the ACP id, or a later
         # ``session/load`` of it cannot recognise them as its own. See
         # ``MemoryManager.archive_session``.

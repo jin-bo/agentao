@@ -4,7 +4,7 @@ status: proposal
 
 # 文件记忆与会话摘要（0.6.0）
 
-**状态：** 提案，尚未实现。2026-12-21 更新。评审过程见 git 历史和 PR #778。
+**状态：** 0.6.0 提案，部分已实现：会话摘要（§4.7，#784）和 Markdown 记忆文件（§4.1–§4.3、§4.9）。2026-12-21 更新。评审过程见 git 历史和 PR #778。
 **读者：** agentao 维护者；嵌入 `Agentao` 并读写记忆的宿主（chahua、dstation）。
 **来源：** #751。模型在无从得知的情况下，报告了一条偏好的存储位置。
 **对照件：** `file-based-memory.md`。
@@ -72,7 +72,7 @@ status: proposal
 **配置。** 仅限关键字的 `memory_dir=` 指定记忆根目录。长期记忆由三条规则决定：
 
 1. 裸构造 `Agentao(...)` 默认关闭。
-2. `build_from_environment()` 默认在 `~/.agentao/memory/` 开启；宿主自带 `memory_manager=` 时默认关闭。这类宿主可能依赖自带 manager 做用户或租户隔离，运行账户的 `user.md` 不能出现在它的会话中。
+2. `build_from_environment()` 默认在 `~/.agentao/memory/` 开启；宿主自带 `memory_manager=`，或传入的 `filesystem=` 不恰好是 `LocalFileSystem` 时，默认关闭。这类宿主可能依赖其中之一做用户或租户隔离，运行账户的 `user.md` 不能出现在它的会话中。
 3. 两个入口都以显式的 `memory_dir=` 为准，`None` 表示关闭。
 
 工厂区分省略 `memory_dir` 和显式传入 `None`。会话摘要另行选择，按顺序取第一个满足的条件：
@@ -84,7 +84,7 @@ status: proposal
 | `filesystem` 为 `None`，或 `type(filesystem) is LocalFileSystem` | 本地项目 JSONL（§4.7） |
 | 其他 `FileSystem` | 内存 |
 
-`filesystem=None` 就是默认 CLI 的情况：工具在首次使用时才惰性创建 `LocalFileSystem`（`tools/base.py:54`）。类型判断是精确匹配，宿主为限制路径而写的 `LocalFileSystem` 子类不会因此获得新的本地写入路径。子代理始终使用私有的内存存储（§4.4）。内存摘要在同一 agent 的会话之间可用，关闭 agent 后丢弃。裸构造不再隐式打开工作目录的旧库，宿主需要持久化时传入目录或自带 manager。
+`filesystem=None` 就是默认 CLI 的情况：工具在首次使用时才惰性创建 `LocalFileSystem`（`tools/base.py:54`）。类型判断是精确匹配，宿主为限制路径而写的 `LocalFileSystem` 子类不会因此获得新的本地写入路径。规则 2 使用同一判断。仅关闭这些文件并不等于租户隔离：在 SQLite 记忆删除之前，工厂的 manager 仍会打开共享的用户库。子代理始终使用私有的内存存储（§4.4）。内存摘要在同一 agent 的会话之间可用，关闭 agent 后丢弃。裸构造不再隐式打开工作目录的旧库，宿主需要持久化时传入目录或自带 manager。
 
 **目录。** 记忆开启且使用默认的 `LocalFileSystem` 时，`MemoryFiles` 在启动时以 `0700` 创建缺失的根目录和 `projects/`，不创建任何文件。这一步必须在任何工具写入之前完成，因为 `LocalFileSystem.write_text` 会自己创建缺失的父目录，权限随 umask 而定（`capabilities/filesystem.py:295`，`022` 下为 `0755`）。已存在的目录保持原有权限。创建失败时记一行警告，agent 照常启动；长期记忆绝不能成为启动的前提。在宿主的 `FileSystem` 下，`MemoryFiles` 不调用本地 `mkdir`，目录布局由宿主负责。记忆关闭时什么也不创建。唯一的承诺是：**agentao 创建的目录**为 `0700`。文件走普通写入路径，权限随 umask。
 
@@ -114,7 +114,7 @@ status: proposal
 - 记忆文件本身不能是符号链接（`os.lstat`）。只解析它的父目录。比较 `realpath(raw)` 和 `realpath(memory_path)` 证明不了任何事：两边跟随的是同一个链接，而 `LocalFileSystem.write_text` 也会跟随它（`capabilities/filesystem.py:241`）。记忆目录本身是符号链接（例如在同步文件夹里）没有问题。
 - 其他路径照旧落到 `contain_file()`。
 
-宿主的 `FileSystem`（`host-fs-policy.md`）会在这项检查之后执行自己的策略。这样的宿主必须放行记忆文件，否则就不要开启记忆。
+宿主的 `FileSystem`（`host-fs-policy.md`）会在这项检查之后执行自己的策略。工厂对这样的宿主默认关闭记忆（§4.1）。用 `memory_dir=` 主动开启的宿主必须放行记忆文件。
 
 **权限。** 每次调用仍然由引擎决定（CLAUDE.md，*Confirmation and permissions*）。没有专门规则的话，因为路径中含 `/.agentao/`，在 `workspace-write` 下每次写记忆都会询问确认。每次"记住这个"都弹确认，会让 `agentao run` 失败（退出码 `3`），还会让用户习惯回答 "2"（`full-access`）。所以 agentao 通过现有的 `PermissionEngine.add_run_rules(allow=…, source="memory")`（`permissions.py:1031`）注入 allow 规则，但有两个限制：
 
@@ -265,6 +265,8 @@ status: proposal
 | **0.6.0** | 默认采用 Markdown 和项目 JSONL。删除 §4.7 列出的旧调用路径及 `MemoryManager.wipe_all()`。新增 `memory_dir=`、`Agentao.clear_memory()`、`agentao memory import` 和 `/memory import`。`/clear` 保留长期记忆，`/memory clear` 先确认。弃用 `MemoryStore` 和 `SQLiteMemoryStore` 的长期记忆方法。 |
 | **0.7.0** | 删除 deprecated 的 `MemoryStore` 方法。届时再决定是否保留迁移：用户可能从 0.5.x 直接升级到 0.7.0。 |
 
+**发布阻断项。** 不得在各切片之间发布 0.6.0。§4.6 的清理改动合入之前，`/clear` 和 `/memory clear` 会报告所有记忆已清除（`MemoryManager.wipe_all()` 返回 `ok`），而 Markdown 文件仍会进入下一次 prompt。`/memory clear` 的确认提示和两个命令的结果消息，都必须与实际清除的内容一致。
+
 0.6.0 是合适的边界：下游项目固定 `agentao>=0.5.x,<0.6`，而去掉一个默认工具会改变模型可见的工具面。
 
 - **升级说明。** `agentao memory import` 仅恢复旧的长期记忆（项目记忆加 `--project`）。默认存储从下一次成功压缩开始积累摘要。升级后旧摘要不再自动进入新会话，旧库和已保存的对话历史保持原样。CHANGELOG 和 `/memory` 都要说明这一点。
@@ -279,7 +281,7 @@ status: proposal
 ## 6. 测试
 
 - **布局。** 同一个 `project_key` 得到稳定的项目文件名，两个不同的 key 得到不同的文件名，key 为 `None` 时没有项目文件。子目录会话使用根目录的文件。
-- **配置。** §4.1 的三条规则和摘要表的每一行，包括 `build_from_environment(memory_manager=m)` 不打开 `~/.agentao/memory/` 下的任何东西。默认 CLI（`filesystem=None`）把摘要持久化到 JSONL；`LocalFileSystem` 子类和自定义 `FileSystem` 只保存在内存中。
+- **配置。** §4.1 的三条规则和摘要表的每一行，包括 `build_from_environment(memory_manager=m)` 不打开 `~/.agentao/memory/` 下的任何东西。默认 CLI（`filesystem=None`）把摘要持久化到 JSONL；`LocalFileSystem` 子类和自定义 `FileSystem` 只保存在内存中。 在 `LocalFileSystem` 子类或自定义 `FileSystem` 下，工厂关闭 Markdown 文件：prompt 中没有内容和路径，没有写入例外，不注入规则；使用这类文件系统的两个租户看不到彼此的 Markdown。显式传入 `memory_dir=` 时照常开启。
 - **目录。** 在 `LocalFileSystem` 和 umask `022` 下，缺失的目录在任何写入之前以 `0700` 创建；已存在的目录保持原有权限；创建失败时记日志，agent 照常启动；记忆关闭时什么也不创建；宿主的 `FileSystem` 不会收到 `mkdir`。
 - **工作区之内还是之外。** 经符号链接放进工作区的记忆根目录，以及 `/var` 与 `/private/var` 这样的一对路径，都判定为工作区之内。
 - **路径约束。** 等于工作区之外某个记忆文件的绝对路径通过。相对路径、`~` 路径、其他项目的文件、同目录的其他文件、别名，以及本身是符号链接的记忆文件，都被拒绝。记忆目录是符号链接时正常工作。

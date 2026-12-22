@@ -374,6 +374,14 @@ def _instantiate_loaded_session(
         # transport eventually re-emits is correlated correctly.
         # The tool hooks' copy too (#748, ``_plugins.bind_session_id``).
         bind_session_id(agent, session_id, context=origin)
+        # ACP built this engine from the permission files, so it may carry
+        # the memory allow rules when the agent kept it (design
+        # ``file-based-memory.md`` §4.2). A custom factory's own engine is
+        # left alone.
+        if getattr(agent, "permission_engine", None) is permission_engine:
+            allow_memory_writes = getattr(agent, "_allow_memory_writes", None)
+            if callable(allow_memory_writes):
+                allow_memory_writes()
         # The memory session too: summaries are written and excluded from the
         # cross-session tail by this id, so a loaded session keyed by the
         # manager's construction-time random id would read its own summaries

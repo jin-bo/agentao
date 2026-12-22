@@ -25,7 +25,9 @@ class MemoryPromptRenderer:
     def _session_lines(session_tail: str) -> List[str]:
         if not session_tail:
             return []
-        return ["<session>", escape(session_tail), "</session>"]
+        from ..security.unicode_tags import strip_unicode_tags
+
+        return ["<session>", escape(strip_unicode_tags(session_tail)), "</session>"]
 
     @staticmethod
     def _fact_lines(r: MemoryRecord) -> List[str]:
@@ -87,6 +89,7 @@ class MemoryPromptRenderer:
         records: List[MemoryRecord],
         session_tail: str = "",
         budget: int = STABLE_BLOCK_MAX_CHARS,
+        memory_files: str = "",
     ) -> str:
         """Render a ``<memory-stable>`` block for the system prompt.
 
@@ -100,14 +103,19 @@ class MemoryPromptRenderer:
         other channel to the LLM, so they are injected here with pre-reserved
         budget so they are never crowded out by persistent-memory facts.
 
-        Which records fit is :meth:`fit_stable_records`.
+        Which records fit is :meth:`fit_stable_records`. ``memory_files`` is
+        the Markdown memory files' block, already escaped
+        (:meth:`agentao.memory.files.MemoryFiles.render_content`); it has its
+        own budget, a cap per file, and is not counted against ``budget``.
         """
-        if not records and not session_tail:
+        if not records and not session_tail and not memory_files:
             return ""
 
         lines = list(self._STABLE_HEADER)
         for r in self.fit_stable_records(records, session_tail, budget):
             lines.extend(self._fact_lines(r))
+        if memory_files:
+            lines.append(memory_files)
         lines.extend(self._session_lines(session_tail))
         lines.append(self._STABLE_CLOSE)
         return "\n".join(lines)

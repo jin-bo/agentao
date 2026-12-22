@@ -163,7 +163,8 @@ class SystemPromptBuilder:
         Order: project_instructions (optional) → stable prefix
         (identity, reliability, task_classification, execution_protocol,
         completion_standard, untrusted_input, operational_guidelines,
-        available_agents?, available_skills?, stable_memory?).
+        available_agents?, available_skills?, memory_instructions?,
+        stable_memory?).
 
         Every section here is stable across the turns of one session; the
         volatile ones live in :meth:`_build_volatile_sections`.
@@ -225,8 +226,15 @@ class SystemPromptBuilder:
         shown_records = agent.memory_renderer.fit_stable_records(
             stable_records, session_tail=cross_session_tail,
         )
+        # The Markdown memory files (design ``file-based-memory.md`` §4.3):
+        # their paths and how to use them are instructions, their content is
+        # data inside ``<memory-stable>``. The content is kept on the agent so
+        # the runner can tell after a tool batch whether it changed.
+        memory_files_text = agent._render_memory_files()
+        agent._memory_files_text = memory_files_text
         stable_block = agent.memory_renderer.render_stable_block(
             shown_records, session_tail=cross_session_tail,
+            memory_files=memory_files_text,
         )
         agent._stable_block_chars = len(stable_block)
         # Handed to the tail builder, which excludes these from dynamic
@@ -234,6 +242,21 @@ class SystemPromptBuilder:
         # *stops* being stable cannot stay excluded from recall by a set
         # left over from an earlier build.
         agent._stable_memory_ids = {r.id for r in shown_records}
+        if agent.memory_files is not None:
+            # A ``write_file`` / ``replace`` counts only when it is a built-in
+            # this agent bound to the memory files: a host tool under that
+            # name has no exception, and telling the model to use it would
+            # only produce refused writes.
+            from ..memory.files import MEMORY_WRITE_TOOLS
+
+            bound = set(getattr(agent, "_memory_write_tools", ()))
+            usable = [
+                name for name in agent.tools.tools.keys()
+                if name not in MEMORY_WRITE_TOOLS or name in bound
+            ]
+            sections["memory_instructions"] = "\n\n" + agent.memory_files.render_instructions(
+                usable,
+            )
         if stable_block:
             sections["stable_memory"] = "\n\n" + stable_block
 

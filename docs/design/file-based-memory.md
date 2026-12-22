@@ -4,7 +4,7 @@ status: proposal
 
 # File-based memory and session summaries (0.6.0)
 
-**Status:** Proposal for 0.6.0, not implemented. Updated 2026-12-21. See git history and PR #778 for the review.
+**Status:** Proposal for 0.6.0, partly implemented: session summaries (§4.7, #784) and the Markdown memory files (§4.1–§4.3, §4.9). Updated 2026-12-21. See git history and PR #778 for the review.
 **Audience:** agentao maintainers; hosts that embed `Agentao` and read or write memory (chahua, dstation).
 **Origin:** #751. The model reported where a saved preference was stored without any way to know.
 **Companion:** `file-based-memory.zh.md`.
@@ -72,7 +72,7 @@ Topic files, indexes, semantic recall, background extraction and automatic migra
 **Configuration.** The keyword-only `memory_dir=` names the memory root. Three rules decide long-term memory:
 
 1. A bare `Agentao(...)` has it off.
-2. `build_from_environment()` turns it on at `~/.agentao/memory/`, except when the host passes its own `memory_manager=`. That host may rely on the manager for user or tenant isolation, so the running account's `user.md` must not appear in its sessions.
+2. `build_from_environment()` turns it on at `~/.agentao/memory/`, except when the host passes its own `memory_manager=`, or a `filesystem=` that is not exactly a `LocalFileSystem`. That host may rely on either for user or tenant isolation, so the running account's `user.md` must not appear in its sessions.
 3. An explicit `memory_dir=` always wins on both constructors; `None` turns it off.
 
 The factory tells an omitted `memory_dir` from an explicit `None`. Session summaries are chosen separately, first match wins:
@@ -84,7 +84,7 @@ The factory tells an omitted `memory_dir` from an explicit `None`. Session summa
 | `filesystem` is `None`, or `type(filesystem) is LocalFileSystem` | Local project JSONL (§4.7) |
 | Any other `FileSystem` | In memory |
 
-`filesystem=None` is the default CLI case: tools build their `LocalFileSystem` lazily (`tools/base.py:54`). The type check is exact, so a `LocalFileSystem` subclass a host wrote to restrict paths does not get a new local write path. Sub-agents always get a private in-memory store (§4.4). In-memory summaries last across sessions on the same agent and disappear on close. Bare construction stops opening a workspace database implicitly. A host that needs persistence passes a directory or a manager.
+`filesystem=None` is the default CLI case: tools build their `LocalFileSystem` lazily (`tools/base.py:54`). The type check is exact, so a `LocalFileSystem` subclass a host wrote to restrict paths does not get a new local write path. Rule 2 uses the same check. Turning the files off does not isolate tenants by itself: until the SQLite memories are removed, the factory's manager still opens the shared user store. Sub-agents always get a private in-memory store (§4.4). In-memory summaries last across sessions on the same agent and disappear on close. Bare construction stops opening a workspace database implicitly. A host that needs persistence passes a directory or a manager.
 
 **Directories.** With memory on and the default `LocalFileSystem`, `MemoryFiles` creates the root and `projects/` with mode `0700` at start, if they are missing. It creates no file. This must happen before any tool write, because `LocalFileSystem.write_text` creates missing parents itself with the umask's mode (`capabilities/filesystem.py:295`, `0755` under `022`). Existing directories keep their mode. A failure to create them logs one warning and the agent still starts; long-term memory must never be a condition for starting. Under a host `FileSystem`, `MemoryFiles` calls no local `mkdir`; the host owns the layout. With memory off, nothing is created. The only promise is that **directories agentao creates** are `0700`. Files follow the normal write path and its umask.
 
@@ -114,7 +114,7 @@ A memory file inside the workspace is an ordinary workspace file. No containment
 - The memory file itself must not be a symlink (`os.lstat`). Only its parent directory is resolved. Comparing `realpath(raw)` with `realpath(memory_path)` would prove nothing: both sides follow the same link, and `LocalFileSystem.write_text` follows it too (`capabilities/filesystem.py:241`). A symlinked memory directory, such as one in a synced folder, is fine.
 - Anything else falls to `contain_file()`, as today.
 
-A host `FileSystem` (`host-fs-policy.md`) applies its own policy after this check. Such a host must allow the files, or not turn memory on.
+A host `FileSystem` (`host-fs-policy.md`) applies its own policy after this check. The factory leaves memory off for such a host (§4.1). A host that turns it on with `memory_dir=` must allow the files.
 
 **Permissions.** The engine still decides every call (CLAUDE.md, *Confirmation and permissions*). Without a rule, a memory write asks in `workspace-write`, because the path contains `/.agentao/`. Asking on every "remember this" breaks `agentao run` (exit `3`) and trains users to answer "2" (`full-access`). So agentao injects allow rules through the existing `PermissionEngine.add_run_rules(allow=…, source="memory")` (`permissions.py:1031`), with two limits:
 
@@ -265,6 +265,8 @@ The accepted cost: a credential the model writes reaches the disk and reaches th
 | **0.6.0** | Default to Markdown and project JSONL. Remove the obsolete paths listed in §4.7 and `MemoryManager.wipe_all()`. Add `memory_dir=`, `Agentao.clear_memory()`, `agentao memory import` and `/memory import`. `/clear` keeps long-term facts. `/memory clear` asks first. Deprecate the long-term methods on `MemoryStore` and `SQLiteMemoryStore`. |
 | **0.7.0** | The deprecated `MemoryStore` methods are removed. Whether the migration stays is decided then: a user may upgrade from 0.5.x straight to 0.7.0. |
 
+**Release blocker.** 0.6.0 must not ship between the slices. Until the clearing changes of §4.6 land, `/clear` and `/memory clear` report all memories cleared (`MemoryManager.wipe_all()` returns `ok`) while the Markdown files still reach the next prompt. The confirmation of `/memory clear` and both result messages must match what was cleared.
+
 0.6.0 is the right boundary: downstream projects pin `agentao>=0.5.x,<0.6`, and dropping a default tool changes the model-facing surface.
 
 - **Upgrade note.** `agentao memory import` restores only old long-term facts (add `--project` for project facts). The default store starts collecting summaries at the next successful compaction. Old summaries stop appearing automatically in new sessions. The old database and saved conversation histories remain intact. Say this in the CHANGELOG and `/memory`.
@@ -279,7 +281,7 @@ The accepted cost: a credential the model writes reaches the disk and reaches th
 ## 6. Tests
 
 - **Layout.** The project file name is stable for one `project_key`, distinct for two, and absent when the key is `None`. A subdirectory session uses the root's file.
-- **Configuration.** Each of the three rules and each row of the summary table in §4.1, including `build_from_environment(memory_manager=m)`, which opens nothing under `~/.agentao/memory/`. The default CLI (`filesystem=None`) persists summaries to JSONL; a `LocalFileSystem` subclass and a custom `FileSystem` keep them in memory.
+- **Configuration.** Each of the three rules and each row of the summary table in §4.1, including `build_from_environment(memory_manager=m)`, which opens nothing under `~/.agentao/memory/`. The default CLI (`filesystem=None`) persists summaries to JSONL; a `LocalFileSystem` subclass and a custom `FileSystem` keep them in memory. Under a `LocalFileSystem` subclass or a custom `FileSystem`, the factory leaves the Markdown files off: no content or paths in the prompt, no write exception, no injected rule. Two tenants with such filesystems never see each other's Markdown. An explicit `memory_dir=` turns the files on there.
 - **Directories.** Under `LocalFileSystem` and umask `022`, missing directories are created `0700` before any write; existing ones keep their mode; a creation failure logs and the agent starts; memory off creates nothing; a host `FileSystem` gets no `mkdir`.
 - **Inside or outside.** A memory root reached through a symlink into the workspace, and a `/var` versus `/private/var` pair, are judged inside.
 - **Containment.** An absolute path equal to a memory file outside the workspace passes. A relative path, a `~` path, another project's file, a sibling, an alias, and a memory file that is itself a symlink are refused. A symlinked memory directory works.

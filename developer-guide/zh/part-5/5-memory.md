@@ -49,10 +49,9 @@
 | 情况 | 存储 |
 |------|------|
 | 宿主传了 `memory_manager=` | 那个管理器的 `project_store`，或构造它时给的 `summary_store=` |
-| `build_from_environment()`，根目录没有项目键 | 内存 |
-| `build_from_environment()`，`filesystem` 是默认的 `None` 或恰好是 `LocalFileSystem` | `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl` |
-| `build_from_environment()`，传了别的 `filesystem=` | 内存 |
-| 直接 `Agentao(...)` | 内存：同一个 agent 的多个会话之间保留，agent 关闭就没了 |
+| 没有记忆根目录（直接 `Agentao(...)` 且没传 `memory_dir=`，或 `memory_dir=None`），或根目录没有项目键 | 内存：同一个 agent 的多个会话之间保留，agent 关闭就没了 |
+| `filesystem` 是默认的 `None` 或恰好是 `LocalFileSystem` | `<记忆根目录>/projects/<name>-<hash12>.sessions.jsonl`；工厂的根目录是 `~/.agentao/memory/` |
+| 传了别的 `filesystem=` | 内存 |
 
 在项目根目录和它的子目录里启动的会话共用这个项目文件。文件每行一个 JSON 对象，每次压缩成功后追加一行；读不了的行会被跳过。摘要文件本身是符号链接时既不读也不写。清除就是删掉这个文件。0.5.x 写进 `.agentao/memory.db` 的摘要还留在那里，但不再被读取。
 
@@ -63,6 +62,40 @@ agent.memory_manager.archive_session(conversation_id)
 ```
 
 不传参数时，`archive_session()` 会生成一个新的随机 id。被恢复对话自己的摘要就会被当成"以往会话"送回来，模型会看到两遍。`archive_session()` 返回 `None`，不读任何存储。
+
+## Markdown 记忆文件
+
+从 0.6.0 起，长期记忆也可以放在两个 Markdown 文件里，模型用普通的文件工具编辑它们，没有专门的记忆工具（设计 [`file-based-memory.md`](https://github.com/jin-bo/agentao/blob/main/docs/design/file-based-memory.md) §4.1–§4.3）。
+
+```
+<memory root>/                 # 默认 ~/.agentao/memory/
+  user.md                      # 在所有项目里都成立的事实
+  projects/
+    <name>-<hash12>.md         # 关于本项目的事实
+    <name>-<hash12>.sessions.jsonl
+```
+
+**何时开启**（仅限关键字参数 `memory_dir=`）：
+
+| 构造方式 | 长期记忆文件 |
+|----------|--------------|
+| 裸 `Agentao(...)` | 关闭 |
+| `build_from_environment()` | 开启，位于 `~/.agentao/memory/` |
+| `build_from_environment(memory_manager=...)` | 关闭。宿主的 manager 可能正是它隔离用户或租户的手段，因此运行账户的 `user.md` 不进入这些会话 |
+| `build_from_environment(filesystem=...)`，且不是 `None`、也不恰好是 `LocalFileSystem` | 关闭，理由相同。`LocalFileSystem` 的子类算宿主文件系统 |
+| 两者之一，显式传入 `memory_dir=` | 使用该根目录；`None` 表示关闭 |
+
+相对路径的 `memory_dir` 相对于 `working_directory`。未传 `memory_manager=` 时，该根目录也存放项目的会话摘要，规则见上表。
+
+**模型看到什么。** 系统消息末尾有一节 *Long-term Memory*，列出两个绝对路径及用法。用法说明只提 agent 实际拥有的工具：用 `write_file(..., append=true)` 追加一条，用 `replace` 修改或删除一行，用 `read_file` 读回文件。文件内容以 `<memory-file>` 元素放进 `<memory-stable>`。每个文件最多显示 4,096 字节，在最后一个完整行处截断，并附一行提示，请模型整理该文件。每个文件先经过脱敏（`secret_scan.redact`）、去除 Unicode 标签字符和 XML 转义。符号链接形式的记忆文件只显示一行说明，不读取。每批工具调用之后会重新读取这两个文件，只有渲染结果变化时才重建系统消息。
+
+**写到工作区之外。** 记忆文件通常在工作区之外，`write_file` 和 `replace` 在那里拒绝写入。父 agent 自己的这两个工具有一个例外：绝对路径的 `file_path` 规范化后与某个记忆文件的路径完全相同。`~/…`、相对路径或别名写法都不算记忆写入；符号链接形式的记忆文件被拒绝。子 agent 没有这个例外。位于工作区内的记忆文件就是普通的工作区文件。
+
+**权限。** 没有规则时，在 `workspace-write` 下写 `~/.agentao/` 下的文件会询问。因此 agentao 为每个文件和工具各加一条 `allow` 规则（来源 `injected:memory`），只加到**它自己构建的**引擎里：工厂的、`permission_mode=` 预设的，以及 ACP 服务器的。你传入的 `permission_engine=` 永远不会被修改，所以那里记忆写入会询问。你自己的 `deny` 规则仍然优先。
+
+**目录。** 使用默认的本地文件系统时，根目录和 `projects/` 若不存在，启动时以 `0700` 权限创建，不创建任何文件。如果你在自己的 `filesystem=` 下用 `memory_dir=` 开启记忆，文件通过它读取，不创建目录：布局由你负责，并且必须允许这些路径。
+
+提示词要求模型不要存储凭据，但不会阻止写入。脱敏发生在内容离开文件、进入提示词的地方。跨会话摘要尾部也同样先脱敏，再截取最后 800 个字符。
 
 ## 两个 SQLite 数据库
 

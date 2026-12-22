@@ -160,44 +160,6 @@ def discover_llm_kwargs(env: Optional[Mapping[str, str]] = None) -> Dict[str, An
     return out
 
 
-def _default_summary_store(
-    memory_root: Optional[Path], project_root: Optional[Path], filesystem: Any,
-) -> Any:
-    """The session-summary store of a manager this factory builds (design
-    ``file-based-memory.md`` §4.1 / §4.7). First match wins:
-
-    - no memory root, or a project root without a project key: in memory;
-    - ``filesystem`` is ``None`` (tools build a ``LocalFileSystem`` lazily) or
-      exactly a ``LocalFileSystem``: the project's local JSONL file;
-    - any other ``FileSystem``: in memory. The check is exact, so a subclass a
-      host wrote to restrict paths does not get a new local write path.
-
-    A host that passes ``memory_manager=`` never reaches this: its manager
-    owns its summaries.
-
-    Keyed by the project root, not ``working_directory``, on purpose: every
-    working directory under one root shares the file and its clear. A host
-    running tenants under one root isolates them by injecting a manager per
-    tenant (design §7 decision 3; multi-tenant guide). Pinned by
-    ``tests/test_session_summaries_jsonl.py``.
-    """
-    from ..capabilities.filesystem import LocalFileSystem
-    from ..memory.summaries import (
-        InMemorySummaryStore,
-        JsonlSummaryStore,
-        project_sessions_path,
-    )
-
-    if memory_root is None or project_root is None:
-        return InMemorySummaryStore()
-    if filesystem is not None and type(filesystem) is not LocalFileSystem:
-        return InMemorySummaryStore()
-    path = project_sessions_path(memory_root, project_root)
-    if path is None:
-        return InMemorySummaryStore()
-    return JsonlSummaryStore(path)
-
-
 def build_from_environment(
     working_directory: Optional[Path] = None,
     *,
@@ -259,6 +221,8 @@ def build_from_environment(
     from ..agents.bg_store import BackgroundTaskStore
     from ..mcp import FileBackedMCPRegistry
     from ..memory import MemoryManager, SQLiteMemoryStore
+    from ..memory.files import resolve_memory_root
+    from ..memory.summaries import default_summary_store, is_default_filesystem
     from ..paths import user_root
     from ..permissions import PermissionEngine, _parse_construction_permission_mode
     from ..replay import load_replay_config
@@ -344,7 +308,8 @@ def build_from_environment(
         from ..capabilities import LocalShellExecutor
 
         overrides["shell"] = LocalShellExecutor(shell_block=permission_config.shell)
-    if permission_engine is None:
+    built_engine = permission_engine is None
+    if built_engine:
         permission_engine = PermissionEngine(
             project_root=wd,
             user_root=ur,
@@ -386,6 +351,20 @@ def build_from_environment(
             env=env,
         )
 
+    # Long-term memory (design ``file-based-memory.md`` §4.1): on at
+    # ``~/.agentao/memory/`` unless the host passed its own manager or
+    # filesystem, either of which may be how it isolates users or tenants; an
+    # explicit ``memory_dir=``, ``None`` included, always wins.
+    if "memory_dir" not in overrides:
+        overrides["memory_dir"] = (
+            ur / "memory"
+            if ur is not None
+            and overrides.get("memory_manager") is None
+            and is_default_filesystem(overrides.get("filesystem"))
+            else None
+        )
+    memory_root = resolve_memory_root(overrides["memory_dir"], wd)
+
     memory_manager = overrides.pop("memory_manager", None)
     # Built here, so released here if ``Agentao(...)`` raises: to the
     # constructor it is an injected manager, which it leaves to its owner.
@@ -425,8 +404,8 @@ def build_from_environment(
         memory_manager = MemoryManager(
             project_store=project_store,
             user_store=user_store,
-            summary_store=_default_summary_store(
-                user / "memory" if user is not None else None,
+            summary_store=default_summary_store(
+                memory_root,
                 project_trust.project_root,
                 overrides.get("filesystem"),
             ),
@@ -449,20 +428,24 @@ def build_from_environment(
 
     try:
         agent = Agentao(**kwargs)
-        if initial_mode is not None:
-            # Same silent start as ``Agentao(permission_mode=)``; the engine is
-            # the file-loaded one, so the user's rules stay.
-            from ..runtime.permission_mode import _set_initial_permission_mode
+        try:
+            if built_engine:
+                # This factory built the engine from the permission files, so
+                # it may carry the memory allow rules (design §4.2).
+                agent._allow_memory_writes()
+            if initial_mode is not None:
+                # Same silent start as ``Agentao(permission_mode=)``; the engine
+                # is the file-loaded one, so the user's rules stay.
+                from ..runtime.permission_mode import _set_initial_permission_mode
 
-            try:
                 _set_initial_permission_mode(agent, initial_mode)
-            except BaseException:
-                # Releases what the agent built; the memory manager is not
-                # the agent's yet, and is closed below. Not ``close()``: a
-                # Ctrl-C inside its MCP disconnect skips the log close, and
-                # no caller ever gets this agent to call ``close()`` again.
-                agent._release_failed_construction()
-                raise
+        except BaseException:
+            # Releases what the agent built; the memory manager is not the
+            # agent's yet, and is closed below. Not ``close()``: a Ctrl-C
+            # inside its MCP disconnect skips the log close, and no caller
+            # ever gets this agent to call ``close()`` again.
+            agent._release_failed_construction()
+            raise
         # Built for this agent alone, and the caller never sees it: the
         # agent's ``close()`` releases it from here on.
         if built_memory_manager is not None:

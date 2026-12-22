@@ -49,10 +49,9 @@ Where summaries are stored (first match wins):
 | Case | Store |
 |------|-------|
 | The host passed `memory_manager=` | That manager's `project_store`, or the `summary_store=` it was built with |
-| `build_from_environment()`, with no project key for the root | In memory |
-| `build_from_environment()` with the default `filesystem` (`None`) or exactly a `LocalFileSystem` | `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl` |
-| `build_from_environment()` with any other `filesystem=` | In memory |
-| A bare `Agentao(...)` | In memory: kept across sessions of that agent, gone when it closes |
+| No memory root (a bare `Agentao(...)` without `memory_dir=`, or `memory_dir=None`), or no project key for the root | In memory: kept across sessions of that agent, gone when it closes |
+| The default `filesystem` (`None`) or exactly a `LocalFileSystem` | `<memory root>/projects/<name>-<hash12>.sessions.jsonl`; the factory's root is `~/.agentao/memory/` |
+| Any other `filesystem=` | In memory |
 
 The project file is shared by sessions started at the project root and in its subdirectories. It holds one JSON object per line, appended after each successful compaction. Lines that cannot be read are skipped. A summary file that is itself a symlink is not read or written. Clearing deletes the file. Summaries that 0.5.x wrote to `.agentao/memory.db` stay there and are no longer read.
 
@@ -63,6 +62,40 @@ agent.memory_manager.archive_session(conversation_id)
 ```
 
 Without an argument, `archive_session()` picks a fresh random id. The resumed conversation's own summaries then come back as an "earlier session", and the model sees them twice. `archive_session()` returns `None` and reads no store.
+
+## Markdown memory files
+
+Since 0.6.0, long-term memory can also live in two Markdown files that the model edits with its ordinary file tools. There is no memory tool for them (design [`file-based-memory.md`](https://github.com/jin-bo/agentao/blob/main/docs/design/file-based-memory.md) §4.1–§4.3).
+
+```
+<memory root>/                 # default ~/.agentao/memory/
+  user.md                      # facts true in every project
+  projects/
+    <name>-<hash12>.md         # facts about this project
+    <name>-<hash12>.sessions.jsonl
+```
+
+**When it is on** (`memory_dir=`, keyword-only):
+
+| Construction | Long-term memory files |
+|--------------|------------------------|
+| A bare `Agentao(...)` | Off |
+| `build_from_environment()` | On, at `~/.agentao/memory/` |
+| `build_from_environment(memory_manager=...)` | Off. The host's manager may be how it isolates users or tenants, so the running account's `user.md` stays out of those sessions |
+| `build_from_environment(filesystem=...)`, anything but `None` or exactly a `LocalFileSystem` | Off, for the same reason. A `LocalFileSystem` subclass counts as a host filesystem |
+| Either, with an explicit `memory_dir=` | That root; `None` turns it off |
+
+A relative `memory_dir` is taken from `working_directory`. Without a `memory_manager=`, the root also holds the project's session summaries, under the rules in the table above.
+
+**What the model sees.** At the end of the system message, a *Long-term Memory* section names the two absolute paths and how to use them. The instructions follow the tools the agent actually has: appending a bullet with `write_file(..., append=true)`, changing or forgetting a line with `replace`, and reading the file back with `read_file`. The files' content goes into `<memory-stable>` as `<memory-file>` elements. Each file shows at most 4,096 bytes, cut at the last complete line and followed by a note that asks the model to consolidate it. Each file is redacted (`secret_scan.redact`), tag-stripped and XML-escaped first. A memory file that is a symlink is shown as a one-line note and not read. After each tool batch the files are read again, and the system message is rebuilt only when their rendered content changed.
+
+**Writing outside the workspace.** The memory files are usually outside the workspace, where `write_file` and `replace` refuse to write. The parent agent's own two tools make one exception: an absolute `file_path` that, normalised, equals a memory file's path exactly. A `~/…`, relative or aliased spelling is not a memory write, and a memory file that is a symlink is refused. Sub-agents get no exception. A memory file inside the workspace is an ordinary workspace file.
+
+**Permissions.** Without a rule, a write under `~/.agentao/` asks in `workspace-write`. So agentao adds one `allow` rule per file and tool (source `injected:memory`) to an engine **it built**: the factory's, the `permission_mode=` preset's, and the ACP server's. A `permission_engine=` you pass is never changed, so there a memory write asks. Your own `deny` rules still come first.
+
+**Directories.** With the default local filesystem, the root and `projects/` are created with mode `0700` at start if they are missing. No file is created. If you turn memory on under your own `filesystem=` with `memory_dir=`, the files are read through it and no directory is created: you own the layout and must allow the paths.
+
+The model is told never to store credentials, but nothing stops a write. Redaction applies where the content leaves the file, in the prompt. The cross-session summary tail is redacted the same way, before its last 800 characters are taken.
 
 ## Two SQLite databases
 
