@@ -224,6 +224,10 @@ class CompactionCoordinator:
                 # on every iteration spent in the microcompact band —
                 # precisely when it is most expensive.
                 cm.invalidate_token_anchor()
+                # The model may have to read again what this pass removed.
+                runner = getattr(agent, "tool_runner", None)
+                if runner is not None:
+                    runner.note_history_compacted()
             if request.kind == "full":
                 # A full compaction replaced the window the model sees, which
                 # is a session start in the one sense the profile names for it.
