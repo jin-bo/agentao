@@ -21,6 +21,7 @@ _Targeting 0.6.1. Add entries under the relevant heading as work lands._
 
 - **A tool that can write no longer runs in plan mode without a prompt.** The `plan` preset lists tools by name, so an MCP or host tool it did not know fell through to the tool's own confirmation setting. A trusted MCP tool without annotations has none, so it ran, also when a user rule said `ask`.
 - **A confirmation prompt in plan mode no longer offers "allow all tools during this session".** Answering `2` there switched the engine to `full-access` while the session still showed plan mode, and the next file write ran. The prompt now offers `1` (this call only) and `3`.
+- **Read-only mode denies a tool whose `is_read_only` is not a real `True`.** A host tool that forgot `@property` answered a bound method, which is truthy, so it ran in read-only mode even if it writes. Now it is denied. If your read-only tool stops running there, add the missing `@property`. A tool whose property raises is denied too; before, the error ended the turn.
 
 ## [0.6.0] — 2026-12-22
 
