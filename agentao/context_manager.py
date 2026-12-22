@@ -293,10 +293,12 @@ def _unread_tool_results(messages: List[Dict[str, Any]]) -> set:
     return unread
 
 
+_FILE_HINT_HEAD = "[Files accessed before this summary"
+
 _COMPACTION_SCAFFOLDING_PREFIXES = (
     "[Compact Boundary",
     "[Conversation Summary]",
-    "[Files accessed before this summary",
+    _FILE_HINT_HEAD,
 )
 
 
@@ -1761,7 +1763,7 @@ class ContextManager:
             file_hint_msgs.append({
                 "role": "system",
                 "content": (
-                    "[Files accessed before this summary — re-read if details are needed:\n"
+                    f"{_FILE_HINT_HEAD} — re-read if details are needed:\n"
                     f"{file_list}\n]"
                 ),
             })
@@ -2336,11 +2338,30 @@ class ContextManager:
     # -----------------------------------------------------------------------
 
     def _extract_recently_read_files(self, messages: List[Dict[str, Any]]) -> List[str]:
-        """Extract file paths from read_file tool calls in the given messages."""
-        seen: set = set()
-        result: List[str] = []
+        """The last 10 paths read in the given messages, latest access last.
+
+        Paths an earlier compaction listed count as older reads, so a second
+        compaction does not lose them. They come only from that compaction's
+        own system message: a list in a user message or in a summary is text.
+        """
+        paths: Dict[str, None] = {}
+
+        def add(path: Any) -> None:
+            # A line break would forge or break an entry of the hint's list.
+            if (
+                isinstance(path, str) and path.strip()
+                and "\n" not in path and "\r" not in path
+            ):
+                paths.pop(path, None)
+                paths[path] = None
 
         for msg in messages:
+            if _is_compaction_scaffolding(msg):
+                if msg["content"].startswith(_FILE_HINT_HEAD):
+                    for line in msg["content"].split("\n"):
+                        if line.startswith("  - "):
+                            add(line[4:])
+                continue
             if msg.get("role") != "assistant":
                 continue
             tool_calls = msg.get("tool_calls", [])
@@ -2361,14 +2382,11 @@ class ContextManager:
                     continue
                 try:
                     args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
-                    path = args.get("path") or args.get("file_path", "")
-                    if path and path not in seen:
-                        seen.add(path)
-                        result.append(path)
+                    add(args.get("path") or args.get("file_path", ""))
                 except Exception:
                     pass
 
-        return result[-10:]  # most recent 10
+        return list(paths)[-10:]
 
     # -----------------------------------------------------------------------
     # Structured 9-section summarization

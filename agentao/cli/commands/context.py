@@ -168,7 +168,7 @@ def handle_context_command(cli: AgentaoCLI, args: str) -> None:
             )
             files = lc.get("recently_read_files", [])
             if files:
-                console.print(f"  Re-injected files: [dim]{', '.join(files[:5])}[/dim]")
+                console.print(f"  Re-injected files: [dim]{', '.join(files[-5:])}[/dim]")
         console.print()
 
     elif args.startswith("limit "):
