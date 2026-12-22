@@ -127,6 +127,9 @@ chahua 这例是「单根逼出绕过工具」更尖锐的证据:它的 symlink(
   —— 所以 `fs_policy` 在任何语义下都既保护不了也破坏不了它们。(这纠正一个诱人的误读:声明
   `writable=[share, tasks]` **不会**危及 guest 的 `.agentao/` 持久化。*replace* 式 allow-list 真正会
   破坏的,是 guest 经 `write_file` 往自己 cwd 写的 scratch 文件 —— 而 augment 语义保住了它。)
+  *0.6.0 起:*会话摘要写进 JSONL 文件而不是 `memory.db`,仍不经过该 chokepoint。长期记忆是模型用
+  `write_file` / `replace` 写的 Markdown,这两个工具只额外放行工作区之外的这两个路径
+  (`file-based-memory.zh.md` §4.2),所以 `fs_policy` 必须保留这个例外。
 
 **刻意:augment 是无条件的 —— 没有 cwd 内白名单模式。**cwd 默认可写,`immutable` 从中挖只读子路径
 (deny-list 姿态)。为什么默认走 deny-list 而非 cwd 内白名单?**不是**因为两者「一样脆弱」—— 它们的

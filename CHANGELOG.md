@@ -9,6 +9,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 _Targeting 0.6.0. Add entries under the relevant heading as work lands._
 
+### Migration
+
+- **From 0.5.x, run `agentao memory import` once** to copy your saved user memories into the new Markdown files. For project memories, run `agentao memory import --project` in each directory where you started 0.5.x. Do that only if you trust its `.agentao/memory.db`: the file may have come with the repository, and what it holds reaches every later session of the project. Directories of one project share one file, and an import skips a file that exists: rename it between imports, then merge. The import copies long-term memories only.
+- **Session summaries start again.** New ones collect from the next successful compaction. Those 0.5.x wrote no longer reach new sessions.
+- **Nothing is deleted.** The old `memory.db` files and the saved sessions stay as they are.
+- **If you go back to 0.5.x and upgrade again**, memories saved in between are not in the Markdown files, and a second import skips a file that exists. Rename the file, import, then merge the two.
+- **Hosts**: a bare `Agentao(...)` no longer persists memory or summaries. Pass `memory_dir=`. The replacements for the removed API are in the developer guide, part 5.5, *Hosts written for 0.5.x*.
+
 ### Added
 
 - **Long-term memory in Markdown files** (design `docs/design/file-based-memory.md` §4.1–§4.3, §4.9).
@@ -58,6 +66,7 @@ _Targeting 0.6.0. Add entries under the relevant heading as work lands._
 - **SQLite long-term memory** (design `docs/design/file-based-memory.md` §4.4–§4.7). Memories 0.5.x saved stay in `memory.db` and no longer reach the model until you run `agentao memory import`; `/memory` says so.
   - The `save_memory` tool. The model edits the memory files with `write_file` and `replace`. A host that names it in `disable_tools=` or `enabled_tools=` now gets a `ValueError` at construction: remove the name.
   - Per-turn recall and the `<memory-context>` prompt block, `MemoryRetriever`, `MemoryGuard`, and the crystallizer's memory proposals with their review queue.
+  - From `agentao.memory`, also `MemoryCrystallizer`, `MemoryPromptRenderer`, `SensitiveMemoryError`, `CrystallizationProposal`, `MemoryWipeTarget`, `RecallCandidate` and `SaveMemoryRequest`; from `agentao.prompts`, `extract_context_hints`.
   - `MemoryManager`'s long-term methods (`upsert`, `save_from_tool`, `search`, `filter_by_tag`, `delete`, `clear`, `get_all_entries`, `wipe_all`, …) and its `guard=`. Use `Agentao.clear_memory()` for `wipe_all()`.
   - `/memory list`, `search`, `tag`, `user`, `project`, `delete`, `status`, `crystallize` and `review`.
   - `agent.memory_tool` and `agent.memory_retriever`.

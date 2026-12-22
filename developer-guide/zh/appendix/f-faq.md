@@ -69,12 +69,15 @@ reply = await asyncio.wait_for(agent.arun(msg), timeout=120)
 
 ### "我清了历史但老上下文还在"
 
-`clear_history()` 只清 `self.messages`。**memory DB** 是特意保留的。要把 memory 一起清：
+`clear_history()` 只清 `self.messages`。**记忆文件和会话摘要**是特意保留的。要把它们一起清掉：
 
 ```python
 agent.clear_history()
-agent.memory.clear(scope="project")
+result = agent.clear_memory()   # 两个记忆文件（包括 user.md）和会话摘要
+assert result.ok, result.not_cleared
 ```
+
+此操作无法撤销，影响也不限于这个会话：按工厂默认值，`user.md` 属于整个账户，会话摘要属于该项目的所有会话。在多用户服务里，只对传了按用户区分的 `memory_dir=` 或 `memory_manager=` 的 agent 调用它。
 
 ### 记忆跨租户泄漏
 

@@ -365,7 +365,7 @@ agentao config validate
 agentao config validate --json
 ```
 
-A narrower companion to `doctor` that *only* validates user-editable config — your project settings (`~/.agentao/project_settings.json`), `.env` provider variables, `permissions.json`, `mcp.json`, the `replay` block of those settings, and the memory-store probe. Plugin discovery is intentionally excluded (use `doctor` or `plugin list`).
+A narrower companion to `doctor` that *only* validates user-editable config — your project settings (`~/.agentao/project_settings.json`), `.env` provider variables, `permissions.json`, `mcp.json`, the `replay` block of those settings, and the memory files (paths, sizes and modes, never their content). Plugin discovery is intentionally excluded (use `doctor` or `plugin list`).
 
 Validation surfaces problems the runtime would otherwise swallow silently:
 

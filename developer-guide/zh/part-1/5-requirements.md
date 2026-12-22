@@ -79,10 +79,10 @@ Agentao 通过 OpenAI 兼容接口调用 LLM。你至少需要**一组凭据**�
 
 | 路径 | 用途 | 是否可关闭 |
 |------|------|----------|
-| `<working_directory>/.agentao/` | 项目级配置（MCP、权限、记忆） | 通过权限规则可约束 |
+| `<working_directory>/.agentao/` | 项目级配置（MCP、技能）和运行状态（会话、replay） | 通过权限规则可约束 |
 | `<working_directory>/AGENTAO.md` | 项目说明（你写的） | 不写就不加载 |
 | `<working_directory>/agentao.log` | 运行日志 | 可通过自定义 logger 关闭 |
-| `~/.agentao/` | 用户级配置、记忆 | 可改路径或跳过 |
+| `~/.agentao/` | 用户级配置、记忆 | 可改路径或跳过；记忆用 `memory_dir=` |
 
 生产环境通常把 `<working_directory>` 设为**租户/会话专属的临时目录**，隔离彼此（第 7.1 节详述）。
 

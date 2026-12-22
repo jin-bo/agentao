@@ -343,7 +343,7 @@ JSON Schema 在 [`schemas/`](https://github.com/jin-bo/agentao/tree/main/schemas
 | 宿主投影 | `tool_lifecycle`、`subagent_lifecycle`、`permission_decision` | 结构与 [`agentao.host`](/zh/part-4/7-host-contract) 的模型一致 |
 | 子 agent | `subagent_started`、`subagent_completed` | 子 agent 的事件有自己的 `turn_id`，用 `parent_turn_id` 指回父 turn |
 | 交互 | `ask_user_requested`、`ask_user_answered`、`background_notification_injected` | |
-| 状态变化 | `model_changed`、`permission_mode_changed`、`readonly_mode_changed`、`skill_activated`、`skill_deactivated`、`memory_write`、`memory_delete`、`memory_cleared`、`session_summary_written`、`plugin_hook_fired` | |
+| 状态变化 | `model_changed`、`permission_mode_changed`、`readonly_mode_changed`、`skill_activated`、`skill_deactivated`、`memory_write`、`memory_delete`、`memory_cleared`、`session_summary_written`、`plugin_hook_fired` | `memory_write` 和 `memory_delete` 只出现在 0.6.0 之前的录制里 |
 | 上下文 | `context_compressed`、`compaction_settled`、`images_removed` | 每次压缩尝试看 `compaction_settled`，成功的看 `context_compressed` |
 | 错误 | `error` | |
 

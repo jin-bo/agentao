@@ -65,7 +65,8 @@ four was checked with `--runxfail` to fail on its own assertion.
 
 Stated so it is not mistaken for gated (Pi documents its one exception, `sessionDir`, the same
 way): the instructions class (§3); `memory.db`, `background_tasks.json` and `replays/` under
-`.agentao/`, which the user's own commands write. The project `.env` loads after the decision
+`.agentao/`, which the user's own commands write (since 0.6.0, `memory.db` is opened only by
+`agentao memory import --project` and `/memory import project`). The project `.env` loads after the decision
 since T4a, and since T4b no field of the project `settings.json` is read at all (§5.3). No other
 project file is read before the decision.
 

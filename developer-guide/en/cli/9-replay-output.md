@@ -4,7 +4,7 @@ Four commands for capturing what the agent did and controlling what you see: `/r
 
 ## `/replay` — record, list, inspect, prune sessions
 
-When recording is on, every event the agent emits (LLM responses, tool calls, tool results, permission decisions, memory writes, ...) is appended to a JSONL file under `.agentao/replays/`, named `<session_id>.<instance_id>.jsonl`. Each `/clear`, `/new` or session load starts a new instance, so one session can have several files. You can list, render, tail, and prune those files later.
+When recording is on, every event the agent emits (LLM responses, tool calls, tool results, permission decisions, compactions, ...) is appended to a JSONL file under `.agentao/replays/`, named `<session_id>.<instance_id>.jsonl`. Each `/clear`, `/new` or session load starts a new instance, so one session can have several files. You can list, render, tail, and prune those files later.
 
 ### `/replay on` and `/replay off`
 

@@ -45,7 +45,7 @@
 ├── tenant-acme/
 │   ├── AGENTAO.md            ← acme 的项目说明
 │   ├── .agentao/
-│   │   ├── memory.db          ← 会话摘要（注入的 store）
+│   │   ├── memory.db          ← 会话摘要（只有方案 A 的 store 会写）
 │   │   └── mcp.json           ← MCP 配置（仅可新增 —— 见下方 warning）
 │   ├── skills/                ← 技能
 │   └── workspace/             ← Agent 可写临时区
@@ -59,7 +59,7 @@
 agent = Agentao(working_directory=Path(f"/data/tenant-{tenant.id}"))
 ```
 
-**好处**：所有目录锚定的配置（记忆、MCP 增量服务器、技能、项目说明）自动按租户隔离，**代码里不用写 tenant_id 过滤逻辑**。
+**好处**：所有目录锚定的配置（MCP 增量服务器、技能、项目说明）自动按租户隔离，**代码里不用写 tenant_id 过滤逻辑**。记忆不在其中：见[用户级记忆的陷阱](#用户级记忆的陷阱)。
 
 ::: warning 权限不在这里
 租户目录下**没有 `permissions.json`**。引擎故意忽略 `<wd>/.agentao/permissions.json`（一条 checked-in 的 allow 规则会越权所有租户）。要做按租户的权限策略，请编程构造 `PermissionEngine` 注入：
@@ -314,7 +314,7 @@ class GetUserTool(Tool):
 部署前**必须**能回答"如果两个租户同时用产品，会不会……"：
 
 - [ ] 读到对方的 AGENTAO.md？（看 `working_directory`）
-- [ ] 读到对方的记忆？（看 project + global memory DB 路径、`~/.agentao/memory/user.md`，以及 `~/.agentao/memory/projects/` 下的项目记忆文件和会话摘要文件）
+- [ ] 读到对方的记忆？（看你注入的 store、`~/.agentao/memory/user.md`，以及 `~/.agentao/memory/projects/` 下的项目记忆文件和会话摘要文件）
 - [ ] 读到对方的权限规则？（看 `PermissionEngine.project_root`）
 - [ ] 读到对方的技能？（看 SkillManager 的 3 层）
 - [ ] 共享 MCP Server 进程？（看是否 per-session `extra_mcp_servers`）

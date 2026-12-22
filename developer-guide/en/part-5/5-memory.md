@@ -128,7 +128,7 @@ A sub-agent shares no memory with its parent (`agents/tools/_inherit.py::_child_
 ## Memory management UI in your host
 
 ```python
-# Show: the two paths and their state, or the content the model sees
+# Show: the two paths and their state
 if agent.memory_files is not None:
     for path, state in agent.memory_files.describe():
         print(path, state)              # e.g. "312 bytes", "not created yet"

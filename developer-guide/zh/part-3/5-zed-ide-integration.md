@@ -40,7 +40,7 @@ Zed 从 `~/.config/zed/settings.json`（或 UI 的 **Settings → Agents**）读
 
 - `command` 必须在 `PATH` 上。`uv tool install agentao` 装的已经在了；否则用绝对路径：`/Users/you/.local/bin/agentao`
 - `env` 块会和 Zed 自己的环境合并。API key 建议放到 `~/.zshenv` / `~/.bashrc`，别写进 `settings.json`
-- Zed 会把 workspace 根作为 `cwd` 传进 `session/new`——所以 `AGENTAO.md`、`.agentao/mcp.json`、技能、记忆自动按 workspace 作用域生效
+- Zed 会把 workspace 根作为 `cwd` 传进 `session/new`——所以 `AGENTAO.md`、`.agentao/mcp.json`、技能和项目记忆文件自动按 workspace 作用域生效
 
 ## 3.5.3 端到端线协议轨迹
 
@@ -169,7 +169,7 @@ agentao --acp --stdio < trace.ndjson > output.ndjson 2> agentao.stderr.log
 
 - Zed / VS Code 下次启动自然起新进程——什么都不用做
 - `protocolVersion` 协商处理版本不匹配：IDE 发 `2`，Agentao 只支持 `1`，Agentao 回 `1`，IDE 决定继续或断开
-- 技能、MCP、记忆按 **workspace** 作用域，不受二进制升级影响
+- 技能、MCP 配置和记忆都在**二进制之外**（workspace 和 `~/.agentao/` 下），不受升级影响。例外：从 0.5.x 升级到 0.6.0 时，已保存的记忆要等用户[导入](/zh/cli/6-memory#导入-0-5-x-的记忆)后才会到达模型
 
 破坏性协议变更被规避。想锁定版本，请用户 `uv tool install agentao==0.2.14`。
 

@@ -127,7 +127,7 @@ def default_agent_factory(
     should not require ``OPENAI_API_KEY`` to be set.
 
     ``working_directory=cwd`` freezes the runtime to the session's cwd so
-    the memory database, AGENTAO.md lookup, MCP config lookup, system
+    the project memory file, AGENTAO.md lookup, MCP config lookup, system
     prompt rendering, and file/shell/search tools all resolve against it.
     Two concurrent ACP sessions created from different directories
     therefore see independent state.

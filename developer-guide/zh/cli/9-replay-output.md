@@ -4,7 +4,7 @@
 
 ## `/replay` — 录制 / 列表 / 检视 / 清理会话
 
-录制开启后，agent 发出的每个事件（LLM 回复、工具调用、工具结果、权限决策、记忆写入...）都被追加到 `.agentao/replays/` 下的 JSONL 文件，文件名是 `<session_id>.<instance_id>.jsonl`。每次 `/clear`、`/new` 或加载会话都会开一个新 instance，所以一个会话可以有多个文件。之后你可以列表、渲染、看尾部、清理这些文件。
+录制开启后，agent 发出的每个事件（LLM 回复、工具调用、工具结果、权限决策、上下文压缩...）都被追加到 `.agentao/replays/` 下的 JSONL 文件，文件名是 `<session_id>.<instance_id>.jsonl`。每次 `/clear`、`/new` 或加载会话都会开一个新 instance，所以一个会话可以有多个文件。之后你可以列表、渲染、看尾部、清理这些文件。
 
 ### `/replay on` 和 `/replay off`
 

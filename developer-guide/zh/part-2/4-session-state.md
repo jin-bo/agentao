@@ -56,7 +56,7 @@ agent.messages = [
 
 ### `agent.messages` 里**不**包含的东西
 
-- 系统提示——每次 `chat()` 都会由 `AGENTAO.md` + 日期 + 激活的技能 + 记忆块重建，**不要**落盘
+- 系统提示——每次 `chat()` 都会由 `AGENTAO.md` + 技能清单 + 记忆块重建，**不要**落盘
 - 工具 schema——每次调用都会从工具注册表重建
 - 工作目录——构造时固定，之后不可变
 
@@ -169,7 +169,7 @@ agent = Agentao(
 |------|------|---|
 | 落盘时把 tool-call 对拆散 | 下一次 `chat()` 报 `tool_call_id not found` | 整条列表存；不要过滤 |
 | 把系统提示也持久化了 | 日期过期、新技能不生效 | 只存 `agent.messages`，系统提示自会重建 |
-| 还原时用了**不同**的 `working_directory` | 记忆像是没了 | 每租户固定 `working_directory`，跟消息一起存 |
+| 还原时用了**不同**的 `working_directory` | 项目记忆文件和会话摘要像是没了：两者都按项目根目录区分 | 每租户固定 `working_directory`，跟消息一起存 |
 | 忘了重激活技能 | 还原后 agent 忘了"自己是谁" | 存 `active_skills` 列表；load 时重激活 |
 | `clear_history()` 后再回放 | `clear_history()` **同时**会取消激活技能，这点容易忽略 | 要么完整重建 agent；要么清完之后再手动激活 |
 
@@ -185,7 +185,7 @@ agent = Agentao(
 
 ## TL;DR
 
-- 状态分布在 **4 个桶**：`messages`、记忆 DB、MCP 子进程、`working_directory` 内容。
+- 状态分布在 **4 个桶**：`messages`、记忆文件和摘要、MCP 子进程、`working_directory` 内容。
 - 跨重启持久化：把 `agent.messages` 序列化进你的 DB；记忆和工作目录靠磁盘自然保留。
 - 恢复路径：重建 agent → 用 `add_message(role, content)` 逐条回放历史 → 像往常一样调 `chat()`。
 - 三种部署形态：**长驻池**（低延迟、要粘性会话）、**每请求重建**（无状态，每轮多 ~50–200 ms）、**混合**（热池 + DB 回落，SaaS 常用）。

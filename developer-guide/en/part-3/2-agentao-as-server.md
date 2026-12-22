@@ -214,7 +214,7 @@ The store is keyed by the client-supplied `cwd`, so the lookup runs at request t
 
 ### Notes
 
-- `cwd` sets this session's **working directory** — file tools, `AGENTAO.md`, `.agentao/` (memory, permissions, `mcp.json`, sessions) all resolve against it. It must be an absolute path to an existing directory. Keep it unique per concurrent session
+- `cwd` sets this session's **working directory** — file tools, `AGENTAO.md`, `.agentao/` (`mcp.json`, skills, sessions) all resolve against it. Memory is in `~/.agentao/memory/`: one file per project root, and `user.md` for every session of the account. It must be an absolute path to an existing directory. Keep it unique per concurrent session
 - `mcpServers` is required. Send `[]` when you have none
 - `configOptions` lists the model choices for `session/set_config_option` ([C.8](/en/appendix/c-acp-messages#c-8-session-set-config-option))
 

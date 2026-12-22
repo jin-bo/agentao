@@ -4,7 +4,7 @@ status: proposal
 
 # 文件记忆与会话摘要（0.6.0）
 
-**状态：** 0.6.0 提案，部分已实现：会话摘要（§4.7，#784）、Markdown 记忆文件（§4.1–§4.3、§4.9，#785），移除 SQLite 路径与新的清除规则（§4.4、§4.6、§4.7，#788），以及导入命令（§4.8）。2026-12-21 更新。评审过程见 git 历史和 PR #778。
+**状态：** 已在 `main` 上为 0.6.0 全部实现，尚未发布；发布时把 frontmatter 改为 `shipped`。会话摘要（§4.7，#784）、Markdown 记忆文件（§4.1–§4.3、§4.9，#785）、移除 SQLite 路径与新的清除规则（§4.4、§4.6、§4.7，#788），以及导入命令（§4.8，#789）。下文的“现在”“今天”和行号引用都指被替换的 0.5.x 代码。2026-12-21 更新。评审过程见 git 历史和 PR #778。
 **读者：** agentao 维护者；嵌入 `Agentao` 并读写记忆的宿主（chahua、dstation）。
 **来源：** #751。模型在无从得知的情况下，报告了一条偏好的存储位置。
 **对照件：** `file-based-memory.md`。
@@ -13,7 +13,7 @@ status: proposal
 
 #751 的报告者让 agentao 保存一条项目偏好，并说明存到了哪里。工具报告保存成功，回复却给出一个具体位置——"不是工作区文件"——而这次运行从未核实过它。
 
-四个事实，截至 0.5.27，均已在源码中核对。0.5.28 修复了第 1 条和第 3 条（#751、#738；`memory/manager.py:391-403`，`tests/test_save_memory_result.py`）：结果现在写明 scope、库、是否降级，以及条目是新建还是覆盖。第 2 条和第 4 条仍然成立。
+四个事实，截至 0.5.27，均已在源码中核对。0.5.28 修复了第 1 条和第 3 条（#751、#738；`memory/manager.py:391-403`，`tests/test_save_memory_result.py`）：结果现在写明 scope、库、是否降级，以及条目是新建还是覆盖。第 2 条和第 4 条一直成立，直到 0.6.0 移除该工具。
 
 1. **结果不写位置。** `MemoryManager.save_from_tool` 返回 `f"Saved memory: {key}"`（`memory/manager.py:350`）。manager 手里有保存后的记录，结果里却没有它的 scope、所在的库、scope 是否被降级、是否覆盖了旧条目。
 2. **省略 scope 时按拼写推断。** `save_memory` 的 `scope` 是可选参数（`tools/memory.py`）。模型不传时，`MemoryGuard.classify_scope`（`memory/guards.py:109-118`）把带 `preference`、`profile` 或 `personal` tag 的条目，以及 key 以 `user_` 开头的条目，都送进用户库 `~/.agentao/memory.db`。`classify_scope("project_x", ["project", "preference"])` 返回 `"user"`。
@@ -265,7 +265,7 @@ status: proposal
 | **0.6.0** | 默认采用 Markdown 和项目 JSONL。删除 §4.7 列出的旧调用路径及 `MemoryManager.wipe_all()`。新增 `memory_dir=`、`Agentao.clear_memory()`、`agentao memory import` 和 `/memory import`。`/clear` 保留长期记忆，`/memory clear` 先确认。弃用 `MemoryStore` 和 `SQLiteMemoryStore` 的长期记忆方法。 |
 | **0.7.0** | 删除 deprecated 的 `MemoryStore` 方法。届时再决定是否保留迁移：用户可能从 0.5.x 直接升级到 0.7.0。 |
 
-**发布阻断项。** 不得在各切片之间发布 0.6.0。§4.6 的清理改动合入之前，`/clear` 和 `/memory clear` 会报告所有记忆已清除（`MemoryManager.wipe_all()` 返回 `ok`），而 Markdown 文件仍会进入下一次 prompt。`/memory clear` 的确认提示和两个命令的结果消息，都必须与实际清除的内容一致。
+**发布阻断项，已由 #788 解除。** 0.6.0 不能在各切片之间发布：§4.6 的清理改动合入之前，`/clear` 和 `/memory clear` 会报告所有记忆已清除（`MemoryManager.wipe_all()` 返回 `ok`），而 Markdown 文件仍会进入下一次 prompt。`/memory clear` 的确认提示和两个命令的结果消息，都必须与实际清除的内容一致。
 
 0.6.0 是合适的边界：下游项目固定 `agentao>=0.5.x,<0.6`，而去掉一个默认工具会改变模型可见的工具面。
 

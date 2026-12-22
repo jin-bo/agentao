@@ -365,7 +365,7 @@ agentao config validate
 agentao config validate --json
 ```
 
-`doctor` 的窄版伙伴，**只**校验用户可编辑配置：你的项目设置（`~/.agentao/project_settings.json`）、`.env` provider 变量、`permissions.json`、`mcp.json`、这些设置里的 `replay` 段、memory-store 探测。插件发现刻意排除（用 `doctor` 或 `plugin list`）。
+`doctor` 的窄版伙伴，**只**校验用户可编辑配置：你的项目设置（`~/.agentao/project_settings.json`）、`.env` provider 变量、`permissions.json`、`mcp.json`、这些设置里的 `replay` 段、记忆文件（只看路径、大小和权限，不看内容）。插件发现刻意排除（用 `doctor` 或 `plugin list`）。
 
 会显式报出运行时通常会**默默吞掉**的问题：
 

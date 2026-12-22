@@ -247,7 +247,7 @@ For production you still need TTL eviction, memory caps, crash recovery — cove
 - **One agent = one stateful session.** Don't rebuild per turn — you'll lose context.
 - `chat()` is **blocking and not thread-safe**. Async hosts use a per-session lock + `await agent.arun(...)`, which runs on Agentao's own pool, not the loop's default executor.
 - Always close the agent: `with` / `async with`, or `close()` / `await aclose()` — leaks MCP subprocesses + DB handles otherwise.
-- `clear_history()` resets `messages` only; **memory DB persists** by design.
+- `clear_history()` resets `messages` only; **the memory files and session summaries persist** by design.
 - Swap models at runtime via `set_provider()` / `set_model()`; history continues unchanged.
 
 → More parameters and extensibility: [Part 5 · Extend Agent Behavior](/en/part-5/)

@@ -103,7 +103,7 @@ You probably **want** to migrate if:
 | "Inject company policy into prompt" | system message | `AGENTAO.md` |
 | "Task-specific behavior profile" | system prompt branch | Skill (activate on demand) |
 | "Human must approve writes" | HITL callback | `Transport.confirm_tool` |
-| "Per-user conversation memory" | `ConversationBufferMemory` keyed by user | Per-user `working_directory` → project-scope memory |
+| "Per-user conversation memory" | `ConversationBufferMemory` keyed by user | Per-user `messages` for the conversation; per-user `memory_dir=` for long-term memory |
 | "RAG over docs" | retriever tool | MCP filesystem / custom retriever tool |
 | "Cancel a running turn" | LCEL abort / AG cancel | `CancellationToken` |
 
@@ -153,7 +153,7 @@ Notes:
 
 1. **Over-abstracting** — you don't need a DAG. Trust the LLM + tools.
 2. **Under-trusting tool descriptions** — Agentao has no chain-of-thought scaffold; the tool description and AGENTAO.md *are* the behavior plan. Make them rich.
-3. **Mixing user + project memory** — keep tenant isolation as the default (see [6.4](/en/part-6/4-multi-tenant-fs)); user-scope is for single-user setups only.
+3. **Sharing memory across tenants** — the factory's default `user.md` is one file for the whole account, for single-user setups only. Give each tenant its own `memory_dir=` or `memory_manager=` (see [6.4](/en/part-6/4-multi-tenant-fs)).
 4. **Leaving confirmations off** — other frameworks often default to "ask everything". Agentao lets you allow-list; use it, but only after you've audited the tool's blast radius.
 
 ## E.9 Migrating from 0.2.x to 0.3.0
@@ -182,7 +182,7 @@ from agentao.embedding import build_from_environment
 agent = build_from_environment(working_directory=Path("/srv/agent-workdir"))
 ```
 
-`build_from_environment` reads `.env`, discovers `.agentao/` config files, and wires the full CLI-equivalent defaults (user-scope memory, MCP file config, sandbox, replay). Pass `working_directory=` explicitly; if omitted, the factory falls back to `Path.cwd()` — acceptable for CLI entry points, not for embedded hosts.
+`build_from_environment` reads `.env`, discovers `.agentao/` config files, and wires the full CLI-equivalent defaults (memory files under `~/.agentao/memory/`, MCP file config, sandbox, replay). Pass `working_directory=` explicitly; if omitted, the factory falls back to `Path.cwd()` — acceptable for CLI entry points, not for embedded hosts.
 
 ### Recipe 3 — Tests that exercised the legacy lazy-cwd default
 

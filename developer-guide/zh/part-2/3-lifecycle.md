@@ -248,7 +248,7 @@ async def end_session(session_id: str):
 - **一个 agent = 一个有状态会话**。不要每轮重建——会丢上下文。
 - `chat()` 是**阻塞且非线程安全**的。异步宿主用同会话锁 + `await agent.arun(...)`，它跑在 Agentao 自己的线程池上，不占事件循环的默认执行器。
 - 永远要关闭 agent：用 `with` / `async with`，或调用 `close()` / `await aclose()`——否则会泄露 MCP 子进程和 DB 句柄。
-- `clear_history()` 只清 `messages`；**记忆 DB 故意保留**。
+- `clear_history()` 只清 `messages`；**记忆文件和会话摘要故意保留**。
 - 用 `set_provider()` / `set_model()` 运行时切换模型；历史不变。
 
 → 更多参数与扩展：[第 5 部分 · 扩展 Agent 行为](/zh/part-5/)
