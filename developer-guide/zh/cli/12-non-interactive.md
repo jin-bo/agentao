@@ -323,6 +323,15 @@ agentao skill update --all
 
 REPL 内的 `/skills` 管“当前会话看见什么、激活什么”；顶层 `agentao skill ...` 管“磁盘上安装了什么”。
 
+## `agentao memory import`
+
+```bash
+agentao memory import
+agentao memory import --project
+```
+
+把 0.5.x 存在 SQLite 里的长期记忆复制到 Markdown 记忆文件。数据库或文件出错时退出码为 `1`。见 [6. 记忆](./6-memory#导入-0-5-x-的记忆)。
+
 ## `agentao plugin list`
 
 ```bash

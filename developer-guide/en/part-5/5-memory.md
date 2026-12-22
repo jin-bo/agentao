@@ -15,7 +15,7 @@ Memory lets the agent **remember across sessions**: user preferences, project fa
 Both reach the model in one block, `<memory-stable>`, at the end of the system message.
 
 ::: warning Changed in 0.6.0
-Memory was SQLite until 0.5.x. The `save_memory` tool, the `<memory-context>` recall, the memory crystallizer, its review queue and `MemoryGuard` are gone. Agentao opens no `memory.db` any more: the file stays on disk, and nothing in it reaches the model. See [Hosts written for 0.5.x](#hosts-written-for-0-5-x).
+Memory was SQLite until 0.5.x. The `save_memory` tool, the `<memory-context>` recall, the memory crystallizer, its review queue and `MemoryGuard` are gone. Agentao opens no `memory.db` any more: the file stays on disk, and nothing in it reaches the model until you [import it](#import-0-5-x-memories). See [Hosts written for 0.5.x](#hosts-written-for-0-5-x).
 :::
 
 ## Markdown memory files
@@ -160,7 +160,7 @@ To delete only the summaries, call `agent.memory_manager.clear_all_session_summa
 `clear_memory()` reaches the current files of one agent. It does not reach:
 
 - **`user.md` and the summaries of other roots.** With the factory's defaults, `user.md` belongs to the running account, not to one of your tenants.
-- **0.5.x data.** The old `memory.db` files are not opened, so their rows stay. Dispose of the files yourself.
+- **0.5.x data.** The old `memory.db` files are not changed, even by an import, so their rows stay. Dispose of the files yourself.
 - **Transcripts.** Saved sessions, replay files and `agentao.log` keep their own copies of what was said.
 - **Another running session.** It keeps the summaries it already read until it changes session.
 :::
@@ -188,6 +188,27 @@ To delete only the summaries, call `agent.memory_manager.clear_all_session_summa
 | `EventType.MEMORY_WRITE`, `MEMORY_DELETE` | Never emitted. The names stay so that old replay files load |
 | `ContextManager(llm, memory_tool, ...)` | `ContextManager(llm, max_tokens=..., memory_manager=...)` |
 | The `[i18n]` extra | Empty. It only brought the Chinese segmenter for recall |
+
+### Import 0.5.x memories
+
+Your users can run `agentao memory import` ([CLI 6 · Memory](/en/cli/6-memory#import-memories-from-0-5-x)) when they use the default memory root. With your own `memory_dir=`, call the same function once per store:
+
+```python
+from agentao.memory.migration import import_legacy
+
+result = import_legacy(
+    old_workspace / ".agentao" / "memory.db",
+    "project",                          # the rows to take: "user" or "project"
+    agent.memory_files.project_path,    # or .user_path
+)
+if result.status == "failed":           # else "imported", "skipped" or "empty"
+    print(result.error)
+```
+
+- A bare 0.5.x `Agentao(...)` had no user store, so it saved every memory with the scope `"project"`.
+- It uses the local disk directly, not the agent's `filesystem=`. Calling it is your authorisation.
+- It creates the target and never changes an existing one (`"skipped"`). It opens the database read-only, and returns a failure instead of raising it.
+- Session summaries are not imported.
 
 ## ⚠️ Common pitfalls
 

@@ -96,6 +96,20 @@ def test_acp_server_answers_initialize_without_cli_extras(tmp_path):
     assert "Traceback" not in proc.stderr
 
 
+def test_memory_import_runs_without_cli_extras(tmp_path):
+    # No provider is configured either: the import builds no agent.
+    proc = _run(["memory", "import", "--project"], tmp_path)
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout.count("nothing to import") == 2 and not proc.stderr
+    assert not (tmp_path / ".agentao").exists()
+
+    for args in (["memory"], ["memory", "import", "--bogus"], ["memory", "export"]):
+        proc = _run(args, tmp_path)
+        assert proc.returncode == 2, args
+        assert proc.stderr.count("usage:") == 1, proc.stderr
+
+
 def test_other_commands_still_require_the_extras(tmp_path):
     # ``--acp`` present but not as the mode: after a subcommand, or where it
     # does not parse at all. Both reach the extras check as before.

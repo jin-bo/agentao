@@ -233,7 +233,7 @@ def test_memory_shows_paths_and_literal_content(cli, memory):
     text = memory(cli)
     assert str(user) in text and str(project) in text
     assert "[red]not markup[/red]" in text and "\x1b" not in text
-    assert "no longer read" in text
+    assert "Use /memory import" in text
 
 
 def test_memory_says_a_long_file_is_cut_and_a_missing_one_is_missing(cli, memory):
@@ -282,7 +282,7 @@ def test_memory_session_shows_this_sessions_summaries(cli, memory):
 def test_the_old_subcommands_are_gone(cli, memory, sub):
     _seed(cli.agent)
     text = memory(cli, sub, "x")
-    assert "clear, session" in text and "uses uv" not in text
+    assert "clear, import, session" in text and "uses uv" not in text
 
 
 # ---------------------------------------------------------------------------

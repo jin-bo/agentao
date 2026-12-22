@@ -4,7 +4,7 @@ status: proposal
 
 # 文件记忆与会话摘要（0.6.0）
 
-**状态：** 0.6.0 提案，部分已实现：会话摘要（§4.7，#784）、Markdown 记忆文件（§4.1–§4.3、§4.9，#785），以及移除 SQLite 路径与新的清除规则（§4.4、§4.6、§4.7）。导入命令（§5）尚未实现。2026-12-21 更新。评审过程见 git 历史和 PR #778。
+**状态：** 0.6.0 提案，部分已实现：会话摘要（§4.7，#784）、Markdown 记忆文件（§4.1–§4.3、§4.9，#785），移除 SQLite 路径与新的清除规则（§4.4、§4.6、§4.7，#788），以及导入命令（§4.8）。2026-12-21 更新。评审过程见 git 历史和 PR #778。
 **读者：** agentao 维护者；嵌入 `Agentao` 并读写记忆的宿主（chahua、dstation）。
 **来源：** #751。模型在无从得知的情况下，报告了一条偏好的存储位置。
 **对照件：** `file-based-memory.md`。
@@ -242,8 +242,8 @@ status: proposal
 - **入口。** 终端中的 `agentao memory import [--project]`，以及交互式 CLI 中的 `/memory import [project]`。两者都调用 `import_legacy(db_path, scope, target)`。终端命令不构造 `Agentao`：不需要 API key，不启动 LLM、MCP 服务器或插件，所以 ACP 和 `agentao run` 的用户也能迁移。
 - **来源。** 不带参数：用户库 `~/.agentao/memory.db` 导入 `~/.agentao/memory/user.md`。带 `--project` / `project`：另外把 `<工作目录>/.agentao/memory.db` 导入 `resolve_project_root(<工作目录>)` 的项目文件。参数本身就是同意；帮助文本说明项目库可能来自仓库，导入的内容会进入之后的每个会话。存放在子目录库中的数据行，在那个子目录执行命令即可导入。
 - **scope。** `SELECT … FROM memories WHERE scope = ? AND deleted_at IS NULL`：用户库取 `user` 行，项目库取 `project` 行。在主目录下启动时，两者是同一个数据库，同时存有两种 scope（`embedding/factory.py:364-372`）；这个过滤让项目事实不会进入 `user.md`。
-- **严格读取。** 以只读的 `sqlite3` URI 打开（`mode=ro`，用 `Path.as_uri()` 构造）。数据库不存在，或没有 `memories` 表（查 `sqlite_schema` 判断），就没有可导入的内容。打开或查询失败时报告错误，不为该目标写入任何内容。迁移不创建数据库，也不修改 schema 或数据行。不使用 `SQLiteMemoryStore.open()`，它会创建不存在的库并初始化 schema；也不使用 `open_or_memory()`，它会把读不了的库当作空库。
-- **目标文件。** 来源没有有效数据行时，不创建文件。已存在的目标被跳过，既不覆盖也不合并，输出会写明库中还剩多少数据行。否则用 `os.open(..., O_WRONLY | O_CREAT | O_EXCL, 0o600)` 创建目标；遇到 `EEXIST` 时跳过，所以迁移永远不会覆盖模型片刻之前写入的文件。每行数据写成一个列表项（`content`，key 放在括号里），每项都经过 `secret_scan.redact`。超出 4 KB 上限的行照样写入，由截断说明要求模型合并。
+- **严格读取。** 以只读的 `sqlite3` URI 打开（`mode=ro`，用 `Path.as_uri()` 构造）。数据库不存在，或没有 `memories` 表（查 `sqlite_master` 判断），就没有可导入的内容。打开或查询失败时报告错误，不为该目标写入任何内容。迁移不创建数据库，也不修改 schema 或数据行。不使用 `SQLiteMemoryStore.open()`，它会创建不存在的库并初始化 schema；也不使用 `open_or_memory()`，它会把读不了的库当作空库。
+- **目标文件。** 来源没有有效数据行时，不创建文件。已存在的目标被跳过，既不覆盖也不合并，输出会写明库中还剩多少数据行。否则先写入目标旁边的临时文件（权限 `0600`），再用拒绝覆盖的方式发布为目标（`os.link`；Windows 上是 `os.rename`）。遇到 `EEXIST` 时跳过，所以迁移永远不会覆盖模型片刻之前写入的文件，失败时也不会删除它。不支持硬链接的文件系统会报告失败。临时文件删不掉时不改变导入结果，报告会写出它的路径。每行数据写成一个列表项（`content`，key 放在括号里），每项都经过 `secret_scan.redact`。超出 4 KB 上限的行照样写入，由截断说明要求模型合并。
 - **报告。** 每个目标文件的路径和数据行数、被跳过的目标，以及待审条目的数量；待审条目不导入。
 - **只支持本地磁盘。** `import_legacy` 直接使用 `os.open` 和 `sqlite3`。它是本地迁移工具，不属于运行时：没有任何 agent 调用它，所以配置了受限 `filesystem=` 的 agent 永远不会自行迁移。调用它的宿主（例如 chahua 为每个茶客调用一次）自己授权这次磁盘访问。
 - **没有状态。** 没有标记文件。再次执行会跳过已存在的目标。删除文件后再次执行，会再次导入旧数据行；这是用户的显式选择。

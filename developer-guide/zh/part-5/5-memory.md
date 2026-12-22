@@ -15,7 +15,7 @@
 两者都经同一个块到达模型：系统消息末尾的 `<memory-stable>`。
 
 ::: warning 0.6.0 的变化
-0.5.x 及以前，记忆存在 SQLite 里。`save_memory` 工具、`<memory-context>` 召回、记忆晶化器、它的审阅队列和 `MemoryGuard` 都已移除。Agentao 不再打开任何 `memory.db`：文件还在磁盘上，但里面的内容都不会到达模型。见[为 0.5.x 编写的宿主](#为-0-5-x-编写的宿主)。
+0.5.x 及以前，记忆存在 SQLite 里。`save_memory` 工具、`<memory-context>` 召回、记忆晶化器、它的审阅队列和 `MemoryGuard` 都已移除。Agentao 不再打开任何 `memory.db`：文件还在磁盘上，但在你[导入](#导入-0-5-x-的记忆)之前，里面的内容都不会到达模型。见[为 0.5.x 编写的宿主](#为-0-5-x-编写的宿主)。
 :::
 
 ## Markdown 记忆文件
@@ -160,7 +160,7 @@ if not result.ok:
 `clear_memory()` 只覆盖一个 agent 当前使用的文件。它覆盖不到：
 
 - **其他根目录的 `user.md` 和摘要。** 按工厂默认值，`user.md` 属于运行进程的账户，不属于你的某个租户。
-- **0.5.x 的数据。** 旧的 `memory.db` 不会被打开，里面的行还在。请自行处理这些文件。
+- **0.5.x 的数据。** 旧的 `memory.db` 不会被改动，导入之后也一样，里面的行还在。请自行处理这些文件。
 - **各种记录。** 已保存的会话、replay 文件和 `agentao.log` 各自保留说过的话。
 - **另一个正在运行的会话。** 它已读入的摘要会保留到它切换会话为止。
 :::
@@ -188,6 +188,27 @@ if not result.ok:
 | `EventType.MEMORY_WRITE`、`MEMORY_DELETE` | 不再发出。名字保留，旧的 replay 文件仍能加载 |
 | `ContextManager(llm, memory_tool, ...)` | `ContextManager(llm, max_tokens=..., memory_manager=...)` |
 | `[i18n]` extra | 现在为空。它原来只为召回安装中文分词库 |
+
+### 导入 0.5.x 的记忆
+
+用户使用默认记忆目录时，可以自己执行 `agentao memory import`（[CLI 6 · 记忆](/zh/cli/6-memory#导入-0-5-x-的记忆)）。你传了自己的 `memory_dir=` 时，对每个库调用一次同一个函数：
+
+```python
+from agentao.memory.migration import import_legacy
+
+result = import_legacy(
+    old_workspace / ".agentao" / "memory.db",
+    "project",                          # 取哪些行："user" 或 "project"
+    agent.memory_files.project_path,    # 或 .user_path
+)
+if result.status == "failed":           # 其他值："imported"、"skipped"、"empty"
+    print(result.error)
+```
+
+- 0.5.x 裸构造的 `Agentao(...)` 没有用户库，所以每条记忆的 scope 都是 `"project"`。
+- 它直接使用本地磁盘，不经过 agent 的 `filesystem=`。调用它就是你的授权。
+- 它只新建目标文件，绝不改动已存在的文件（`"skipped"`）。数据库以只读方式打开；失败时返回结果，不抛异常。
+- 不导入会话摘要。
 
 ## ⚠️ 常见陷阱
 

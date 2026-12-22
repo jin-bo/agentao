@@ -81,7 +81,7 @@ _SLASH_COMMANDS = [
     '/image', '/image clear',
     '/mcp', '/mcp add', '/mcp list', '/mcp reconnect', '/mcp remove', '/mcp verbose',
     '/markdown',
-    '/memory', '/memory clear', '/memory session', '/mode', '/model', '/permission', '/provider', '/quit',
+    '/memory', '/memory clear', '/memory import', '/memory import project', '/memory session', '/mode', '/model', '/permission', '/provider', '/quit',
     '/sandbox', '/sandbox off', '/sandbox on', '/sandbox profile',
     '/sandbox profiles', '/sandbox status',
     '/sessions', '/sessions clone', '/sessions delete', '/sessions delete all', '/sessions list', '/sessions rename', '/sessions resume',
