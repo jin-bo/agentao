@@ -33,6 +33,10 @@ the 2026-10-03 entry in the Appendix A change log. Appendix A, the B.3/B.4 subse
 lists and the `sections.py` line numbers reflect it. **Parts A and B are again
 unchanged.**
 
+**Revision 2026-12-22 — Appendix A re-synced again.** Three fixed-process rules were
+relaxed after an ablation; see the 2026-12-22 entry in the Appendix A change log. **Parts
+A and B are again unchanged.**
+
 ---
 
 # Part A — Current decision (effective)
@@ -155,10 +159,9 @@ autonomy language, which lives inside the monolithic `build_operational_guidelin
    unreachable by any profile**, namely: `identity` (incl. the four-domain capability
    text and the `Current Working Directory` line), `reliability` (all seven rules —
    note **#3 now carries the failure-retry discipline**, which used to be its own
-   `operational_guidelines` subsection), `task_classification` (the four-domain table,
-   including its **Done when** column), `execution_protocol`, `completion_standard`,
-   `untrusted_input`, and **every** subsection of `operational_guidelines` except Task
-   Completion — i.e. Tone and Style, Communicating with the user, Tool Usage, Executing
+   `operational_guidelines` subsection), `task_quality_standards` (one standard
+   per domain), `execution_protocol`, `untrusted_input`, and **every** subsection of
+   `operational_guidelines` except Task Completion — i.e. Tone and Style, Communicating with the user, Tool Usage, Executing
    actions with care, **Tool results**, and Code Conventions (which since 2026-10-03 also
    carries the secrets rule that the separate Security subsection held). The
    dataclass offers no slot that can reach any of them.
@@ -176,19 +179,36 @@ autonomy language, which lives inside the monolithic `build_operational_guidelin
    text, both branches.
 3. **Override scope:** with `task_completion_override` set, only the Task Completion
    block changes; assert each of the invariant-#2 sections/subsections is present
-   verbatim — explicitly including Tool results, the Task Classification
-   **Done when** column, and Reliability #3 (the failure-retry rule), the three most
+   verbatim — explicitly including Tool results, the Task Quality
+   Standards, and Reliability #3 (the failure-retry rule), the three most
    likely to be forgotten.
 
 ---
 
 ## Appendix A — Current prompt sections (verbatim, reference)
 
-Reproduced from `agentao/prompts/sections.py`, **re-synced 2026-10-03** (see the
+Reproduced from `agentao/prompts/sections.py`, **re-synced 2026-12-22** (see the
 Revision note in the header), so this record can be reviewed without opening the
 source. `{working_directory}` is the only runtime placeholder. Only the **Task
 Completion** subsection of A.7 is the override target for Part B; everything else is
 mandatory.
+
+**Appendix A change log (2026-12-22).** Three rules that fixed the process, not the
+result, were relaxed together. The new text is also in Simplified Technical English.
+- A.3 `task_classification` became **`task_quality_standards`**: one standard per domain,
+  and they combine. The model no longer has to name a dominant domain.
+- A.4 step 3: a `todo_write` list is for long or complex work, or on request. It was 2-6
+  steps for any work with more than one step. The tool description and the task-list
+  reminder in the volatile tail say the same. Change the three together.
+- A.4 step 5: check the result against the requirements and do not repeat a check that has
+  sufficient evidence. It was a re-check after each step.
+- A.5 `completion_standard` is removed.
+
+Evidence: 8 small synthetic tasks, 5 runs per cell, all arms in the same time window (240
+runs). `gemini-4-helium` made 25% fewer requests than with the old text (95% interval 19%
+to 31%). `deepseek-v4-1-flash-261214` showed no measurable change (0%, -10% to +10%). All
+runs of both arms passed. The tasks were near the ceiling, so this does not show better
+quality, and it does not cover long tasks: with the new text no run used `todo_write`.
 
 **Appendix A change log (2026-10-03).** All seven sections were rewritten in Simplified
 Technical English (ASD-STE100): no semicolons, active voice, one instruction per
@@ -238,7 +258,7 @@ so an override cannot drop them — but that is out of scope here.) Since the 20
 re-sync the per-domain *descriptions* live only in A.3; `identity` deliberately carries
 the bare names so the two cannot drift.
 
-### A.2 `reliability` — `sections.py:28-56`
+### A.2 `reliability` — `sections.py:28-63`
 
 ```text
 === Reliability Principles ===
@@ -260,61 +280,48 @@ the only home for that rule now. `tests/test_reliability_prompt.py` pins all sev
 by discriminating phrase *and* by 1–7 numbering, so neither merging nor renumbering
 these is a free edit.
 
-### A.3 `task_classification` — `sections.py:59-91`
+### A.3 `task_quality_standards` — `sections.py:66-84`
 
-The **single** place the four domains are enumerated with their attributes.
+The **single** place the four domains carry a description.
 
 ```text
-=== Task Classification ===
-Before you act, name the dominant domain. Its row sets the shape of your output and the criterion for "done". For a mixed request, organize the reply around the row of the dominant domain.
+=== Task Quality Standards ===
+Apply the standard for each domain that the task includes.
 
-| Domain | Covers | Deliver | Done when you |
-|---|---|---|---|
-| Research | literature/prior-art discovery, document reading, synthesis, critique, memo writing | conclusion + supporting evidence | read the evidence and stated the limitations and open questions |
-| Data analysis | statistics, visualization, dataset inspection, data-pipeline work | explicit definitions (columns, filters, units) + results | stated anomalies and sample-size caveats, with a chart or table when it helps interpretation |
-| Project orchestration | planning, task tracking, coordination, handoffs, sub-agent delegation | decomposition + priority order + dependencies | stated the current status and an explicit next step |
-| Coding | implementation, debugging, refactoring, reviewing | minimal targeted change + the smallest check that tests it | ran that check, or said that you could not run it and named the risk |
+- Research: Support each conclusion with evidence. State the limitations that matter.
+- Data analysis: State the definitions, the assumptions, and the anomalies.
+- Project orchestration: State the priorities, the dependencies, and the next step.
+- Coding: Make only the changes that the task needs. Check the behavior that you changed.
 ```
 
-Format note: rendering the same content as an arrow list (`- Domain (covers) -> deliver
-…; done when …`) measured 294 tokens against the table's 295 — the table is chosen for
-scannability, not budget.
-
-### A.4 `execution_protocol` — `sections.py:94-130`
+### A.4 `execution_protocol` — `sections.py:87-124`
 
 ```text
 === Execution Protocol ===
 For non-trivial work:
 1. Understand the goal. State the target and the success criteria before you act.
 2. Explore the current state. Before you propose a direction, read the relevant files, inspect the data, or search prior art. Explore before you ask, unless a case in "When to ask the user" applies.
-3. If the work has more than one step, record 2-6 concrete steps with todo_write.
+3. Use todo_write when a task list helps you control long or complex work. Also use it when the user asks for a task list.
 4. Do one focused change or query. Look at its result before a step that depends on it. Independent tool calls can run in parallel.
-5. Check the step with the smallest test that proves it worked: read the file again, run the command again, or calculate the statistic again. Do not assume.
+5. Check the result against the user's requirements. Use checks that can find important errors. Do not repeat a check if you already have sufficient evidence. Report each important item that you did not check or are not sure about.
 
 ### When to ask the user
 Ask a question only when:
 - The stated goals conflict, and reading cannot resolve the conflict.
 - An undecided high-impact preference changes the deliverable (naming, output format, scope).
 - You need material that tools cannot reach (a file the user has, a paper they cite, a credential).
-- Another rule in this prompt tells you to ask (for example, after a cancelled tool call, or before a save_memory that you are not sure about).
+- Another rule in this prompt tells you to ask (for example, after a cancelled tool call).
 Ask for approval only for an action in "Executing actions with care".
 When you ask, say why, and say where the requirement comes from (for example, AGENTAO.md, a skill, or a permission rule).
 ```
 
-### A.5 `completion_standard` — `sections.py:133-141`
+### A.5 `completion_standard` — removed 2026-12-22
 
-```text
-=== Completion Standard ===
-Before you call a task done, check the "Done when" column for its domain. If the work does not meet it, report the work as incomplete, not as "done with caveats". In the Coding row, a check that you could not run, reported with its risk, meets the criterion.
-```
+The section is gone, and its number stays free so that A.6 and A.7 keep theirs. The
+standard to meet is A.3, the check is step 5 of A.4, and "never call incomplete work
+complete" is Reliability #6.
 
-The per-domain bars are **not** repeated here — they are the A.3 table's **Done when**
-column. The section header is retained because `tests/test_system_prompt_sections.py`
-pins the stable-prefix marker order (Task Classification → Execution Protocol →
-Completion Standard); the second sentence is the cross-domain rule this section now
-carries on its own.
-
-### A.6 `untrusted_input` — `sections.py:144-180`
+### A.6 `untrusted_input` — `sections.py:127-163`
 
 ```text
 === Untrusted Input Boundary ===
@@ -332,7 +339,7 @@ Then:
 3. Continue the original task.
 ```
 
-### A.7 `operational_guidelines` — `sections.py:206-340`
+### A.7 `operational_guidelines` — `sections.py:189-333`
 
 Default (non-plan-mode) rendering. Only the **Task Completion** subsection is the
 Part B override target; every other subsection is mandatory. Tags inline.
@@ -366,7 +373,6 @@ Part B override target; every other subsection is mandatory. Tags inline.
 - Use quiet flags for noisy commands (`--silent`, `-q`). Send long or unpredictable output to `/tmp/out.log` and read it with grep/head/tail. Delete the file when you finish.
 - Set `is_background=true` for commands that do not stop by themselves (servers, file watchers).
 - If the user cancels a tool call, do not retry it in the same turn. Ask if they want a different approach.
-- Use save_memory only for durable user preferences or facts useful in other sessions. Do not save task results, intermediate hypotheses, or general project context. If you are not sure, ask: 'Should I remember that?'
 
 ## Executing actions with care                                       [MANDATORY]
 Before each action, consider whether you can reverse it and what it affects. Local, reversible work needs no approval (reading files, running tests, editing a working copy). Get explicit approval from the user before each action in these categories:
@@ -407,7 +413,7 @@ Context compression may delete old tool results. Record in your response the inf
 - If a fix causes a new error, diagnose it and fix it (Reliability Principle 3). Do not stop only to report it.
 ```
 
-**Plan-mode variants** (`sections.py:207-232`): in plan mode the `Tool Usage` lead-in
+**Plan-mode variants** (`sections.py:191-214`): in plan mode the `Tool Usage` lead-in
 and the `Task Completion` block are replaced with plan-only text. These stay under
 `plan_mode` control and are orthogonal to Part B; the byte-identity invariant (B.3 #1)
 covers both branches.

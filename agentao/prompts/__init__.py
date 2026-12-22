@@ -11,9 +11,8 @@ from .helpers import load_project_instructions, strip_frontmatter
 from .sections import (
     build_identity_section,
     build_reliability_section,
-    build_task_classification_section,
+    build_task_quality_standards_section,
     build_execution_protocol_section,
-    build_completion_standard_section,
     build_untrusted_input_section,
     build_operational_guidelines,
 )
@@ -22,9 +21,8 @@ __all__ = [
     "SystemPromptBuilder",
     "build_identity_section",
     "build_reliability_section",
-    "build_task_classification_section",
+    "build_task_quality_standards_section",
     "build_execution_protocol_section",
-    "build_completion_standard_section",
     "build_untrusted_input_section",
     "build_operational_guidelines",
     "load_project_instructions",

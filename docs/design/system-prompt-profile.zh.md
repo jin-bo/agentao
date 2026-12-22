@@ -25,6 +25,9 @@ status: deferred
 若干规则冲突;见附录 A 变更记录中 2026-10-03 一条。附录 A、B.3/B.4 的子段清单与 `sections.py`
 行号均已反映该状态。**Part A 与 Part B 本身仍未变。**
 
+**修订 2026-12-22 —— 附录 A 再次重新同步。** 经消融实验后放宽了三条固定流程的规则;见附录 A
+变更记录中 2026-12-22 一条。**Part A 与 Part B 本身仍未变。**
+
 ---
 
 # Part A —— 当前决策(有效)
@@ -127,8 +130,8 @@ Completion 的自主语气 —— 它埋在单体 `build_operational_guidelines`
 2. **只有 Task Completion 块可覆盖。其余一切强制、任何 profile 都够不到**,即:`identity`
    (含四域能力文本和 `Current Working Directory` 行)、`reliability`(七条全部 —— 注意
    **#3 现在承载了失败重试纪律**,它原先是 `operational_guidelines` 的独立子段)、
-   `task_classification`(四域表,**含 Done when 列**)、`execution_protocol`、
-   `completion_standard`、`untrusted_input`,以及 `operational_guidelines` 中
+   `task_quality_standards`(每个域一条标准)、`execution_protocol`、
+   `untrusted_input`,以及 `operational_guidelines` 中
    **除 Task Completion 外的每一个**子段 —— Tone and Style、Communicating with the user、
    Tool Usage、Executing actions with care、**Tool results**、Code Conventions(自 2026-10-03
    起也承载原先独立的 Security 子段中的密钥规则)。dataclass 不提供任何能触及它们的槽位。
@@ -143,16 +146,30 @@ Completion 的自主语气 —— 它埋在单体 `build_operational_guidelines`
    `plan_mode ∈ {False, True}`。
 2. **拆分保真:** 重组后的 `build_operational_guidelines` 默认 == 拆分前文本,两个分支都对。
 3. **覆盖范围:** 设了 `task_completion_override` 后,只有 Task Completion 块变化;断言不变量 #2
-   列出的每个段/子段都逐字保留(**显式包含** Tool results、Task Classification
-   表的 **Done when** 列,以及 Reliability #3(失败重试规则)—— 这三个最容易被漏掉)。
+   列出的每个段/子段都逐字保留(**显式包含** Tool results、Task Quality
+   Standards,以及 Reliability #3(失败重试规则)—— 这三个最容易被漏掉)。
 
 ---
 
 ## 附录 A —— 现有提示词各段原文(参考)
 
-照搬自 `agentao/prompts/sections.py`,**2026-10-03 重新同步**(见文首「修订」说明),便于无需打开
+照搬自 `agentao/prompts/sections.py`,**2026-12-22 重新同步**(见文首「修订」说明),便于无需打开
 源码即可评审。`{working_directory}` 是唯一的运行时占位符。**仅** A.7 的 **Task Completion** 子段是
 Part B 的覆盖目标;其余全部强制。**原文为实际注入的英文,保持不译。**
+
+**附录 A 变更记录(2026-12-22)。** 三条约束过程而非结果的规则一起放宽。新文本同样按简化技术英语
+书写。
+- A.3 `task_classification` 改为 **`task_quality_standards`**:每个域一条标准,可以叠加。模型不再
+  需要说出主导领域。
+- A.4 第 3 步:`todo_write` 清单用于较长或复杂的工作,或用户要求时。原先是任何多于一步的工作都要
+  列 2-6 步。工具描述和易变尾消息里的清单提醒说法一致,三处须一起改。
+- A.4 第 5 步:按用户要求检查结果,证据充分时不重复检查。原先是每一步都要复查。
+- A.5 `completion_standard` 移除。
+
+依据:8 个小型合成任务,每格 5 次,各组同时段运行(共 240 次)。`gemini-4-helium` 的请求数比旧文本
+少 25%(95% 区间 19% 到 31%)。`deepseek-v4-1-flash-261214` 没有可测量的变化(0%,-10% 到 +10%)。
+两组的运行全部通过。任务已接近满分,所以这不能证明质量更好,也没有覆盖长任务:使用新文本时,没有
+一次运行用到 `todo_write`。
 
 **附录 A 变更记录(2026-10-03)。** 七段全部按简化技术英语(ASD-STE100)重写:不用分号、主动
 语态、一句一条指令、条件用列表。结构 linter 的硬性问题从 26 降到 0。以下是规则层面的变化,不只是措辞:
@@ -188,7 +205,7 @@ Part B 改动**完全不碰** `identity`。(若将来另有独立理由让 `iden
 文本和 CWD 行抽出,使覆盖不能丢掉它们 —— 但那不在本范围内。)自 2026-07-25 同步起,每个域的
 *描述*只存在于 A.3;`identity` 刻意只留裸域名,使两者无法漂移。
 
-### A.2 `reliability` —— `sections.py:28-56`
+### A.2 `reliability` —— `sections.py:28-63`
 
 ```text
 === Reliability Principles ===
@@ -209,58 +226,47 @@ Part B 改动**完全不碰** `identity`。(若将来另有独立理由让 `iden
 `tests/test_reliability_prompt.py` 同时按判别短语*和* 1–7 编号锁定这七条,所以合并或重排它们
 都不是免费改动。
 
-### A.3 `task_classification` —— `sections.py:59-91`
+### A.3 `task_quality_standards` —— `sections.py:66-84`
 
-四域连同其属性被枚举的**唯一**位置。
+四域带有描述的**唯一**位置。
 
 ```text
-=== Task Classification ===
-Before you act, name the dominant domain. Its row sets the shape of your output and the criterion for "done". For a mixed request, organize the reply around the row of the dominant domain.
+=== Task Quality Standards ===
+Apply the standard for each domain that the task includes.
 
-| Domain | Covers | Deliver | Done when you |
-|---|---|---|---|
-| Research | literature/prior-art discovery, document reading, synthesis, critique, memo writing | conclusion + supporting evidence | read the evidence and stated the limitations and open questions |
-| Data analysis | statistics, visualization, dataset inspection, data-pipeline work | explicit definitions (columns, filters, units) + results | stated anomalies and sample-size caveats, with a chart or table when it helps interpretation |
-| Project orchestration | planning, task tracking, coordination, handoffs, sub-agent delegation | decomposition + priority order + dependencies | stated the current status and an explicit next step |
-| Coding | implementation, debugging, refactoring, reviewing | minimal targeted change + the smallest check that tests it | ran that check, or said that you could not run it and named the risk |
+- Research: Support each conclusion with evidence. State the limitations that matter.
+- Data analysis: State the definitions, the assumptions, and the anomalies.
+- Project orchestration: State the priorities, the dependencies, and the next step.
+- Coding: Make only the changes that the task needs. Check the behavior that you changed.
 ```
 
-格式说明:同样内容写成箭头列表(`- Domain (covers) -> deliver …; done when …`)实测 294 tokens,
-表格 295 —— 选表格是为了可读性,不是预算。
-
-### A.4 `execution_protocol` —— `sections.py:94-130`
+### A.4 `execution_protocol` —— `sections.py:87-124`
 
 ```text
 === Execution Protocol ===
 For non-trivial work:
 1. Understand the goal. State the target and the success criteria before you act.
 2. Explore the current state. Before you propose a direction, read the relevant files, inspect the data, or search prior art. Explore before you ask, unless a case in "When to ask the user" applies.
-3. If the work has more than one step, record 2-6 concrete steps with todo_write.
+3. Use todo_write when a task list helps you control long or complex work. Also use it when the user asks for a task list.
 4. Do one focused change or query. Look at its result before a step that depends on it. Independent tool calls can run in parallel.
-5. Check the step with the smallest test that proves it worked: read the file again, run the command again, or calculate the statistic again. Do not assume.
+5. Check the result against the user's requirements. Use checks that can find important errors. Do not repeat a check if you already have sufficient evidence. Report each important item that you did not check or are not sure about.
 
 ### When to ask the user
 Ask a question only when:
 - The stated goals conflict, and reading cannot resolve the conflict.
 - An undecided high-impact preference changes the deliverable (naming, output format, scope).
 - You need material that tools cannot reach (a file the user has, a paper they cite, a credential).
-- Another rule in this prompt tells you to ask (for example, after a cancelled tool call, or before a save_memory that you are not sure about).
+- Another rule in this prompt tells you to ask (for example, after a cancelled tool call).
 Ask for approval only for an action in "Executing actions with care".
 When you ask, say why, and say where the requirement comes from (for example, AGENTAO.md, a skill, or a permission rule).
 ```
 
-### A.5 `completion_standard` —— `sections.py:133-141`
+### A.5 `completion_standard` —— 2026-12-22 移除
 
-```text
-=== Completion Standard ===
-Before you call a task done, check the "Done when" column for its domain. If the work does not meet it, report the work as incomplete, not as "done with caveats". In the Coding row, a check that you could not run, reported with its risk, meets the criterion.
-```
+本段已取消,编号留空,使 A.6 和 A.7 的编号不变。要达到的标准见 A.3,检查见 A.4 第 5 步,
+"不得把未完成的工作说成完成"见 Reliability #6。
 
-各域的验收标准**不再**在此重复 —— 它们就是 A.3 表的 **Done when** 列。保留本段标题是因为
-`tests/test_system_prompt_sections.py` 锁定了稳定前缀的标记顺序(Task Classification →
-Execution Protocol → Completion Standard);第二句是本段现在独立承载的跨域规则。
-
-### A.6 `untrusted_input` —— `sections.py:144-180`
+### A.6 `untrusted_input` —— `sections.py:127-163`
 
 ```text
 === Untrusted Input Boundary ===
@@ -278,7 +284,7 @@ Then:
 3. Continue the original task.
 ```
 
-### A.7 `operational_guidelines` —— `sections.py:206-340`
+### A.7 `operational_guidelines` —— `sections.py:189-333`
 
 默认(非-plan-mode)渲染。**仅** Task Completion 子段是 Part B 覆盖目标;其余每个子段都强制。
 标签随行标注。
@@ -312,7 +318,6 @@ Then:
 - Use quiet flags for noisy commands (`--silent`, `-q`). Send long or unpredictable output to `/tmp/out.log` and read it with grep/head/tail. Delete the file when you finish.
 - Set `is_background=true` for commands that do not stop by themselves (servers, file watchers).
 - If the user cancels a tool call, do not retry it in the same turn. Ask if they want a different approach.
-- Use save_memory only for durable user preferences or facts useful in other sessions. Do not save task results, intermediate hypotheses, or general project context. If you are not sure, ask: 'Should I remember that?'
 
 ## Executing actions with care                                       [MANDATORY]
 Before each action, consider whether you can reverse it and what it affects. Local, reversible work needs no approval (reading files, running tests, editing a working copy). Get explicit approval from the user before each action in these categories:
@@ -353,7 +358,7 @@ Context compression may delete old tool results. Record in your response the inf
 - If a fix causes a new error, diagnose it and fix it (Reliability Principle 3). Do not stop only to report it.
 ```
 
-**Plan-mode 变体**(`sections.py:207-232`):plan 模式下 `Tool Usage` 开头与 `Task Completion`
+**Plan-mode 变体**(`sections.py:191-214`):plan 模式下 `Tool Usage` 开头与 `Task Completion`
 块会被替换为仅 plan 用文本。这继续归 `plan_mode` 控制,与 Part B 正交;逐字节一致不变量(B.3 #1)
 覆盖两个分支。
 

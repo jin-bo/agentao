@@ -45,12 +45,11 @@ from typing import TYPE_CHECKING, Dict
 from ..memory.render import render_stable_block
 from ..plan import build_plan_prompt
 from .sections import (
-    build_completion_standard_section,
     build_execution_protocol_section,
     build_identity_section,
     build_operational_guidelines,
     build_reliability_section,
-    build_task_classification_section,
+    build_task_quality_standards_section,
     build_untrusted_input_section,
 )
 
@@ -156,8 +155,8 @@ class SystemPromptBuilder:
         """Build the system message's sections. Insertion-ordered.
 
         Order: project_instructions (optional) → stable prefix
-        (identity, reliability, task_classification, execution_protocol,
-        completion_standard, untrusted_input, operational_guidelines,
+        (identity, reliability, task_quality_standards, execution_protocol,
+        untrusted_input, operational_guidelines,
         available_agents?, available_skills?, memory_instructions?,
         stable_memory?).
 
@@ -183,9 +182,8 @@ class SystemPromptBuilder:
         # ``build_volatile_tail``.
         sections["identity"] = build_identity_section(agent.working_directory)
         sections["reliability"] = build_reliability_section()
-        sections["task_classification"] = build_task_classification_section()
+        sections["task_quality_standards"] = build_task_quality_standards_section()
         sections["execution_protocol"] = build_execution_protocol_section()
-        sections["completion_standard"] = build_completion_standard_section()
         sections["untrusted_input"] = build_untrusted_input_section()
         sections["operational_guidelines"] = build_operational_guidelines(
             plan_mode=agent._plan_mode,
@@ -409,7 +407,7 @@ class SystemPromptBuilder:
         for todo in todos:
             icon = icons.get(todo["status"], "○")
             out += f"- {icon} [{todo['status']}] {todo['content']}\n"
-        out += "\nUpdate task statuses with todo_write as you complete each step."
+        out += "\nUse todo_write to keep each status accurate."
         return out
 
 
