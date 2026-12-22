@@ -46,7 +46,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uix_memories_scope_key
 -- Change counter for the ``memories`` table, bumped by triggers so that every
 -- writer of this file advances it: another ``MemoryManager`` in this process,
 -- another process, an older agentao that knows nothing of the counter.
--- ``MemoryRetriever`` keys its index on it (``change_version``).
+-- ``change_version`` reads it.
 INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('memories_change', '0');
 
 CREATE TRIGGER IF NOT EXISTS trg_memories_change_ins AFTER INSERT ON memories
@@ -108,7 +108,12 @@ def _now_iso() -> str:
 
 
 class SQLiteMemoryStore:
-    """Single-file SQLite store for memory records and session summaries."""
+    """Single-file SQLite store for a host that keeps session summaries in SQLite.
+
+    agentao opens no database by default since 0.6.0. The memory and
+    review-queue methods are **deprecated**: no runtime path calls them, and
+    they are removed in 0.7.0. The session-summary methods stay.
+    """
 
     def __init__(self, db_path: str) -> None:
         self.db_path = db_path
@@ -126,9 +131,7 @@ class SQLiteMemoryStore:
         # read-then-write is not atomic across two private connections — two
         # concurrent saves of the same key both read "no row" and the second
         # ``INSERT`` fails the ``uix_memories_scope_key`` unique index, which
-        # reaches the model as ``Error saving memory: UNIQUE constraint
-        # failed``. A background sub-agent writing through its parent's
-        # manager (#260) is exactly that second writer.
+        # raises ``UNIQUE constraint failed``.
         #
         # Reentrant because a ``_connect`` scope is held for the caller's
         # whole ``with`` block, and a method that opened a second one inside
@@ -219,11 +222,8 @@ class SQLiteMemoryStore:
                 # ``check_same_thread=False`` because that connection is
                 # genuinely reached from several: a tool call runs on the
                 # executor's worker thread whenever its batch holds more than
-                # one call, and a background sub-agent's ``save_memory``
-                # writes through its parent's manager from the sub-agent's own
-                # thread (#260). Without it sqlite3 refuses the write outright
-                # and the model is told "Error saving memory: SQLite objects
-                # created in a thread…".
+                # one call. Without it sqlite3 refuses a call from a second
+                # thread outright.
                 if self._persistent_conn is None:
                     conn = sqlite3.connect(":memory:", check_same_thread=False)
                     conn.row_factory = sqlite3.Row
@@ -289,11 +289,8 @@ class SQLiteMemoryStore:
     def change_version(self) -> int:
         """Counter that advances on every write to ``memories``, by any writer.
 
-        ``MemoryManager.write_version`` only counts writes made through that
-        manager. Two managers on one file — two ACP sessions, two terminals
-        sharing the user store — each see the other's rows in a query but not
-        in a cached recall index. The triggers in ``_INIT_SQL`` live in the
-        database file, so this counter sees all of them.
+        The triggers in ``_INIT_SQL`` live in the database file, so this
+        counter sees the writes of every manager and process.
         """
         with self._connect() as conn:
             row = conn.execute(
@@ -302,7 +299,7 @@ class SQLiteMemoryStore:
         return int(row[0]) if row else 0
 
     # ------------------------------------------------------------------
-    # Memory CRUD
+    # Memory CRUD — deprecated in 0.6.0, removed in 0.7.0
     # ------------------------------------------------------------------
 
     def upsert_memory(self, record: MemoryRecord) -> MemoryRecord:
@@ -387,9 +384,7 @@ class SQLiteMemoryStore:
     def search_memories(self, query: str, scope: Optional[str] = None) -> List[MemoryRecord]:
         """Case-insensitive search pushed down to SQLite via LIKE + json_each.
 
-        Searches across five fields so the CLI ``/memory search`` and any
-        future search consumers cover the same surface that ``MemoryRetriever``
-        scores against:
+        Searches five fields:
 
         - ``title``           (LIKE)
         - ``content``         (LIKE)

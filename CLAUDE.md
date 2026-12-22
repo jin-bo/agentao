@@ -90,8 +90,8 @@ All tools inherit from `Tool` (sync) or `AsyncToolBase` (async) in `agentao/tool
 
 **Sub-agents execute from one registry.** At spawn, the child gets the parent's live registry, narrowed to the `tools:` list of its definition (`agents/tools/_wrapper.py::_narrow_tools`, `_inherit.py`, #238). The runtime swaps the contents **in place**, because the runner and the planner hold the registry object.
 
-- **Built-ins** are the child's own instances, bound to the parent's `filesystem` and `shell`. The write target of `save_memory` is rebound to the parent's `MemoryManager` (#260). If the rebind fails, the child gets no `save_memory`.
-- **The child's own `MemoryManager` uses a transient store** (`_child_memory_manager`, #234). A sub-agent **reads no memories**, writes no session summaries into the parent's summary file and no proposals into its `memory.db`, and gets its briefing from `parent_context`. To add memory reads, use a child *view* whose `close()` does not close the parent's stores.
+- **Built-ins** are the child's own instances, bound to the parent's `filesystem` and `shell`.
+- **The child's `MemoryManager` is its own, in memory** (`_child_memory_manager`, #234), and it gets no `memory_dir=`. A sub-agent reads no memory, writes no memory file outside the workspace, and leaves no summary in the parent's store. Its briefing is `parent_context`; it reports facts worth keeping to the parent.
 - **`mcp_*`** tools are the parent's instances, on the parent's connections. The child connects nothing (#239).
 - **Skills** come from `SkillManager.child_view()` at spawn. They are derived and never re-scanned (#254). `active_skills` starts empty and stays the child's.
 - **A host tool reaches a sub-agent only if it declares `copies_to_subagents`** (default `False`), as one `copy.copy` per spawn (`docs/design/host-tool-injection.md`). The check fails closed. These are left out, each with a warning:
@@ -120,7 +120,7 @@ The engine does **no file I/O**. `embedding/permission_loader.py::load_permissio
 
 Use `/mode read-only | workspace-write | full-access` to change modes. To enter `plan`, use `/plan` (or `--permission-mode plan` on `agentao run`), not `/mode plan`.
 
-- `read-only`: blocks write and shell tools. It allows `activate_skill` and `todo_write`, but not `save_memory`. This mode has **two switches**: the runner flag and the engine mode. `ToolRunner.readonly_active` honours either.
+- `read-only`: blocks write and shell tools. It allows `activate_skill` and `todo_write`. This mode has **two switches**: the runner flag and the engine mode. `ToolRunner.readonly_active` honours either.
 - `workspace-write`: allows file writes and safe shell, and asks for web. This is the default.
 - `full-access`: allows all tools without a prompt.
 - `plan`: the LLM plans and does not execute.
@@ -141,7 +141,7 @@ Callers and their `cause`: `/mode` (`cli/app.py::_apply_mode`, `"cli"`), leaving
 
 **The model gets its instructions in two messages. The second message is not in history.**
 - `agent.py::_build_system_prompt()` builds the stable prefix. The prefix is byte-identical across the turns of a session and ends at `<memory-stable>`. `builder.py::_build_sections()` sets the order. Plan mode suppresses the available agents.
-- `agent.py::_build_volatile_tail()` builds the volatile tail: the active-skills block (task lines and pointers; a skill's body only when no sync ran), todos, `<memory-context>` and the plan prompt (`_build_volatile_sections()`). It wraps them in one `<system-reminder>` and appends it to the **outgoing request** as a trailing `user` message.
+- `agent.py::_build_volatile_tail()` builds the volatile tail: the active-skills block (task lines and pointers; a skill's body only when no sync ran), todos and the plan prompt (`_build_volatile_sections()`). It wraps them in one `<system-reminder>` and appends it to the **outgoing request** as a trailing `user` message.
 
 Invariants (`docs/design/llm-api-adapters.md` §2.3):
 - **`messages_with_system` is the persistent prefix, never the request.** Only one place appends the tail: the `_send` in `_call_llm_with_overflow_recovery`.
@@ -254,33 +254,23 @@ The skill manager discovers skills in `skills/`. Each subdirectory has a `SKILL.
 
 ### Memory system
 
-`MemoryManager` (`agentao/memory/manager.py`) stores memory in SQLite. Guide: `developer-guide/en/part-5/5-memory.md` (hosts) and `developer-guide/en/cli/6-memory.md` (CLI).
+Long-term memory is Markdown files. `MemoryManager` (`agentao/memory/manager.py`) holds session summaries only. Guide: `developer-guide/en/part-5/5-memory.md` (hosts) and `developer-guide/en/cli/6-memory.md` (CLI). Design: `docs/design/file-based-memory.md`.
 
-| Database | Path | Content |
-|---|---|---|
-| Project store | `.agentao/memory.db` | Project memories (+ 0.5.x session summaries, no longer read) |
-| Session summaries | `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl` | One JSON line per successful compaction (`memory/summaries.py`) |
-| User store | `<home>/.agentao/memory.db` | Cross-project user memories |
-| Memory files | `~/.agentao/memory/user.md`, `.../projects/<name>-<hash12>.md` | Markdown long-term memory the model edits with its file tools (`memory/files.py`) |
+| What | Path |
+|---|---|
+| Memory files (`memory/files.py`) | `~/.agentao/memory/user.md`, `.../projects/<name>-<hash12>.md` |
+| Session summaries (`memory/summaries.py`) | `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`, one JSON line per successful compaction |
 
-Data types:
-- Persistent memories: table `memories`, soft-deleted, scope `user` or `project`.
 - Session summaries: `MemoryManager.summary_store`, picked by `memory/summaries.py::default_summary_store`: project JSONL under the memory root with the default `filesystem` or exactly `LocalFileSystem`, else in memory; no memory root (bare `Agentao(...)` without `memory_dir=`) keeps them in memory; a host `memory_manager=` keeps them in its own store. The tail is read once per session (`_tail_cache`), replay reads `last_saved_summary`; `archive_session()` reads no store. Design: `docs/design/file-based-memory.md` §4.7.
 - Memory files (`memory_dir=`, design §4.1–§4.3): off for a bare `Agentao(...)`; the factory turns them on at `~/.agentao/memory/` unless the host passed `memory_manager=` or a non-default `filesystem=` (`memory/summaries.py::is_default_filesystem`, the one check).
   - **Only the parent's own `write_file` / `replace` get the exception** (`memory_write_target`, `tools/file_ops.py::_contain_write`): an absolute path equal, normalised, to a memory file outside the workspace. Never widen it to `realpath` matching or to sub-agents.
   - **Allow rules (`injected:memory`) go only into an engine agentao built**: the factory's, `permission_mode=`'s, ACP's (`Agentao._allow_memory_writes`). Never into a host's `permission_engine=`.
   - The prompt shows each file up to 4,096 bytes, redacted, tag-stripped and escaped. The runner rebuilds the system prompt after a tool batch only when `_memory_files_changed()`.
-- Recall candidates: in memory only.
-- Review items: table `memory_review_queue`, written by the crystallizer. **`/clear` and `/memory clear` do not reach this table.** Use `/memory review reject <id>`, one item at a time.
-
-- **A hard wipe is `MemoryManager.wipe_all()`** (#235), for `/clear`, `/memory clear` and hosts. **Check `ok`, not the counts.** The wipe does not cover the review queue. It is a soft delete, not erasure.
-- **Prompt injection per turn:**
-  - `<memory-stable>`: stable memories, the memory files, plus up to 3 summaries from *previous* sessions (`get_cross_session_tail`, redacted before the 800-char cut). The summaries of the current session are already in history.
-  - `<memory-context>`: the top-k recall.
-- **A scope downgrade gets a log entry** (#260). A `user`-scope write without a user store goes to the project store. An explicit `scope="user"` logs a warning, an inferred one logs at debug. Never log `key` or `value`.
-- **Both backings hold the `RLock`** for the whole `_connect` scope. This stops races in one process only. Two processes can still race on the read-then-write in `upsert_memory`.
-- If a transient store reconnects after `close()`, it re-applies the schema and logs a warning.
-- **The LLM can only write memories** (`save_memory`). Search, delete and clear are CLI-only (`/memory ...`). Never expose them as LLM tools.
+- **No runtime path opens SQLite.** `SQLiteMemoryStore` stays for hosts that inject one. The long-term and review methods of `MemoryStore` are deprecated and go in 0.7.0; never call them. 0.5.x `memory.db` files stay on disk, unread.
+- **What clears what:** `/new` clears neither. `/clear` clears the project's session summaries and keeps the files. `/memory clear` asks, then calls `Agentao.clear_memory()` (files + summaries) and keeps the conversation. **Check `ok`.** `clear_all_session_summaries()` returns `True` only on a confirmed delete and never raises.
+- **One prompt block, `<memory-stable>`:** the memory files, plus up to 3 summaries from *previous* sessions (`get_cross_session_tail`, redacted before the 800-char cut). The summaries of the current session are already in history.
+- **There is no memory tool.** Never add one, and never expose clearing to the model.
+- `SQLiteMemoryStore` holds its `RLock` for the whole `_connect` scope, in both backings. If a transient store reconnects after `close()`, it re-applies the schema and logs a warning.
 
 ### Replay
 
@@ -330,7 +320,7 @@ The rules for config, transports, threading, SDK versions, protocol era, OAuth a
 
 - `/mode`, `/plan`, `/plan implement`, `/plan show`: see Permission modes.
 - `/goal <objective> [--for 30m] [--turns 10] [--unbounded]`, with `show|budget|pause|resume|edit|clear`. The host owns the loop (`cli/input_loop.py::run_goal_continuation`). State: `.agentao/goal.json`. The CLI injects `update_goal` with `add_tool`. See Common gotchas.
-- `/clear`: saves the session, then clears the conversation and **all memories** with `MemoryManager.wipe_all()`. Only the CLI wording is in `cli/_utils.py::wipe_all_memories`.
+- `/clear`: saves the session, then clears the conversation and the project's session summaries. Long-term memory files stay.
 - `/model`, `/provider`, `/temperature`.
 - `/thinking [minimal|low|medium|high|off]` (`cli/commands/provider.py::handle_thinking_command`). Per wire:
   - `openai-completions` sets `reasoning_effort` in `extra_body`.
@@ -350,14 +340,13 @@ See [docs/guides/adding-components.md](docs/guides/adding-components.md). Tools 
 ## Common gotchas
 
 - **A capability probe must check the answer, not the attribute.**
-  - `hasattr` and `getattr(obj, name, None)` fail open at duck-typed seams. Examples: a bare-`def` `copies_to_subagents` is truthy. `wipe_all_memories` once trusted any object with a `wipe_all`.
+  - `hasattr` and `getattr(obj, name, None)` fail open at duck-typed seams. Examples: a bare-`def` `copies_to_subagents` is truthy. A memory wipe once trusted any object with a `wipe_all`.
   - Type-check the result and fail closed. `_REQUIRED_AGENT_ATTRS` in `cli/app.py` asserts only that an attribute exists.
 - **Docs come in en/zh twins** (`.zh.md`, `README.zh.md`, `developer-guide/en` + `/zh`). Update both. The stale twin is not always zh.
 - **User-facing behaviour is documented in the developer guide** (`developer-guide/en` + `/zh`), not in `docs/guides/`. That folder keeps only `embed-for-agents.md`, `adding-components.md` and stubs whose headings point into the developer guide (`docs/README.md`, Documentation Policy).
-- **Three memory tests that pass without testing anything:**
-  1. The parent's store must be at `wd/.agentao/memory.db`, the CLI's layout.
-  2. A read from a `:memory:` store after `close()` sees a fresh empty schema.
-  3. Inject a failure *below* the layer under test. Use the store's `clear_session_summaries` (`mgr.summary_store`), not `MemoryManager.clear_all_session_summaries`.
+- **Two memory tests that pass without testing anything:**
+  1. A read from a `:memory:` store after `close()` sees a fresh empty schema.
+  2. Inject a failure *below* the layer under test. Use the store's `clear_session_summaries` (`mgr.summary_store`), not `MemoryManager.clear_all_session_summaries`.
 - **Old names that older docs still use:**
   - `cli.py` is now `agentao/cli/`.
   - `agentao.harness` is now `agentao.host`. The word "harness" stays for the concept.

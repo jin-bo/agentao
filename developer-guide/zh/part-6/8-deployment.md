@@ -55,7 +55,7 @@ CMD ["python", "-m", "your_app.server"]
 - **多阶段构建**：最终镜像不含 `uv` 和构建工具
 - **非 root**：USER 10001
 - **只读根**：`--read-only` 启动 + tmpfs `/tmp`
-- **HOME 改到 /tmp/agent**：避免记忆 DB 写到 /root/
+- **HOME 改到 /tmp/agent**：避免记忆文件写到 /root/
 - **PYTHONUNBUFFERED**：日志实时刷（如果你不用 JSON logger 可以加 `-u`）
 
 ## docker-compose 部署样板

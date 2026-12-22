@@ -10,16 +10,13 @@ surface is preserved via thin facades on ``Agentao``.
 from __future__ import annotations
 
 import logging
-import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 import yaml
 
 from ..frontmatter import match_frontmatter
-
-_PATH_RE = re.compile(r'[\w./\\-]+\.\w{2,6}')
 
 
 def strip_frontmatter(content: str) -> str:
@@ -42,35 +39,6 @@ def strip_frontmatter(content: str) -> str:
     if not isinstance(meta, dict):
         return content
     return match.group("body").lstrip("\n")
-
-
-def extract_context_hints(messages: List[Dict[str, Any]]) -> List[str]:
-    """Extract file paths from the last ~10 messages as recall hints.
-
-    Handles both shapes the chat path can produce:
-
-    - Plain string ``content``.
-    - List of typed blocks (multimodal/tool-use); the canonical text
-      block is ``{"type": "text", "text": "..."}``, matching how
-      :meth:`ContextManager._format_for_summary` and
-      :meth:`MemoryCrystallizer._user_message_text` consume them.
-    """
-    from ..skills.provenance import is_skill_state_message
-
-    # A skill's persisted SKILL.md and resource list (#552): its paths are
-    # the skill's, not the conversation's. Dropped before the window is
-    # taken, so a note does not displace a real message from the last ten.
-    recent = [m for m in messages if not is_skill_state_message(m)][-10:]
-    hints: List[str] = []
-    for msg in recent:
-        content = msg.get("content", "")
-        if isinstance(content, str):
-            hints.extend(_PATH_RE.findall(content))
-        elif isinstance(content, list):
-            for block in content:
-                if isinstance(block, dict) and block.get("type") == "text":
-                    hints.extend(_PATH_RE.findall(str(block.get("text", ""))))
-    return hints[:20]
 
 
 # Read in this order; the first file that exists is the only one used.

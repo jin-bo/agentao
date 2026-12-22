@@ -19,7 +19,7 @@
 │  │ Path.cwd()│◄─┤ Path.cwd()│   │
 │  └───────────┘  └───────────┘   │
 │        └────────────────┘        │
-│   读到对方的 .agentao/memory.db  │
+│   读到对方的记忆文件             │
 └─────────────────────────────────┘
 
 ✅ 正确：显式隔离
@@ -45,7 +45,7 @@
 ├── tenant-acme/
 │   ├── AGENTAO.md            ← acme 的项目说明
 │   ├── .agentao/
-│   │   ├── memory.db          ← 记忆
+│   │   ├── memory.db          ← 会话摘要（注入的 store）
 │   │   └── mcp.json           ← MCP 配置（仅可新增 —— 见下方 warning）
 │   ├── skills/                ← 技能
 │   └── workspace/             ← Agent 可写临时区
@@ -107,26 +107,17 @@ def cleanup_session_workdir(workdir: Path):
 
 ## 用户级记忆的陷阱
 
-```python
-# 工厂默认接进来的形态——注意 user_store 那条。
-from agentao.memory import MemoryManager, SQLiteMemoryStore
-agent._memory_manager = MemoryManager(
-    project_store=SQLiteMemoryStore.open_or_memory(
-        working_directory / ".agentao" / "memory.db"
-    ),
-    user_store=SQLiteMemoryStore.open(
-        Path.home() / ".agentao" / "memory.db"   # ← 这是进程级别的！
-    ),
-)
-```
+按默认值，`build_from_environment()` 把记忆放在运行账户的 `~/.agentao/memory/` 下，与 `working_directory` 无关：
 
-即便 `working_directory` 隔离好了，`~/.agentao/memory.db` 是**进程级共享**的——两个租户的 Agent 会读写同一个用户级记忆库。
+- **`user.md`** 是该账户所有会话共用的一个文件。
+- **`projects/<name>-<hash12>.md`** 和 **`.sessions.jsonl`** 按工厂解析出的**项目根目录**区分，而不是按 `working_directory`。同一个项目下的租户目录（上层有 `.git` 或带配置的 `.agentao`，例如 `/srv/app/.git` 之下的 `/srv/app/users/alice`）共用这两个文件：一个租户的事实和压缩摘要会进到另一个租户的 `<memory-stable>`，在一个租户的会话里执行 `/clear` 或 `/memory clear` 会删掉所有租户的摘要。
 
-会话摘要也有同样的坑（0.6.0）。默认 `filesystem` 下，`build_from_environment()` 把摘要追加到 `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`，按它解析出的**项目根目录**区分，而不是按 `working_directory`。同一个项目下的租户目录（上层有 `.git` 或带配置的 `.agentao`，例如 `/srv/app/.git` 之下的 `/srv/app/users/alice`）共用一个文件：一个租户的压缩摘要会进到另一个租户的 `<memory-stable>`，在一个租户的会话里执行 `/clear` 或 `/memory clear` 会删掉所有租户的摘要。默认 `filesystem` 下，Markdown 记忆文件（0.6.0）也同样共享：该账户的每个会话都读写 `~/.agentao/memory/user.md`，同一个项目下的租户共用项目记忆文件。各自独立的进程（方案 B）只要共用 `HOME`，也共用这些文件。这是有意的设计——CLI 就是要在项目的各个子目录间共享摘要——所以隔离要由宿主负责：
+各自独立的进程（方案 B）只要共用 `HOME`，也共用这些文件。这是有意的设计：CLI 就是要在项目的各个子目录间共享记忆，所以隔离要由宿主负责：
 
-- **注入 `memory_manager=`**（方案 A）。它的摘要留在它自己的 store 里，配合 `user_store=None` 也避开了进程级的用户库，工厂此时也会关闭 Markdown 记忆文件。只有这个办法能同时隔离三者。如果想让每个租户有自己的记忆文件，再为每个租户传一个 `memory_dir=`。
-- **只传自己的 `filesystem=`、不注入 manager 是不够的。** 此时工厂把摘要留在内存里，也关闭 Markdown 记忆文件，但租户仍共用 `~/.agentao/memory.db`。
-- **让租户目录不在任何项目之下**，每个租户会有自己的摘要文件和项目记忆文件，但仍共用 `~/.agentao/memory.db` 和 `user.md`。它不能代替注入 manager。
+- **注入 `memory_manager=`**（方案 A）。它的摘要留在它自己的 store 里，工厂此时也会关闭 Markdown 记忆文件。如果想让每个租户有自己的记忆文件，再为每个租户传一个 `memory_dir=`。
+- **只传按租户区分的 `memory_dir=`** 也能隔离这三个文件：它们都放在那个根目录下。
+- **传了自己的 `filesystem=`**、两者都没传时，工厂把摘要留在内存里，也关闭 Markdown 文件。什么都不共用，也什么都不持久化。
+- **让租户目录不在任何项目之下**并不够：它们仍共用 `user.md`。
 
 **解决方案 A · 能力注入**（多租户进程内首选）：
 
@@ -142,7 +133,6 @@ agent = Agentao(
         project_store=SQLiteMemoryStore.open_or_memory(
             tenant_dir / ".agentao" / "memory.db"
         ),
-        # user_store=None 禁用进程级共享的 ~/.agentao/memory.db
     ),
 )
 ```
@@ -155,7 +145,7 @@ agent = Agentao(
 
 **解决方案 B · 每租户独立进程**（进程隔离，成本最高）：
 
-用 ACP 模式，每租户起一个 Agentao 子进程。资源开销最大。光有进程边界并不隔离记忆：共用 `HOME` 的子进程共用 `~/.agentao/memory.db` 和上面的摘要文件。要给每个租户独立的 `HOME`（方案 C，每进程一租户）或独立的文件系统环境。自带的 `agentao --acp --stdio` 用 `build_from_environment()` 构建 agent，不接受 `memory_manager=`；只有自己运行 ACP 服务端并传入 `agent_factory` 的宿主，才能给每个租户注入 manager。
+用 ACP 模式，每租户起一个 Agentao 子进程。资源开销最大。光有进程边界并不隔离记忆：共用 `HOME` 的子进程共用上面的记忆文件。要给每个租户独立的 `HOME`（方案 C，每进程一租户）或独立的文件系统环境。自带的 `agentao --acp --stdio` 用 `build_from_environment()` 构建 agent，不接受 `memory_manager=`；只有自己运行 ACP 服务端并传入 `agent_factory` 的宿主，才能给每个租户注入 manager。
 
 **解决方案 C · 按租户改 HOME**（不推荐）：
 
@@ -336,7 +326,7 @@ class GetUserTool(Tool):
 
 - **一会话 = 一 `working_directory` = 一 `Agentao` 实例**。绝不跨租户复用 agent，哪怕只是一瞬间。
 - 三层叠加：每会话 `working_directory`、操作系统用户命名空间、容器/虚机。
-- 记忆用户作用域（`~/.agentao/memory.db`）是**进程全局**——多租户场景要禁用，或按 `tenant_id+user_id` 索引。
+- `~/.agentao/memory/` 属于**运行账户**，不属于某个租户：为每个租户注入 `memory_manager=` 或传 `memory_dir=`。
 - 自定义 Tool 在构造时捕获了 `tenant_id` 的，**必须每会话新建**，不能从进程级缓存里复用。
 
 → [6.5 密钥管理与 Prompt 注入](./5-secrets-injection)

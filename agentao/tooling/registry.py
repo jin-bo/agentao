@@ -58,7 +58,6 @@ BUILTIN_TOOL_NAMES: frozenset = frozenset({
     "run_shell_command",
     "web_fetch",
     "web_search",
-    "save_memory",
     "activate_skill",
     "ask_user",
     "todo_write",
@@ -127,8 +126,8 @@ def _host_owns_web_search(agent: "Agentao") -> bool:
 def register_builtin_tools(agent: "Agentao") -> None:
     """Register all built-in tools on ``agent.tools``.
 
-    The agent instance is expected to already have ``memory_tool``,
-    ``todo_tool``, ``skill_manager``, ``transport``, and ``tools``
+    The agent instance is expected to already have ``todo_tool``,
+    ``skill_manager``, ``transport``, and ``tools``
     initialized. Working directory is bound per-tool here so each tool's
     ``_resolve_path`` resolves against the session's root (Issue 05).
     """
@@ -176,7 +175,6 @@ def register_builtin_tools(agent: "Agentao") -> None:
                 "TAVILY_API_KEY or JINA_API_KEY to enable it.",
             )
     tools_to_register.extend([
-        agent.memory_tool,
         ActivateSkillTool(agent.skill_manager),
         AskUserTool(ask_user_callback=transport_ask_user(agent)),
         agent.todo_tool,

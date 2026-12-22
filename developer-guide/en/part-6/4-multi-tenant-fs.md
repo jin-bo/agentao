@@ -19,7 +19,7 @@ The most common security incident in multi-tenant agent embeddings: **cross-tena
 │  │ Path.cwd()│◄─┤ Path.cwd()│   │
 │  └───────────┘  └───────────┘   │
 │        └────────────────┘        │
-│  Read each other's .agentao/memory.db │
+│  Read each other's memory files       │
 └─────────────────────────────────┘
 
 ✅ Right: explicit isolation
@@ -45,7 +45,7 @@ The most common security incident in multi-tenant agent embeddings: **cross-tena
 ├── tenant-acme/
 │   ├── AGENTAO.md            ← acme's project doc
 │   ├── .agentao/
-│   │   ├── memory.db          ← memory
+│   │   ├── memory.db          ← session summaries (injected store)
 │   │   └── mcp.json           ← MCP config (add-only — see below)
 │   ├── skills/                ← skills
 │   └── workspace/             ← agent-writable temp area
@@ -106,26 +106,17 @@ def cleanup_session_workdir(workdir: Path):
 
 ## The user-level memory trap
 
-```python
-# What the factory wires by default — note the user_store path.
-from agentao.memory import MemoryManager, SQLiteMemoryStore
-agent._memory_manager = MemoryManager(
-    project_store=SQLiteMemoryStore.open_or_memory(
-        working_directory / ".agentao" / "memory.db"
-    ),
-    user_store=SQLiteMemoryStore.open(
-        Path.home() / ".agentao" / "memory.db"   # ← process-global!
-    ),
-)
-```
+With its defaults, `build_from_environment()` keeps memory under the account's `~/.agentao/memory/`, whatever the `working_directory`:
 
-Even with `working_directory` isolated, `~/.agentao/memory.db` is **process-global** — two tenants' agents read/write the same user-level memory DB.
+- **`user.md`** is one file for every session of the account.
+- **`projects/<name>-<hash12>.md`** and **`.sessions.jsonl`** are keyed by the **project root** the factory resolves, not by `working_directory`. Tenant directories below one project (a `.git` or a configured `.agentao` above them, such as `/srv/app/.git` over `/srv/app/users/alice`) share both: one tenant's facts and compaction summaries reach another tenant's `<memory-stable>`, and `/clear` or `/memory clear` in one tenant's session deletes every tenant's summaries.
 
-Session summaries have the same trap (0.6.0). With the default `filesystem`, `build_from_environment()` appends them to `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`, keyed by the **project root** it resolves, not by `working_directory`. Tenant directories below one project (a `.git` or a configured `.agentao` above them, such as `/srv/app/.git` over `/srv/app/users/alice`) share one file: one tenant's compaction summaries reach another tenant's `<memory-stable>`, and `/clear` or `/memory clear` in one tenant's session deletes every tenant's summaries. The Markdown memory files (0.6.0) are shared the same way with the default `filesystem`: every session of the account reads and writes `~/.agentao/memory/user.md`, and tenants under one project share its project file. Separate processes (Solution B) share these files too when they share `HOME`. This is by design — the CLI shares summaries across a project's subdirectories — so the isolation is the host's job:
+Separate processes (Solution B) share these files too when they share `HOME`. This is by design, because the CLI shares memory across a project's subdirectories, so the isolation is the host's job:
 
-- **Inject `memory_manager=`** (Solution A). Its summaries stay in its own store, with `user_store=None` it also leaves out the process-global user store, and the factory then turns the Markdown memory files off. This is the only option that isolates all three. To give each tenant memory files of its own, also pass a per-tenant `memory_dir=`.
-- **Your own `filesystem=` without a manager is not enough.** The factory then keeps summaries in memory and leaves the Markdown files off, but the tenants still share `~/.agentao/memory.db`.
-- **A tenant directory outside any project** gives each tenant its own summary file and project memory file, but the tenants still share `~/.agentao/memory.db` and `user.md`. It is not a substitute for injecting the manager.
+- **Inject `memory_manager=`** (Solution A). Its summaries stay in its own store, and the factory then turns the Markdown memory files off. To give each tenant memory files of its own, also pass a per-tenant `memory_dir=`.
+- **A per-tenant `memory_dir=` alone** also isolates all three files: they all go under that root.
+- **Your own `filesystem=`** without either makes the factory keep summaries in memory and leave the Markdown files off. Nothing is shared, and nothing persists.
+- **A tenant directory outside any project** is not enough: the tenants still share `user.md`.
 
 **Solution A · Capability injection** (preferred for multi-tenant in-process):
 
@@ -141,7 +132,6 @@ agent = Agentao(
         project_store=SQLiteMemoryStore.open_or_memory(
             tenant_dir / ".agentao" / "memory.db"
         ),
-        # user_store=None disables the process-global ~/.agentao/memory.db
     ),
 )
 ```
@@ -154,7 +144,7 @@ The `FileSystem` Protocol (`agentao.capabilities.FileSystem`) covers all file an
 
 **Solution B · One process per tenant** (process isolation, highest cost):
 
-Use ACP — each tenant gets its own Agentao subprocess. Most resource-intensive. A process boundary alone does not isolate memory: subprocesses that share `HOME` share `~/.agentao/memory.db` and the summary file above. Give each tenant its own `HOME` (Solution C, one tenant per process) or its own filesystem environment. The stock `agentao --acp --stdio` builds its agents with `build_from_environment()` and takes no `memory_manager=`; only a host that runs its own ACP server with an `agent_factory` can inject a manager per tenant.
+Use ACP — each tenant gets its own Agentao subprocess. Most resource-intensive. A process boundary alone does not isolate memory: subprocesses that share `HOME` share the memory files above. Give each tenant its own `HOME` (Solution C, one tenant per process) or its own filesystem environment. The stock `agentao --acp --stdio` builds its agents with `build_from_environment()` and takes no `memory_manager=`; only a host that runs its own ACP server with an `agent_factory` can inject a manager per tenant.
 
 **Solution C · Mutate HOME per tenant** (discouraged):
 
@@ -337,7 +327,7 @@ Before deployment, answer "if two tenants use the product simultaneously, could 
 
 - **One session = one `working_directory` = one `Agentao` instance.** Never share an agent across tenants — even briefly.
 - Three layers of isolation, stack as needed: per-session `working_directory`, OS user namespace, container/VM.
-- Memory user-scope (`~/.agentao/memory.db`) is **process-global** — disable it in multi-tenant or key memories by `tenant_id+user_id`.
+- `~/.agentao/memory/` belongs to the **account**, not to a tenant: inject a `memory_manager=` or a `memory_dir=` per tenant.
 - Custom Tools that capture `tenant_id` at construction must be **created per session**, not pulled from a process-wide pool.
 
 → [6.5 Secrets & Prompt Injection](./5-secrets-injection)

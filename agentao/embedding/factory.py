@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import logging
 import os
-import sqlite3
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional
@@ -220,7 +219,7 @@ def build_from_environment(
     from ..agent import Agentao
     from ..agents.bg_store import BackgroundTaskStore
     from ..mcp import FileBackedMCPRegistry
-    from ..memory import MemoryManager, SQLiteMemoryStore
+    from ..memory import MemoryManager
     from ..memory.files import resolve_memory_root
     from ..memory.summaries import default_summary_store, is_default_filesystem
     from ..paths import user_root
@@ -252,10 +251,9 @@ def build_from_environment(
     # the file-loaded engine instead: dropping the user's permission rules
     # for a preset would be the fail-open reading. Parsed here so a bad
     # mode fails before the project settings are read, the ``.env`` is loaded
-    # into ``os.environ``, or the stores are opened. With an explicit engine
-    # the pair is refused here too, for the same reason: ``Agentao`` would
-    # refuse it only after the memory stores and the background store were
-    # opened.
+    # into ``os.environ``, or the background store is opened. With an explicit
+    # engine the pair is refused here too, for the same reason: ``Agentao``
+    # would refuse it only after the background store was opened.
     initial_mode = None
     requested_mode = overrides.pop("permission_mode", None)
     if requested_mode is not None:
@@ -368,50 +366,15 @@ def build_from_environment(
     memory_manager = overrides.pop("memory_manager", None)
     # Built here, so released here if ``Agentao(...)`` raises: to the
     # constructor it is an injected manager, which it leaves to its owner.
-    # Built last, after the subsystem defaults above, so nothing between
-    # opening the stores and the ``try`` below can raise and strand them.
     built_memory_manager: Optional[MemoryManager] = None
     if memory_manager is None:
-        # Project store always succeeds — degrades to ``:memory:`` on disk
-        # error (matches the pre-#16 behavior in restricted environments
-        # like ACP subprocess launches). User store is optional and opened
-        # strictly. If it cannot be opened, the manager has no user store:
-        # user memories are not read, and ``MemoryManager.upsert`` saves a
-        # user-scope write to the project store and logs that (#260).
-        project_store = SQLiteMemoryStore.open_or_memory(
-            wd / ".agentao" / "memory.db"
-        )
-        user_store: Optional[SQLiteMemoryStore] = None
-        user_problem: Optional[str] = None
-        user = user_root()
-        if user is not None:
-            try:
-                user_store = SQLiteMemoryStore.open(user / "memory.db")
-            except (OSError, sqlite3.Error) as exc:
-                user_problem = (
-                    f"The user memory store at {user / 'memory.db'} could not be "
-                    f"opened ({type(exc).__name__}: {exc}). User memories are not "
-                    f"read this session, and user-scope saves go to the project store."
-                )
-                logger.warning(
-                    "User memory store at %s unavailable (%s: %s); "
-                    "user memories are not read this session, and "
-                    "user-scope writes go to the project store.",
-                    user / "memory.db",
-                    type(exc).__name__,
-                    exc,
-                )
         memory_manager = MemoryManager(
-            project_store=project_store,
-            user_store=user_store,
             summary_store=default_summary_store(
                 memory_root,
                 project_trust.project_root,
                 overrides.get("filesystem"),
             ),
         )
-        if user_problem is not None:
-            memory_manager.note_store_problem("user", user_problem)
         built_memory_manager = memory_manager
 
     # When the caller supplied an ``llm_client``, do not surface the

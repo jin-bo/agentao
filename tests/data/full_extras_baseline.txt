@@ -54,7 +54,6 @@ referencing
 regex
 requests
 rich
-rjieba
 rpds-py
 sniffio
 soupsieve

@@ -219,7 +219,6 @@ Per-agent memory:
 |-----------|--------|
 | Agent core + tool registry | 3–5 MB |
 | Conversation history (full context) | 0.5–2 MB |
-| Memory DB (open SQLite) | < 1 MB |
 | MCP subprocess (stdio) | 50–200 MB per child |
 
 **Formula**: `total ≈ sessions × 10 MB + MCP × 100 MB`

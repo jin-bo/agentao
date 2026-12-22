@@ -144,7 +144,7 @@ No human in the loop → replace prompts with rules:
 
 ```python
 READ_ONLY = {"read_file", "glob", "grep", "read_folder"}
-ALWAYS_OK = READ_ONLY | {"save_memory", "activate_skill"}
+ALWAYS_OK = READ_ONLY | {"todo_write", "activate_skill"}
 NEVER     = {"run_shell_command"}  # fully blocked
 
 def confirm_tool(name, desc, args):

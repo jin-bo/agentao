@@ -488,7 +488,7 @@ from agentao.host.protocols import (
 | `FileSystem` | Protocol for filesystem IO (`read_bytes`, `read_partial`, `open_text`, `write_text`, `list_dir`, `glob`, `stat`, `exists`, `is_dir`, `is_file`). `write_text` carries an atomicity requirement — see below. |
 | `ShellExecutor` | Protocol for shell execution + background handles. |
 | `MCPRegistry` | Protocol for MCP server / tool discovery used by the runtime. |
-| `MemoryStore` | Protocol for persistent memory storage backends. |
+| `MemoryStore` | Protocol for a host's own store of session summaries. Its long-term memory and review-queue methods are deprecated: 0.6.0 does not call them, and 0.7.0 removes them. |
 | `FileEntry`, `FileStat` | Value shapes returned by `FileSystem` implementations. |
 | `ShellRequest`, `ShellResult`, `BackgroundHandle` | Value shapes for `ShellExecutor` implementations. `ShellResult.stdout_omitted_bytes` / `stderr_omitted_bytes` (default `0`) say how many bytes of a stream were not kept, and `stdout_omitted_at` / `stderr_omitted_at` (default `0`) the byte offset in `stdout` / `stderr` where they were — `0` meaning the front, so a tail-only executor sets only the count. The local executor keeps the first and last 512 KiB of each stream, and the tool marks the gap where it is. `ShellRequest.cancellation_token` (default `None`) is the turn's `CancellationToken`: the local executor kills the process tree when it fires and returns `ShellResult.cancelled=True` (default `False`); an executor that ignores it keeps running the command to its end or timeout, as before. |
 | `LaunchRequest` and its members `LegacyLaunch` / `WindowsLaunch` | What `ShellRequest.launch` carries — see below. |
@@ -808,7 +808,7 @@ of this writing:
 | Sub-agent (raw) | `AGENT_START`, `AGENT_END` |
 | Interaction | `TOOL_CONFIRMATION`, `ASK_USER_REQUESTED`, `ASK_USER_ANSWERED` |
 | History | `BACKGROUND_NOTIFICATION_INJECTED`, `COMPACTION_STARTED`, `CONTEXT_COMPRESSED`, `COMPACTION_SETTLED`, `SESSION_SUMMARY_WRITTEN`, `IMAGES_REMOVED` |
-| Memory | `MEMORY_WRITE`, `MEMORY_DELETE`, `MEMORY_CLEARED` |
+| Memory | `MEMORY_CLEARED` (`MEMORY_WRITE` and `MEMORY_DELETE` are not emitted since 0.6.0) |
 | Runtime state | `SKILL_ACTIVATED`, `SKILL_DEACTIVATED`, `MODEL_CHANGED`, `PERMISSION_MODE_CHANGED`, `READONLY_MODE_CHANGED`, `PLUGIN_HOOK_FIRED` |
 | Errors | `ERROR` |
 

@@ -297,7 +297,13 @@ def _summarize_replay_event(event: dict) -> str:
             f"[dim]key={markup_escape(str(payload.get('key', '')))} "
             f"count={payload.get('deleted_count')}[/dim]"
         )
-    if kind == "memory_cleared":
+    if kind == "memory_cleared" and "files_cleared" in payload:
+        files = payload.get("files_cleared")
+        return (
+            f"[dim]files={len(files) if isinstance(files, list) else 0} "
+            f"summaries={payload.get('session_summaries_cleared')}[/dim]"
+        )
+    if kind == "memory_cleared":  # recorded by 0.5.x: counts
         return (
             f"[dim]memories={payload.get('memories_cleared')} "
             f"summaries={payload.get('session_summaries_cleared')}[/dim]"

@@ -828,7 +828,7 @@ _PRESET_RULES: Dict[str, List[Dict[str, Any]]] = {
         # ``core.fsmonitor`` in ``.git/config`` runs on the next auto-allowed
         # ``git status``, and ``.agentao/`` holds MCP servers, hooks and
         # plugins that run next session. The runtime writes its own state
-        # there (memory.db, replays, tool-outputs) without going through the
+        # there (sessions, replays, tool-outputs) without going through the
         # engine, so the model has no ordinary reason to. Matched against
         # the raw path and its resolved forms — see ``_PATH_ARG_TOOLS``.
         {"tool": "write_file", "args": {"file_path": _PROTECTED_WRITE_PATH_RE}, "action": "ask"},
@@ -879,8 +879,7 @@ _PRESET_RULES: Dict[str, List[Dict[str, Any]]] = {
         {"tool": "plan_finalize", "action": "allow"},
         {"tool": "write_file", "action": "deny"},
         {"tool": "replace", "action": "deny"},
-        # Deny memory writes and task mutations — plan mode is research-only.
-        {"tool": "save_memory", "action": "deny"},
+        # Deny task mutations — plan mode is research-only.
         {"tool": "todo_write", "action": "deny"},
         {"tool": "run_shell_command", "args": {"command": _SHELL_READ_ONLY_ALLOW_RE}, "action": "allow"},
         {"tool": "run_shell_command", "args": {"command": _PRESET_SHELL_DENY_RE}, "action": "deny"},
@@ -1067,6 +1066,15 @@ class PermissionEngine:
         if allow or deny:
             self.add_loaded_source(f"injected:{source}")
             self._active_cache = None
+
+    def remove_rules(self, rules: List[Dict[str, Any]]) -> None:
+        """Take rules added by :meth:`add_run_rules` (``allow``) back out.
+
+        Matched by identity, never by equality: a user's own rule that reads
+        the same stays.
+        """
+        self.rules[:] = [r for r in self.rules if not any(r is d for d in rules)]
+        self._active_cache = None
 
     def snapshot(self, *, project_root: Path) -> "PermissionEngine":
         """A separate engine that decides as this one does right now.

@@ -27,9 +27,6 @@ pip install agentao
 # Need the web_fetch tool — adds beautifulsoup4 (web_search needs only a search key)
 pip install 'agentao[web]'
 
-# Need word-level Chinese memory recall — adds rjieba
-pip install 'agentao[i18n]'
-
 # CLI users (the `agentao` console script) — adds rich/prompt-toolkit/readchar/pygments
 pip install 'agentao[cli]'
 
@@ -99,7 +96,6 @@ Capabilities split into extras post-0.4.0; combine them with comma syntax
 # CLI / interactive UI (P0.9 demoted these from the bundled core)
 pip install 'agentao[cli]'       # rich + prompt-toolkit + readchar + pygments
 pip install 'agentao[web]'       # beautifulsoup4 — required for web_fetch
-pip install 'agentao[i18n]'      # rjieba — word-level Chinese memory recall
 
 # Heavier optional capabilities
 pip install 'agentao[playwright]'  # local headless Chromium — JS-rendering
@@ -108,7 +104,7 @@ pip install 'agentao[playwright]'  # local headless Chromium — JS-rendering
 pip install 'agentao[tokenizer]'   # tiktoken — precise token accounting
 
 # Meta extras
-pip install 'agentao[full]'        # cli + web + i18n + playwright + tokenizer
+pip install 'agentao[full]'        # cli + web + playwright + tokenizer
 ```
 
 > The `[pdf]` / `[excel]` / `[image]` / `[crypto]` / `[google]` extras were
@@ -121,13 +117,9 @@ pip install 'agentao[full]'        # cli + web + i18n + playwright + tokenizer
 > tool that fails with a generic ImportError. `web_search` does not need
 > `[web]`; it needs a search key (`TAVILY_API_KEY`, `JINA_API_KEY`, or
 > `DEEPSEEK_API_KEY` with `DEEPSEEK_BASE_URL` on `api.deepseek.com`), and is
-> omitted without one. Without `[i18n]`, CJK memory recall splits Chinese text
-> into character pairs instead of words (one-time warning): recall still works,
-> with some extra false matches. If `jieba` is installed, it is used instead.
-> On PyPy, on Windows on ARM64 and on other platforms without an `rjieba`
-> wheel (FreeBSD, Linux riscv64, ...), `[i18n]` installs `jieba` instead. On free-threaded CPython 3.13t, `rjieba` builds from
-> source and needs Rust; install `jieba` instead if you have none. The same holds on musl Linux (Alpine) for ppc64le and s390x. Japanese kana and Korean hangul are always split into character pairs.
-> Latin queries skip the segmenter entirely so they pay no cost. The `[cli]` extra is
+> omitted without one. The `[i18n]` extra
+> is empty since 0.6.0 (it only served memory recall, which is gone). It stays so
+> that existing requirements files still install. The `[cli]` extra is
 > required to run the `agentao` console script — bare installs print a friendly
 > `pip install agentao[cli]` hint and exit 2. Two modes are exempt since 0.5.9:
 > `agentao --acp` and `agentao --login` run from a bare install (the login uses
@@ -171,7 +163,7 @@ Environment green — move on to Part 2 for actual integration work.
 
 - **Python ≥ 3.10** required; 3.11 / 3.12 recommended.
 - **3 env vars** required: `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL` (constructor args also work).
-- **Default install is embedding-only**. Add extras as needed: `[web]`, `[i18n]`, `[cli]`, `[playwright]`, `[tokenizer]`, `[full]` (everything).
+- **Default install is embedding-only**. Add extras as needed: `[web]`, `[cli]`, `[playwright]`, `[tokenizer]`, `[full]` (everything).
 - **No inbound port** — agent is a library or stdio subprocess; outbound goes to your LLM endpoint and any tool URLs.
 - **Pin a version range** in production: `agentao>=0.5.0,<0.6`.
 

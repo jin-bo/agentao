@@ -448,7 +448,7 @@ you set the posture; you do not disable the engine.
   engine snapshot) or from `ToolRunner.set_readonly_mode` as well. So a host
   that wants "no writes, no shell, but my own business tools still run"
   should use `workspace-write` plus `deny` rules for `write_file`,
-  `replace`, `run_shell_command` and `save_memory` — user rules are
+  `replace` and `run_shell_command` — user rules are
   evaluated ahead of that preset — rather than `read-only`. Declare
   `is_read_only = True` only on a tool with no effect outside the session.
   (`examples/ticket-automation` and `examples/saas-assistant` are the two

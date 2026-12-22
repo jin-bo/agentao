@@ -17,20 +17,39 @@ _Targeting 0.6.0. Add entries under the relevant heading as work lands._
   - The system prompt names the two paths and gives instructions for the tools the agent has. `<memory-stable>` shows each file's content up to 4 KB, redacted, tag-stripped and escaped, and is rebuilt after a tool batch that changed a file.
   - The parent agent's own `write_file` and `replace` may write exactly these two paths outside the workspace; a symlinked memory file is refused. An engine agentao built (the factory's, `permission_mode=`'s and ACP's) allows those writes; a host's `permission_engine=` is not changed.
   - The memory root and `projects/` are created with mode `0700` at start.
-  - `save_memory` and the SQLite memories still work in this release; their removal follows.
+
+- **`Agentao.clear_memory()`** empties the long-term memory files and deletes the session summaries. It returns a `MemoryWipeResult` (`files_cleared`, `session_summaries_cleared`, `not_cleared`, `ok`) and never raises. `Agentao.memory_files` is the `MemoryFiles` object, or `None` when long-term memory is off.
+- **`PermissionEngine.remove_rules(rules)`** takes back rules that `add_run_rules` added, matched by identity.
 
 ### Changed
 
+- **`/clear` keeps long-term memory.** It clears the conversation and every session summary of the project. Before 0.6.0 it also deleted all memories. `/new` still keeps both.
+- **`/memory` shows the memory files**: path, size and content. **`/memory clear`** asks first, then empties both files and deletes the project's session summaries; it keeps the conversation. `/memory session` is unchanged.
+- **No memory path opens SQLite.** A bare `Agentao(...)` and the factory create no `.agentao/memory.db`. `agentao doctor` reports the memory files instead of the databases.
+- **`MemoryManager` holds session summaries only.** The signature is `MemoryManager(project_store=None, user_store=None, *, summary_store=None)`; `user_store` is accepted and unused.
+- **`MEMORY_CLEARED`** carries `files_cleared`, `session_summaries_cleared` (a bool), `not_cleared` and `cause`. `MEMORY_WRITE` and `MEMORY_DELETE` stay in the enum and are no longer emitted.
+- **`ContextManager(llm_client, max_tokens=..., memory_manager=None)`**: the second parameter `memory_tool` is gone, so a positional `max_tokens` moves up one place.
+- **The `[i18n]` extra is empty** and `[full]` no longer includes it. It stays so that existing requirements still install.
 - **The cross-session summary tail is redacted** with `secret_scan.redact` before its last 800 characters are taken.
 - **Session summaries are stored in a project JSONL file, not in `.agentao/memory.db`** (design `docs/design/file-based-memory.md` §4.7).
   - `build_from_environment()` (the CLI, `agentao run` and ACP) appends one line per successful compaction to `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`. Sessions started anywhere in the project share it.
   - A bare `Agentao(...)` keeps summaries in memory, and a host that passes `memory_manager=` keeps them in its manager's store, as before. With a `filesystem=` other than a plain `LocalFileSystem`, the factory keeps them in memory.
   - Summaries 0.5.x wrote to `memory.db` stay there and no longer reach new sessions. They are not migrated.
   - The cross-session tail is read once per session, and replay's `SESSION_SUMMARY_WRITTEN` comes from the last successful save, so a turn or a compaction reads no summary file. A failed save logs a warning and emits no event.
-- **`MemoryManager.archive_session()` returns `None`** and reads no store. **`MemoryManager.clear_all_session_summaries()` raises** when the store's clear fails, instead of returning `0`; `wipe_all()` reports that as `not_cleared`. `MemoryManager` takes a keyword-only `summary_store=`.
+- **`MemoryManager.archive_session()` returns `None`** and reads no store. **`MemoryManager.clear_all_session_summaries()` returns `True` only when the delete was confirmed**, and never raises; before, it returned a count and hid a failure as `0`.
+
+### Deprecated
+
+- **The long-term memory and review-queue methods of `MemoryStore` and `SQLiteMemoryStore`.** Agentao no longer calls them. They are removed in 0.7.0.
 
 ### Removed
 
+- **SQLite long-term memory** (design `docs/design/file-based-memory.md` §4.4–§4.7). Memories 0.5.x saved stay in `memory.db` and no longer reach the model; `/memory` says so. An import command follows before the 0.6.0 release.
+  - The `save_memory` tool. The model edits the memory files with `write_file` and `replace`. A host that names it in `disable_tools=` or `enabled_tools=` now gets a `ValueError` at construction: remove the name.
+  - Per-turn recall and the `<memory-context>` prompt block, `MemoryRetriever`, `MemoryGuard`, and the crystallizer's memory proposals with their review queue.
+  - `MemoryManager`'s long-term methods (`upsert`, `save_from_tool`, `search`, `filter_by_tag`, `delete`, `clear`, `get_all_entries`, `wipe_all`, …) and its `guard=`. Use `Agentao.clear_memory()` for `wipe_all()`.
+  - `/memory list`, `search`, `tag`, `user`, `project`, `delete`, `status`, `crystallize` and `review`.
+  - `agent.memory_tool` and `agent.memory_retriever`.
 - **`MemoryManager.clear_session()`.** It had no production caller. Use `clear_all_session_summaries()`.
 
 ### Fixed

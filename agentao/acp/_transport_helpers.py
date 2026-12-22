@@ -56,7 +56,6 @@ _TOOL_KIND_MAP: Dict[str, str] = {
     "plan_finalize": "think",
     # session state, delegation and everything without a v1 kind that fits
     "activate_skill": "other",
-    "save_memory": "other",
     "ask_user": "other",
     "todo_write": "other",
     "update_goal": "other",

@@ -28,7 +28,7 @@ request and never written into the transcript.
 │  8. Operational guidelines                   │  ← fixed
 │  9. Available sub-agents                     │  ← fixed list
 │ 10. Available skills catalog                 │  ← changes with the enabled set
-│ 11. <memory-stable> stable memories          │  ← slow-changing
+│ 11. <memory-stable> memory files, summaries  │  ← slow-changing
 │     === the cacheable prefix ends here ===   │
 └──────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────┐
@@ -45,8 +45,7 @@ request and never written into the transcript.
 │   <system-reminder>                          │
 │ 12. Active skills: task, pointer             │  ← changes on activation
 │ 13. Current todos                            │  ← dynamic, per request
-│ 14. <memory-context> dynamic recall          │  ← per turn
-│ 15. Plan-mode prompt (conditional)           │  ← conditional
+│ 14. Plan-mode prompt (conditional)           │  ← conditional
 │   </system-reminder>                         │
 └──────────────────────────────────────────────┘
 ```
@@ -64,9 +63,9 @@ on, so a host on `transport=` — agentao's own CLI included — never had it, a
 it was retired with the kwarg. Its text is in
 `docs/migration/0.4.x-to-0.5.0.md` §7 if you want it in your `AGENTAO.md`.
 
-Blocks 12–15 left the system message in 0.4.26 (stage 0a of
+Blocks 12–14 left the system message in 0.4.26 (stage 0a of
 `docs/design/llm-api-adapters.md` §2.3). They were the reason the "stable"
-prefix was not actually stable: `<memory-context>` is query-specific, so it
+prefix was not actually stable: a per-query memory recall (removed in 0.6.0)
 changed every turn, and since `messages[0]` is the head of the provider's
 cached prefix, that invalidated the cache covering the **whole history** every
 turn. One side effect worth knowing: because the tail is rebuilt per *request*
@@ -81,9 +80,9 @@ catalog entries are already active. The catalog changes only when the enabled
 set does — enable, disable, install, reload — and those already rewrite the
 `activate_skill` tool's `skill_name` enum, so the prefix was being rebuilt on
 those events anyway. It sits ahead of `<memory-stable>` because it changes less
-often: a `save_memory` rebuilds from block 11 on, and the catalog stays cached
+often: an edit to a memory file rebuilds from block 11 on, and the catalog stays cached
 — on a token-prefix cache. With the explicit breakpoints below the system
-message is one cached block, and a `save_memory` re-writes all of it.
+message is one cached block, and such an edit re-writes all of it.
 
 ### The date/time reminder
 
@@ -183,12 +182,12 @@ Need more than 1500 words of guidance? Split into a Skill ([5.2](./2-skills)). F
 
 Good for "cross-project, user-stable" facts:
 
-```python
-# The LLM auto-saves during conversation
-save_memory("user-profile", "Senior Python dev, prefers tabs, UTC+8 Shanghai")
+```markdown
+<!-- ~/.agentao/memory/user.md -->
+- Senior Python dev, prefers tabs, UTC+8 Shanghai
 ```
 
-Injected in the stable block on every subsequent session.
+You can write the file yourself, or let the model add to it during a conversation. It is in the stable block of every later session. Off for a bare `Agentao(...)` without `memory_dir=`; see [5.5](./5-memory#markdown-memory-files).
 
 ## What you can't (and shouldn't) customize
 
@@ -210,8 +209,8 @@ print(agent._build_volatile_tail())   # the request-only tail ("" when empty)
 ```
 
 ⚠️ Both are private; not guaranteed stable. Debug only. `_build_system_prompt()`
-returns the stable half **only** — if you are looking for todos or dynamic
-recall, they are in the tail. A skill's instructions are a `Skill loaded`
+returns the stable half **only** — if you are looking for todos, they are
+in the tail. A skill's instructions are a `Skill loaded`
 message or an `activate_skill` result in `agent.messages`.
 
 In production, log the **character length** as a metric:
@@ -242,12 +241,12 @@ changed since the previous request.
 
 - Mutating `AGENTAO.md` between turns — it is block 1, so this invalidates
   everything.
-- A `save_memory` that lands in `<memory-stable>` (block 11).
+- An edit to a memory file (block 11), within the 4 KB that is shown.
 - Enabling, disabling, installing or reloading a skill (block 10, and the
   `activate_skill` enum in the tools block with it). **Activating** one does
   not.
 - A model or endpoint switch (agentao drops its own token anchor there too).
-- **Not** todos, the active-skills block, recall or the plan prompt: since 0.4.26
+- **Not** todos, the active-skills block or the plan prompt: since 0.4.26
   those live in the request-only tail, *after* the history, so changing them
   costs one uncached tail and nothing else.
 
@@ -368,7 +367,7 @@ AGENTAO.md is a project file — it may land in git, in memory, or in logs. **Ne
 - The instructions are **rebuilt every turn** — never assume they're a static string you can cache.
 - They arrive in **two messages**: a stable system message (blocks 1–11) and a request-only volatile tail (blocks 12–15, one `user` message that never enters the transcript).
 - You own 3 blocks: **`AGENTAO.md`** (project hard rules), **skill bodies** (activated knowledge), **custom Tool descriptions** (when/how to call).
-- The rest — date, working directory, available tools/skills catalog, memory recall, todos, etc. — are runtime-injected and should not be overridden.
+- The rest — date, working directory, available tools/skills catalog, memory, todos, etc. — are runtime-injected and should not be overridden.
 - Keep `AGENTAO.md` short and absolute ("never run X", "always use Y format") — long preambles dilute attention.
 
 → [Part 6 · Security & Production](/en/part-6/)

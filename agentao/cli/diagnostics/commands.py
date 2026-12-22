@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .collectors import (
     _collect_acp_schema,
-    _collect_memory_stores,
+    _collect_memory,
     _collect_mcp,
     _collect_optional_deps,
     _collect_permissions,
@@ -54,7 +54,7 @@ def handle_doctor_subcommand(args) -> None:
     _collect_mcp(_project_root(wd), report)
     _collect_replay(wd, report, settings_data)
     _collect_acp_schema(report)
-    _collect_memory_stores(wd, report)
+    _collect_memory(_project_root(wd), report)
     _collect_plugins(report)
     _collect_optional_deps(report)
 
@@ -80,7 +80,7 @@ def handle_config_validate_subcommand(args) -> None:
     _collect_sandbox(wd, report)
     _collect_mcp(_project_root(wd), report)
     _collect_replay(wd, report, settings_data)
-    _collect_memory_stores(wd, report)
+    _collect_memory(_project_root(wd), report)
 
     if getattr(args, "json_output", False):
         print(json.dumps(report.to_dict(), indent=2))

@@ -20,11 +20,11 @@ Every `Agentao` instance has four independent storage areas — they are **not**
 | Bucket | Lives on | Survives `close()`? | Who owns durability |
 |--------|----------|---------------------|----------------------|
 | **Conversation messages** | `agent.messages` (in-memory list) | ❌ no | Host |
-| **Memory (persistent)** | `.agentao/memory.db` + `~/.agentao/memory.db` (SQLite) | ✅ yes | Agentao |
+| **Long-term memory** | Markdown files under `~/.agentao/memory/` with the factory, under `memory_dir=` with your own root; off for a bare `Agentao(...)` | ✅ yes, when on | Agentao |
 | **Session summaries** | `build_from_environment()`: the project's `~/.agentao/memory/projects/*.sessions.jsonl`. Bare `Agentao(...)`: in memory. An injected `memory_manager=`: its own store | ✅ with the factory; ❌ bare | Agentao |
 | **Skill activation** | `agent.skill_manager.active_skills` (in-memory dict) | ❌ no | Host (re-activate on restore) |
 
-Rule of thumb: **if it lives on SQLite, Agentao handles it; if it lives in a Python list or dict, your host must persist it.**
+Rule of thumb: **if it lives in a memory file, Agentao handles it; if it lives in a Python list or dict, your host must persist it.**
 
 ## 2.4.2 `agent.messages` — the turn-by-turn log
 
@@ -121,15 +121,17 @@ def load_session(session_id: str, db) -> Agentao:
 
 ## 2.4.4 Memory restores itself
 
-You do **not** need to persist memory — Agentao already does.
+You do **not** need to persist memory. With `memory_dir=` (or the factory's default), Agentao reads it back from the files at the next start.
 
 ```python
-agent = Agentao(working_directory=Path("/app/users/alice"))
-# MemoryManager auto-opens /app/users/alice/.agentao/memory.db
-# Persistent memories from previous sessions are loaded automatically.
+agent = Agentao(
+    working_directory=Path("/app/users/alice"),
+    memory_dir=Path("/app/users/alice/memory"),
+)
+# user.md, the project file and earlier sessions' summaries are in the prompt.
 ```
 
-As long as `working_directory` is stable across restarts for the same tenant, memory picks up where it left off. This is why [multi-tenant isolation](/en/part-6/4-multi-tenant-fs) insists on **per-user `working_directory`** — it's what scopes memory too.
+Keep both paths stable across restarts for the same tenant: the project file is named after the project root. For tenants, see [multi-tenant isolation](/en/part-6/4-multi-tenant-fs).
 
 ## 2.4.5 Session summaries — don't manage them
 

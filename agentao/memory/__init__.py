@@ -10,37 +10,21 @@ import-light is asserted by ``tests/test_memory_decoupling.py``.
 """
 
 from .manager import MemoryManager
-from .retriever import MemoryRetriever
-from .crystallizer import MemoryCrystallizer, SkillCrystallizer
+from .crystallizer import SkillCrystallizer
 from .storage import SQLiteMemoryStore
-from .guards import MemoryGuard, SensitiveMemoryError
-from .render import MemoryPromptRenderer
 from .models import (
-    CrystallizationProposal,
     MemoryRecord,
     MemoryReviewItem,
     MemoryWipeResult,
-    MemoryWipeTarget,
-    SaveMemoryRequest,
     SessionSummaryRecord,
-    RecallCandidate,
 )
 
 __all__ = [
     "MemoryManager",
-    "MemoryRetriever",
-    "MemoryCrystallizer",
     "SkillCrystallizer",
     "SQLiteMemoryStore",
-    "MemoryGuard",
-    "SensitiveMemoryError",
-    "MemoryPromptRenderer",
     "MemoryRecord",
     "MemoryReviewItem",
     "MemoryWipeResult",
-    "MemoryWipeTarget",
-    "CrystallizationProposal",
-    "SaveMemoryRequest",
     "SessionSummaryRecord",
-    "RecallCandidate",
 ]

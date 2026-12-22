@@ -513,39 +513,6 @@ class TestReviewQueue:
         assert len(store.list_review_items(status="pending")) == 1
         assert len(store.list_review_items(status="rejected")) == 1
 
-    def test_crystallize_user_messages_refreshes_existing_pending_item(self, tmp_path):
-        """Manager-level: re-running crystallize when the user repeats the
-        same preference folds into the existing pending row, refreshes
-        evidence/source_session, increments occurrences, and raises
-        confidence to ``inferred`` — instead of stacking duplicates."""
-        from tests.support.memory import make_memory_manager
-        mgr = make_memory_manager(tmp_path)
-
-        # First extraction — first session
-        mgr.crystallize_user_messages([{
-            "role": "user",
-            "content": "I prefer dark mode",
-        }])
-        items_v1 = mgr.list_review_items()
-        assert len(items_v1) == 1
-        first_id = items_v1[0].id
-        assert items_v1[0].content == "dark mode"
-        assert items_v1[0].confidence == "auto_summary"
-
-        # User repeats the same preference in a later message (same key,
-        # same captured content, possibly different surrounding context).
-        mgr.crystallize_user_messages([{
-            "role": "user",
-            "content": "Reminder: I prefer dark mode",
-        }])
-        items_v2 = mgr.list_review_items()
-        # Folded into one row, not stacked
-        assert len(items_v2) == 1
-        assert items_v2[0].id == first_id
-        # Counters reflect the second hit
-        assert items_v2[0].occurrences == 2
-        assert items_v2[0].confidence == "inferred"
-
     def test_upsert_refreshes_presentation_fields_on_duplicate(self, tmp_path):
         """Re-hitting the same (scope, key) folds new title/content/tags/type
         into the existing pending row — the reviewer must always see the

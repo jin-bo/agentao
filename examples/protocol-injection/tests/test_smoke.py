@@ -70,21 +70,14 @@ def test_mcp_registry_is_consulted_at_construction(tmp_path: Path) -> None:
     assert handles.agent.mcp_manager is None  # empty dict → no manager
 
 
-def test_memory_store_round_trip_via_save_memory_tool(tmp_path: Path) -> None:
-    """``save_memory`` lands in the injected :class:`MemoryStore`."""
+def test_memory_store_receives_the_session_summary(tmp_path: Path) -> None:
+    """A compaction summary lands in the injected :class:`MemoryStore`."""
     handles = make_agent(tmp_path)
 
-    handles.agent.memory_tool.execute(
-        key="favorite-language",
-        value="Python",
-        tags=["preference"],
-    )
+    handles.agent.memory_manager.save_session_summary("The user prefers Python.")
 
-    rows = handles.memory_store.list_memories(scope="project")
-    assert len(rows) == 1
-    assert rows[0].title == "favorite-language"
-    assert rows[0].content == "Python"
-    assert "preference" in rows[0].tags
+    rows = handles.memory_store.list_session_summaries()
+    assert [r.summary_text for r in rows] == ["The user prefers Python."]
 
 
 def test_protocols_are_byte_for_byte_independent(tmp_path: Path) -> None:

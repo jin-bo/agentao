@@ -13,12 +13,13 @@ All commands start with `/`:
 - `/provider` - List or switch API providers
   - `/provider` - Show current provider and available providers
   - `/provider <NAME>` - Switch to provider (reads XXXX_API_KEY, XXXX_BASE_URL, XXXX_MODEL from env)
-- `/clear` - Save current session, clear conversation + all memories + all session summaries, and start a new one
+- `/clear` - Save current session, clear the conversation and this project's session summaries, and start a new one
+  - Keeps long-term memory; `/memory clear` clears it
   - Resets permission mode to workspace-write
   - `/clear all` - Alias for `/clear` (backward compatible)
   - Any other argument is refused, and nothing is cleared
 - `/new` - Save current session and start a fresh conversation
-  - Preserves long-term memories and earlier session summaries (both still reach the prompt); resets permission mode to workspace-write
+  - Preserves long-term memory and earlier session summaries (both still reach the prompt); resets permission mode to workspace-write
 - Both: background agents keep running but no longer report into the conversation — check `/agents --all` once they finish
 - `/status` - Show conversation status
 - `/diff` - Show the repo's staged changes, unstaged changes and untracked files (read-only, no model turn; long output is cut and says so)
@@ -68,17 +69,9 @@ All commands start with `/`:
   - `/crystallize clear` - Clear the current pending draft
   - `/crystallize create [name]` - Save the draft to .agentao/skills/<name>/ (asks: global or project; overwrites a skill of that name) and reload
   - Recommended flow: `suggest` -> `feedback <text>` (repeatable) -> `refine` -> `create [name]`
-- `/memory [subcommand] [arg]` - Manage saved memories
-  - `/memory` or `/memory list` - Show all saved memories (with tag summary)
-  - `/memory search <query>` - Search memories by keyword (key, value, tags)
-  - `/memory tag <tag>` - Filter memories by tag
-  - `/memory delete <key>` - Delete a specific memory
-  - `/memory clear` - Clear all memories (requires confirmation)
-  - `/memory user` / `/memory project` - Show one memory scope
-  - `/memory session` - Show recent session summaries
-  - `/memory status` - Show memory diagnostics
-  - `/memory crystallize` - Extract review candidates from this session
-  - `/memory review [approve|reject <id>]` - Review crystallized memory candidates
+- `/memory` - Show the memory files: paths, sizes and contents
+  - `/memory session` - Show this session's recent summaries
+  - `/memory clear` - Empty the memory files and delete this project's session summaries (requires confirmation)
 - `/context` - Show context window token usage and limit
   - `/context limit <n>` - Set max context tokens (default: 256,000)
 - `/compact` - Summarize older history now into a compact block (manual compaction; takes no arguments)
@@ -149,7 +142,6 @@ The agent has access to the following tools:
 - `run_shell_command` - Execute shell commands
 - `web_fetch` - Fetch web content
 - `web_search` - Search the web
-- `save_memory` - Save important information
 - `activate_skill` - Activate skills
 - `ask_user` - Ask the user for clarification
 - `todo_write` - Track current task state

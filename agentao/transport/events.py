@@ -51,8 +51,8 @@ class EventType(str, Enum):
     # Step 6 — runtime state changes
     SKILL_ACTIVATED         = "skill_activated"
     SKILL_DEACTIVATED       = "skill_deactivated"
-    MEMORY_WRITE            = "memory_write"
-    MEMORY_DELETE           = "memory_delete"
+    MEMORY_WRITE            = "memory_write"   # not emitted since 0.6.0
+    MEMORY_DELETE           = "memory_delete"  # not emitted since 0.6.0
     MEMORY_CLEARED          = "memory_cleared"
     MODEL_CHANGED           = "model_changed"
     PERMISSION_MODE_CHANGED = "permission_mode_changed"

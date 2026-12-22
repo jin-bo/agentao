@@ -3,25 +3,8 @@
 from __future__ import annotations
 
 from prompt_toolkit.completion import Completer, Completion
-from rich.markup import escape as markup_escape
 
-from ._globals import _TOOL_SUMMARY_KEYS, console, logger
-
-
-# What a memory wipe cannot promise while background sub-agents are running:
-# a running sub-agent's ``save_memory`` writes through the *parent's* memory
-# manager (#260), so the wipe is true when it runs and not for as long as
-# those agents live. Shared by both wipe surfaces — ``/clear``
-# (``commands/reset.py``) and ``/memory clear`` (``commands_ext/memory.py``) —
-# because they perform the identical ``wipe_all_memories`` and so carry the
-# identical exposure; only ``/clear`` used to say so. Session summaries are
-# deliberately not in the sentence: a sub-agent's compaction writes to a
-# transient store of its own (#234), so a long-term memory is the only thing
-# that can come back. Each caller supplies its own lead-in naming the count.
-MEMORY_WIPE_RACE_NOTE = (
-    "can still save a long-term memory: the wipe holds as of now, not for "
-    "as long as they run."
-)
+from ._globals import _TOOL_SUMMARY_KEYS, console
 
 
 def project_config_root(agent):
@@ -48,7 +31,7 @@ def refuse_arguments(args: str, notice: str, *, allowed: tuple[str, ...] = ()) -
     """Print ``notice`` and return True when ``args`` is not blank (#574).
 
     For commands that take no arguments. They used to drop any they were
-    given, so ``/clear just the conversation`` still wiped every memory.
+    given, so ``/clear just the conversation`` still cleared everything.
     Each handler calls this first, before it reads or changes any state:
     tests and other entry points call the handler directly, so a check in
     the dispatch table alone would miss them.
@@ -60,70 +43,6 @@ def refuse_arguments(args: str, notice: str, *, allowed: tuple[str, ...] = ()) -
         return False
     console.print(f"\n[warning]{notice}[/warning]\n")
     return True
-
-
-# What the CLI reports when it could not get a usable answer out of the
-# memory manager at all. Both parts, because nothing was confirmed cleared —
-# the same fail-closed reading ``MemoryWipeResult`` gives a store it cannot
-# read back.
-_NOTHING_CONFIRMED = ("memories", "session summaries")
-
-
-def wipe_all_memories(mgr) -> tuple[int, int, list[str]]:
-    """The hard memory reset that ``/clear`` and ``/memory clear`` share.
-
-    A thin call to ``MemoryManager.wipe_all()``, which is where the operation
-    lives (#235) so an embedded host performs the same wipe and reads the
-    same documented result. This function only flattens that result for the
-    two commands; it is deliberately **not** a second implementation of the
-    wipe.
-
-    **The check is on the result, not on the attribute.** ``hasattr`` alone
-    would be fail-*open*: an object that merely answers ``wipe_all`` — a
-    ``MagicMock`` in a test, a host object whose ``wipe_all`` means something
-    else — would hand back an empty ``not_cleared`` that both commands print
-    as success, with nothing cleared. So the three fields are type-checked
-    before they are trusted.
-
-    Returns ``(memories_cleared, summaries_cleared, not_cleared)``, where
-    ``not_cleared`` names each part still in place. Neither return count can
-    say that on its own: ``clear_all_session_summaries`` answers 0 both for
-    "nothing to delete" and "the delete failed", so the summaries are
-    checked by reading the store back.
-
-    A manager with no ``wipe_all``, one whose ``wipe_all`` raises, and one
-    that answers with something else all come back as **both parts not
-    cleared**. The CLI's factory contract requires *a* ``memory_manager``
-    attribute (``app.py::_REQUIRED_AGENT_ATTRS``), not a ``MemoryManager``,
-    and such an object cannot be wiped here — reporting that is the honest
-    answer, and every other ``/memory`` subcommand already calls
-    ``MemoryManager``-only methods with no fallback at all. ``agentao.log``
-    carries the reason.
-
-    Never raises. ``/clear`` calls this mid-reset; a raise there abandons the
-    reset after the history is gone but before the permission mode is
-    restored.
-    """
-    try:
-        result = mgr.wipe_all()
-        memories = result.memories_cleared
-        summaries = result.summaries_cleared
-        parts = result.not_cleared
-        if (
-            isinstance(memories, int)
-            and isinstance(summaries, int)
-            and isinstance(parts, (list, tuple))
-            and all(isinstance(part, str) for part in parts)
-        ):
-            return memories, summaries, list(parts)
-        logger.warning(
-            "memory_manager.wipe_all returned %s, which is not a "
-            "MemoryWipeResult; reporting the wipe as unconfirmed",
-            type(result).__name__,
-        )
-    except Exception:
-        logger.warning("memory_manager.wipe_all failed", exc_info=True)
-    return 0, 0, list(_NOTHING_CONFIRMED)
 
 
 def _tool_args_summary(tool_name: str, args: dict) -> str:
@@ -162,9 +81,7 @@ _SLASH_COMMANDS = [
     '/image', '/image clear',
     '/mcp', '/mcp add', '/mcp list', '/mcp reconnect', '/mcp remove', '/mcp verbose',
     '/markdown',
-    '/memory', '/memory clear', '/memory delete', '/memory list',
-    '/memory project', '/memory search', '/memory session', '/memory status',
-    '/memory tag', '/memory user', '/mode', '/model', '/permission', '/provider', '/quit',
+    '/memory', '/memory clear', '/memory session', '/mode', '/model', '/permission', '/provider', '/quit',
     '/sandbox', '/sandbox off', '/sandbox on', '/sandbox profile',
     '/sandbox profiles', '/sandbox status',
     '/sessions', '/sessions clone', '/sessions delete', '/sessions delete all', '/sessions list', '/sessions rename', '/sessions resume',
@@ -201,9 +118,6 @@ _SLASH_COMMAND_HINTS = {
     '/mode': '[read-only|workspace-write|full-access]',
     '/model': '<model-name>',
     '/provider': '<provider-name>',
-    '/memory search': '<keyword>',
-    '/memory delete': '<key>',
-    '/memory tag': '<tag>',
     '/skills activate': '<skill-name>',
     '/skills deactivate': '<skill-name>',
     '/skills enable': '<skill-name>',
@@ -287,37 +201,3 @@ class _SlashCompleter(Completer):
                 text=cmd + suffix,
                 start_position=-len(text_before),
             )
-
-
-def _display_layered_entries(entries, header: str, console_=None) -> None:
-    """Display MemoryRecord list in a readable format.
-
-    The parameter is named ``console_``, not ``console``: the plain name
-    would shadow the module-level import above (F402/F811), and the
-    sibling renderers in ``replay_render/`` already solved the identical
-    collision the same way. Deleting the parameter outright would work
-    for the linter too, but it would also delete the injection point —
-    a host or test that swaps ``console`` on the *calling* module to
-    capture ``/memory user`` output would get the chrome and lose the
-    entries themselves. Defaults to the ``_globals`` singleton so
-    existing two-argument callers are unaffected.
-
-    Entry titles and contents are LLM-written and routinely contain
-    brackets (paths, quoted tags), so they are escaped before hitting
-    rich's markup parser — an unescaped ``[/...]`` aborts the whole
-    listing with ``MarkupError`` partway through.
-    """
-    out = console if console_ is None else console_
-    if not entries:
-        out.print(f"\n[warning]{markup_escape(header)}: no entries.[/warning]\n")
-        return
-    out.print(f"\n[info]{markup_escape(header)} ({len(entries)} total):[/info]\n")
-    for e in entries:
-        excerpt = e.content[:120] + "..." if len(e.content) > 120 else e.content
-        out.print(
-            f"  [dim]{markup_escape(str(e.id))}[/dim] • "
-            f"[cyan]{markup_escape(e.title)}[/cyan]: {markup_escape(excerpt)}"
-        )
-        if e.tags:
-            out.print(f"    Tags: {markup_escape(', '.join(e.tags))}")
-    out.print()

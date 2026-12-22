@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional
 
 from agentao.capabilities import MemoryStore  # re-export
-from agentao.memory import MemoryManager, SaveMemoryRequest
+from agentao.memory import MemoryManager
 from agentao.memory.models import (
     MemoryRecord,
     MemoryReviewItem,
@@ -242,58 +242,6 @@ def _assert_protocol_compatible(store: InMemoryMemoryStore) -> MemoryStore:
 # ---------------------------------------------------------------------------
 
 
-def _save(mgr: MemoryManager, key: str, value: str = "v", scope: Optional[str] = None) -> None:
-    mgr.upsert(SaveMemoryRequest(key=key, value=value, tags=[], scope=scope))
-
-
-def test_manager_routes_writes_to_injected_store():
-    """``MemoryManager.upsert`` calls ``store.upsert_memory`` exactly once."""
-    fake = InMemoryMemoryStore()
-    mgr = MemoryManager(project_store=fake)
-    _save(mgr, "alpha", "first")
-    upserts = [c for c in fake.calls if c.startswith("upsert_memory:")]
-    assert len(upserts) == 1
-    assert "alpha" in upserts[0]
-
-
-def test_manager_with_no_user_store_downgrades_user_scope():
-    """``user_store=None`` plus an explicit ``scope='user'`` write must
-    land in the project store (manager.py:120)."""
-    fake = InMemoryMemoryStore()
-    mgr = MemoryManager(project_store=fake)
-    _save(mgr, "user_pref", "value", scope="user")
-    project_entries = mgr.get_all_entries(scope="project")
-    assert any(e.title == "user_pref" for e in project_entries)
-    assert mgr.get_all_entries(scope="user") == []
-
-
-def test_manager_search_unions_project_and_user_stores():
-    """``search`` over both stores returns union when both are present."""
-    project = InMemoryMemoryStore()
-    user = InMemoryMemoryStore()
-    mgr = MemoryManager(project_store=project, user_store=user)
-    _save(mgr, "shared_topic_proj", "alpha")
-    _save(mgr, "shared_topic_user", "beta", scope="user")
-    results = mgr.search("shared_topic")
-    titles = {r.title for r in results}
-    assert "shared_topic_proj" in titles
-    assert "shared_topic_user" in titles
-
-
-def test_manager_filter_by_tag_unions_both_stores():
-    project = InMemoryMemoryStore()
-    user = InMemoryMemoryStore()
-    mgr = MemoryManager(project_store=project, user_store=user)
-    mgr.upsert(SaveMemoryRequest(key="proj_a", value="v", tags=["important"]))
-    mgr.upsert(
-        SaveMemoryRequest(key="user_b", value="v", tags=["important"], scope="user")
-    )
-    results = mgr.filter_by_tag("important")
-    titles = {r.title for r in results}
-    assert "proj_a" in titles
-    assert "user_b" in titles
-
-
 def test_manager_session_summary_cycle():
     """save → list → clear round-trips through the fake."""
     fake = InMemoryMemoryStore()
@@ -302,39 +250,8 @@ def test_manager_session_summary_cycle():
     mgr.save_session_summary("second.", tokens_before=15, messages_summarized=3)
     summaries = mgr.get_recent_session_summaries(limit=10)
     assert {s.summary_text for s in summaries} == {"first.", "second."}
-    cleared = mgr.clear_all_session_summaries()
-    assert cleared == 2
+    assert mgr.clear_all_session_summaries() is True
     assert mgr.get_recent_session_summaries() == []
-
-
-def test_manager_review_queue_promote_cycle():
-    """A review item routed via the manager promotes correctly."""
-    fake = InMemoryMemoryStore()
-    mgr = MemoryManager(project_store=fake)
-
-    item = MemoryReviewItem(
-        id="rev1",
-        scope="project",
-        type="preference",
-        key_normalized="dark_mode",
-        title="dark mode",
-        content="Likes dark mode.",
-        tags=["preference"],
-        evidence="user message",
-        source_session="sess1",
-        occurrences=1,
-        confidence="auto_summary",
-        status="pending",
-        created_at="2026-04-29T00:00:00",
-        updated_at="2026-04-29T00:00:00",
-    )
-    fake.upsert_review_item(item)
-
-    promoted = mgr.approve_review_item("rev1")
-    assert promoted is not None
-    assert promoted.key_normalized == "dark_mode"
-    # Status flipped via the same store
-    assert fake.get_review_item("rev1").status == "approved"
 
 
 def test_manager_does_not_open_any_sqlite_db(monkeypatch):
@@ -351,9 +268,8 @@ def test_manager_does_not_open_any_sqlite_db(monkeypatch):
 
     fake = InMemoryMemoryStore()
     mgr = MemoryManager(project_store=fake)
-    _save(mgr, "alpha", "first")
-    mgr.search("alpha")
-    mgr.delete_by_title("alpha")
-    mgr.clear()
+    mgr.save_session_summary("first.")
+    mgr.get_cross_session_tail()
+    mgr.clear_all_session_summaries()
 
     assert seen == [], f"Manager unexpectedly opened SQLite: {seen}"

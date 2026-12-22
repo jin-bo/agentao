@@ -339,14 +339,14 @@ agentao doctor
 agentao doctor --json
 ```
 
-把 harness 已经能给出的所有健康信号汇总到一份报告里：`.env` 的 provider 检查（只看 API key **是否存在**，绝不输出 key 值）、你的项目设置（`~/.agentao/project_settings.json`；项目的 `.agentao/settings.json` 会被指出为已忽略）、permissions、MCP、replay 配置、ACP schema 导出状态、项目 + 用户 memory store、插件诊断、可选依赖探测。`--json` 是给 CI / 宿主用的契约面，人类可读输出是终端默认。
+把 harness 已经能给出的所有健康信号汇总到一份报告里：`.env` 的 provider 检查（只看 API key **是否存在**，绝不输出 key 值）、你的项目设置（`~/.agentao/project_settings.json`；项目的 `.agentao/settings.json` 会被指出为已忽略）、permissions、MCP、replay 配置、ACP schema 导出状态、记忆文件、插件诊断、可选依赖探测。`--json` 是给 CI / 宿主用的契约面，人类可读输出是终端默认。
 
 输出契约：
 
 - `{"ok": bool, "sections": {...}, "findings": [...]}`
 - `ok` 为 `false` 当且仅当至少一条 finding 的 `"level": "error"`，此时退出码为 **1**。Warning（例如刚 clone 时的 "API key not set"）保持 `ok=true`、退出 **0**，不会误绊 CI。
 - 每条 finding 含 `level`（`info` / `warning` / `error`）、`area`（所属 section）、可读 `message`、`source`（路径或环境变量标签）。
-- Doctor 是**只读**的：不会建 memory DB、不会改文件。探测一个不存在的 `memory.db` 会报 `"absent"`，绝不顺手把空文件创出来。
+- Doctor 是**只读**的：不创建目录，也不创建文件。关于记忆，它报告两个 Markdown 文件和本项目的摘要文件（路径、大小、是否为符号链接）以及目录权限；不打印其中内容，也不打开任何数据库。
 - 未知 flag 退出码 **2**（与 `agentao run` 一致）—— 一旦 CI 写错（如 `--jsno`）会立即报错，不会用错误参数静默 exit 0。
 
 ## `agentao config validate` —— 显式配置校验

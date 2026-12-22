@@ -59,7 +59,7 @@ def _cm(chat) -> ContextManager:
     llm.model = "test-model"
     llm.chat = chat
     memory = Mock()
-    return ContextManager(llm, Mock(), max_tokens=200_000, memory_manager=memory)
+    return ContextManager(llm, max_tokens=200_000, memory_manager=memory)
 
 
 # -- ContextManager: the summarizer and the two reads ---------------------------
@@ -104,7 +104,6 @@ def test_a_cancel_that_ends_a_retry_wait_is_not_a_summarizer_failure():
     assert cm.last_compaction_failure is None
     assert history == before
     cm.memory_manager.save_session_summary.assert_not_called()
-    cm.memory_manager.crystallize_user_messages.assert_not_called()
 
 
 def test_a_summary_that_arrives_after_the_cancel_is_not_committed():

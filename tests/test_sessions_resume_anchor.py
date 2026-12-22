@@ -23,7 +23,7 @@ def _make_mock_llm():
 def test_resume_session_invalidates_token_anchor(monkeypatch):
     from agentao.cli.commands import sessions as sess_mod
 
-    cm = ContextManager(_make_mock_llm(), Mock(), max_tokens=1_000)
+    cm = ContextManager(_make_mock_llm(), max_tokens=1_000)
     # Stale anchor from a prior conversation in this process.
     cm.record_api_usage(600, message_count=3)
     assert cm._last_api_prompt_tokens == 600

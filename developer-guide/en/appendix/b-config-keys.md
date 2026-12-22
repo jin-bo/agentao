@@ -51,7 +51,7 @@ On-disk JSON layering varies by surface:
 - **`sandbox.json`** — **user-scope only**. A `<cwd>/.agentao/sandbox.json` is ignored with a warning (a checked-in or agent-written `{"enabled": false}` would switch the sandbox off).
 - **`mcp.json`** — both files are loaded; user wins on name collision and the project entry is **add-only** (it may declare new server names but cannot override a user-scope name; collisions warn and skip).
 - **`permissions.json`** — **user-scope only**. A `<cwd>/.agentao/permissions.json` is intentionally not loaded (a checked-in `{"tool": "*", "action": "allow"}` would defeat the user policy on first match). Mode preset rules run last (or first in `full-access` / `plan`, where they cannot be overridden).
-- **`memory.db`** — project and user stores are read **independently**; both are visible to the prompt renderer. Project does not override user.
+- **Memory files**: `user.md` and the project file are both shown to the model; the project file does not override `user.md`.
 - **`acp.json`, `skills_config.json`, `AGENTAO.md`** — project-only; no merge.
 - **Project settings** — **user-side only**, in `~/.agentao/project_settings.json`, one entry per project. A `<cwd>/.agentao/settings.json` is never read (a checked-in `{"mode": "full-access"}` would start the CLI in full access).
 
@@ -68,7 +68,7 @@ JSON config files live in an `.agentao/` directory (project at `<working_directo
 | `project_settings.json` | user only, per project *(a project `settings.json` is ignored)* | [B.3.5](#b-3-5-settings-json) | Persisted permission mode, builtin-agents flag, background wake, `/goal` defaults, replay block |
 | `skills_config.json` | project only | [5.2](/en/part-5/2-skills) | Disabled-skills list (managed via `/skills disable`) |
 | `AGENTAO.md` (else `AGENTS.md`) | project only | [5.6](/en/part-5/6-system-prompt) | Project-specific instructions, prepended to system prompt; `AGENTS.md` is read only when `AGENTAO.md` is absent |
-| `memory.db` | project + user | [5.5](/en/part-5/5-memory) | SQLite-backed persistent memory (not JSON; listed for completeness) |
+| `memory/*.md`, `memory/projects/` | user (`~/.agentao/memory/`) | [5.5](/en/part-5/5-memory) | Long-term memory files and session summaries (not JSON config; listed for completeness) |
 
 ### B.3.1 `mcp.json`
 

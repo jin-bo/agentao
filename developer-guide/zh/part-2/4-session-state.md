@@ -20,11 +20,11 @@
 | 桶 | 存放位置 | `close()` 后还在吗？ | 谁负责落盘 |
 |----|---------|--------------------|-----------|
 | **对话消息** | `agent.messages`（内存列表） | ❌ 否 | 宿主 |
-| **记忆（持久化）** | `.agentao/memory.db` + `~/.agentao/memory.db`（SQLite） | ✅ 是 | Agentao |
+| **长期记忆** | Markdown 文件：工厂默认在 `~/.agentao/memory/`，或你传的 `memory_dir=`。裸 `Agentao(...)` 关闭 | ✅ 开启时是 | Agentao |
 | **会话摘要** | `build_from_environment()`：本项目的 `~/.agentao/memory/projects/*.sessions.jsonl`；直接 `Agentao(...)`：内存；注入 `memory_manager=`：它自己的存储 | ✅ 工厂构造时是；❌ 直接构造时否 | Agentao |
 | **技能激活状态** | `agent.skill_manager.active_skills`（内存字典） | ❌ 否 | 宿主（恢复时需重激活） |
 
-一句话：**落在 SQLite 的 Agentao 会管；落在 Python 列表/字典的要你自己管。**
+一句话：**落在 Agentao 自己写的文件里的，Agentao 会管；落在 Python 列表/字典的要你自己管。**
 
 ## 2.4.2 `agent.messages` — 逐轮对话流水
 
@@ -120,15 +120,17 @@ def load_session(session_id: str, db) -> Agentao:
 
 ## 2.4.4 记忆会自愈
 
-你**不需要**手动持久化记忆——Agentao 已经在做了。
+你**不需要**手动持久化记忆。传了 `memory_dir=`（或用工厂的默认值）时，Agentao 下次启动会从文件里读回来。
 
 ```python
-agent = Agentao(working_directory=Path("/app/users/alice"))
-# MemoryManager 会自动打开 /app/users/alice/.agentao/memory.db
-# 上次会话的持久化记忆自动加载。
+agent = Agentao(
+    working_directory=Path("/app/users/alice"),
+    memory_dir=Path("/app/users/alice/memory"),
+)
+# user.md、项目文件和以往会话的摘要都在提示词里。
 ```
 
-只要同一租户跨重启使用同一个 `working_directory`，记忆就能接上。这也是为什么[多租户隔离](/zh/part-6/4-multi-tenant-fs)强调**每用户一个 `working_directory`**——它同时决定了记忆的作用域。
+同一租户跨重启时，两个路径都要保持不变：项目文件的名字来自项目根目录。多租户见[多租户隔离](/zh/part-6/4-multi-tenant-fs)。
 
 ## 2.4.5 会话摘要 — 别动它
 

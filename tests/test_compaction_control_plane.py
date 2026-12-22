@@ -35,7 +35,7 @@ def _make_cm():
     llm = Mock()
     llm.logger = Mock()
     llm.model = "test-model"
-    return ContextManager(llm, Mock(), max_tokens=200_000)
+    return ContextManager(llm, max_tokens=200_000)
 
 
 def _history(n=12):

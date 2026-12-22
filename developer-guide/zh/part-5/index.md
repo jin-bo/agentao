@@ -7,7 +7,7 @@
 - **`requires_confirmation`** — Tool 标志位 → 副作用调用触发 `ask_confirmation` UI · [§5.1](/zh/part-5/1-custom-tools)、[§5.4](/zh/part-5/4-permissions)
 - **PermissionEngine** — Tier 0 硬护栏 + 预设 + 自定义规则；规则化防线 · [§5.4](/zh/part-5/4-permissions)、[G.5](/zh/appendix/g-glossary#g-5-安全术语)
 - **Skill（技能）** — `SKILL.md` + YAML frontmatter，从 `skills/` 自动发现；LLM 侧指令 · [§5.2](/zh/part-5/2-skills)、[G.2](/zh/appendix/g-glossary#g-2-扩展点)
-- **MemoryManager** — SQLite 后端，双作用域（`project` + `user`）的持久化 + 会话记忆 · [§5.5](/zh/part-5/5-memory)、[G.1](/zh/appendix/g-glossary#g-1-核心概念)
+- **记忆** — 模型编辑的两个 Markdown 文件（用户 + 项目），以及会话摘要 · [§5.5](/zh/part-5/5-memory)、[G.1](/zh/appendix/g-glossary#g-1-核心概念)
 - **Plugin Hook** — `hooks.json` 规则，对齐 Claude Code；在生命周期点拦截 / 注入 / 续轮 · [§5.7](/zh/part-5/7-plugin-hooks)
 :::
 

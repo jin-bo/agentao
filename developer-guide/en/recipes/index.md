@@ -56,7 +56,7 @@
 
 ### …keep memory tenant-isolated
 
-→ **[5.5 Memory System](/en/part-5/5-memory)** for scopes (project + user) and graceful degradation. **[6.4 Multi-Tenant & Filesystem](/en/part-6/4-multi-tenant-fs)** for the cross-tenant pitfalls. Either disable user-scope or key entries by `tenant_id+user_id`.
+→ **[5.5 Memory System](/en/part-5/5-memory)** for where memory lives. **[6.4 Multi-Tenant & Filesystem](/en/part-6/4-multi-tenant-fs)** for the cross-tenant pitfalls. Inject a `memory_manager=` or a `memory_dir=` per tenant.
 
 ### …deploy via Docker without bloating runtime
 

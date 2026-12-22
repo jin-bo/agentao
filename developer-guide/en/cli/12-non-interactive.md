@@ -339,14 +339,14 @@ agentao doctor
 agentao doctor --json
 ```
 
-Aggregates every health signal the harness already produces — `.env` provider check (API-key *presence*, never the value), your project settings (`~/.agentao/project_settings.json`; a project `.agentao/settings.json` is named as ignored), permissions, MCP, replay config, ACP schema export, project + user memory stores, plugin diagnostics, and optional-dep probes — into one report. `--json` is the contract surface for CI / hosts; the human-readable default is for terminal use.
+Aggregates every health signal the harness already produces — `.env` provider check (API-key *presence*, never the value), your project settings (`~/.agentao/project_settings.json`; a project `.agentao/settings.json` is named as ignored), permissions, MCP, replay config, ACP schema export, the memory files, plugin diagnostics, and optional-dep probes — into one report. `--json` is the contract surface for CI / hosts; the human-readable default is for terminal use.
 
 Output contract:
 
 - `{"ok": bool, "sections": {...}, "findings": [...]}`
 - `ok` is `false` iff at least one finding has `"level": "error"`; in that case the command exits **1**. Warnings (e.g. "API key not set" on a fresh clone) keep `ok=true` and exit **0** so they don't trip CI.
 - Findings carry `level` (`info` / `warning` / `error`), `area` (the section the issue belongs to), a human message, and `source` (path or env-var label).
-- Doctor is **read-only**: it never creates a memory DB or mutates files. Probing an absent `memory.db` reports `"absent"` without bootstrapping the file.
+- Doctor is **read-only**: it creates no directory and no file. For memory it reports the two Markdown files and the project's summary file (path, size, whether it is a symlink) and the directory modes. It prints none of their content and opens no database.
 - Unknown flags fail with exit **2** (like `agentao run`), so a CI typo (`--jsno`) surfaces instead of exiting 0 against the wrong invocation.
 
 ## `agentao config validate` — explicit config check

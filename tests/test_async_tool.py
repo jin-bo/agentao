@@ -303,11 +303,10 @@ def test_existing_sync_tool_subclass_unchanged():
         EditTool,
         FindFilesTool,
         ReadFileTool,
-        SaveMemoryTool,
         ShellTool,
     )
 
-    samples = [ReadFileTool(), EditTool(), FindFilesTool(), ShellTool(), SaveMemoryTool(memory_manager=Mock())]
+    samples = [ReadFileTool(), EditTool(), FindFilesTool(), ShellTool()]
     for t in samples:
         # Every helper must still be callable.
         assert callable(getattr(t, "_get_fs"))

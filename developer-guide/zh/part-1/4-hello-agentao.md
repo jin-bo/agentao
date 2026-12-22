@@ -16,7 +16,7 @@
 pip install 'agentao>=0.5.0'
 ```
 
-`pip install agentao` 只装嵌入核心。`[web]` / `[cli]` / `[i18n]` 等 extras 按需后加，见 [1.5 运行环境](./5-requirements)。
+`pip install agentao` 只装嵌入核心。`[web]` / `[cli]` 等 extras 按需后加，见 [1.5 运行环境](./5-requirements)。
 
 ## 第 2 步 · 配置凭据（1 分钟）
 

@@ -5,12 +5,12 @@ the turn. They used to return before the shared step, so they skipped both
 halves of it:
 
 - the cancel check — a batch cancelled by the user ended as a success;
-- the skill/memory events — a ``save_memory`` in the batch took effect, but
-  ``MEMORY_WRITE`` never fired.
+- the skill events — an ``activate_skill`` in the batch took effect, but
+  ``SKILL_ACTIVATED`` never fired.
 
 Decision: a cancel wins over every ending, including an answer that
 ``complete_task`` already produced. The events still fire first, because the
-writes they report already happened.
+activations they report already happened.
 """
 
 from __future__ import annotations
@@ -66,26 +66,6 @@ def test_a_cancel_during_the_batch_wins_over_the_ending(tmp_path, monkeypatch, e
 
 
 @pytest.mark.parametrize("ending", ENDINGS)
-def test_a_memory_write_in_the_batch_is_emitted(tmp_path, monkeypatch, ending):
-    calls = []
-    agent, runner = _agent_and_runner(tmp_path, monkeypatch, calls)
-    doom = _set_ending(agent, ending)
-    seen = _events(agent, monkeypatch)
-
-    def execute(tool_calls, cancellation_token=None, **_kw):
-        agent.memory_manager.write_version = 1   # save_memory ran in this batch
-        return doom, []
-
-    agent.tool_runner.execute.side_effect = execute
-
-    runner.run("hi", max_iterations=10, token=CancellationToken())
-
-    writes = [e for e in seen if e.type == EventType.MEMORY_WRITE]
-    assert len(writes) == 1
-    assert calls and calls[0]["turn_end_reason"] in {"hook_stop", "final_response", "doom_loop"}
-
-
-@pytest.mark.parametrize("ending", ENDINGS)
 def test_a_skill_activated_in_the_batch_is_emitted(tmp_path, monkeypatch, ending):
     calls = []
     agent, runner = _agent_and_runner(tmp_path, monkeypatch, calls)
@@ -104,8 +84,8 @@ def test_a_skill_activated_in_the_batch_is_emitted(tmp_path, monkeypatch, ending
     assert [e.data["skill"] for e in activated] == ["web-research"]
 
 
-def test_a_cancelled_batch_still_reports_its_memory_write(tmp_path, monkeypatch):
-    """The write already happened, so its event fires before the cancel raises."""
+def test_a_cancelled_batch_still_reports_its_activated_skill(tmp_path, monkeypatch):
+    """The activation already happened, so its event fires before the cancel raises."""
     calls = []
     agent, runner = _agent_and_runner(tmp_path, monkeypatch, calls)
     _set_ending(agent, "complete_task")
@@ -113,7 +93,7 @@ def test_a_cancelled_batch_still_reports_its_memory_write(tmp_path, monkeypatch)
     token = CancellationToken()
 
     def execute(tool_calls, cancellation_token=None, **_kw):
-        agent.memory_manager.write_version = 1
+        agent.skill_manager.get_active_skills.return_value = {"web-research": object()}
         token.cancel("user pressed Ctrl+C")
         return False, []
 
@@ -122,20 +102,19 @@ def test_a_cancelled_batch_still_reports_its_memory_write(tmp_path, monkeypatch)
     with pytest.raises(AgentCancelledError):
         runner.run("hi", max_iterations=10, token=token)
 
-    assert [e.type for e in seen].count(EventType.MEMORY_WRITE) == 1
+    assert [e.type for e in seen].count(EventType.SKILL_ACTIVATED) == 1
 
 
-def test_a_stop_hook_continue_does_not_emit_the_same_write_twice(tmp_path, monkeypatch):
+def test_a_stop_hook_continue_does_not_emit_the_same_activation_twice(tmp_path, monkeypatch):
     """After a forced continue the loop starts from the refreshed bookkeeping."""
     calls = []
     agent, runner = _agent_and_runner(tmp_path, monkeypatch, calls)
     seen = _events(agent, monkeypatch)
-    batches = iter([("complete_task", 1), ("complete_task", 1)])
+    batches = iter(["complete_task", "complete_task"])
 
     def execute(tool_calls, cancellation_token=None, **_kw):
-        ending, version = next(batches)
-        _set_ending(agent, ending)
-        agent.memory_manager.write_version = version
+        _set_ending(agent, next(batches))
+        agent.skill_manager.get_active_skills.return_value = {"web-research": object()}
         return False, []
 
     agent.tool_runner.execute.side_effect = execute
@@ -153,4 +132,4 @@ def test_a_stop_hook_continue_does_not_emit_the_same_write_twice(tmp_path, monke
     runner.run("hi", max_iterations=10, token=CancellationToken())
 
     assert calls == ["final_response", "final_response"]
-    assert [e.type for e in seen].count(EventType.MEMORY_WRITE) == 1
+    assert [e.type for e in seen].count(EventType.SKILL_ACTIVATED) == 1

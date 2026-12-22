@@ -13,7 +13,7 @@ If you've read [4.2 AgentEvent](./2-agent-events) and the `:::warning` told you 
 
 You're shipping a multi-tenant SaaS. Every action the agent takes has to produce an audit row: tenant, user, tool name, args, was it approved, did it succeed.
 
-You build it on top of `AgentEvent` (Part 4.2), it works, you ship. Three months later the next Agentao minor lands. `EventType.MEMORY_WRITE` got renamed. Two `data` fields moved. Your audit pipeline silently misses rows for a week before someone notices the ETL count diverging.
+You build it on top of `AgentEvent` (Part 4.2), it works, you ship. Three months later the next Agentao minor lands. `EventType.TOOL_COMPLETE` got renamed. Two `data` fields moved. Your audit pipeline silently misses rows for a week before someone notices the ETL count diverging.
 
 This is the **churn problem**. `AgentEvent` is the runtime's internal event bus — it powers the CLI, debug UI, and replay machinery, all of which need rich detail and can absorb churn release-by-release. **A production host can't.**
 

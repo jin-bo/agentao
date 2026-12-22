@@ -245,7 +245,7 @@ def test_a_compaction_hooks_notice_reaches_the_terminal(printed, monkeypatch):
     llm = Mock()
     llm.logger = Mock()
     llm.model = "test-model"
-    cm = ContextManager(llm, Mock(), max_tokens=200_000)
+    cm = ContextManager(llm, max_tokens=200_000)
     messages = [{"role": "user", "content": "x" * 400}]
     cm._run_compaction = lambda m, **kw: CompactionOutcome(
         status="success", trigger="manual", kind="full", reason="manual_cli",
