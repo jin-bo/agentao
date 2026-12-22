@@ -929,8 +929,15 @@ class MemoryManager:
             cross = [s for s in all_recent if s.session_id != self._session_id]
             if not cross:
                 return ""
-            # newest first from the store; take up to 3, reverse to chronological for display
-            texts = [s.summary_text for s in cross[:3]]
+            # newest first from the store; take up to 3, reverse to chronological for display.
+            # Redacted before the cut, so a cut cannot split a secret into a
+            # fragment the patterns no longer match (design §4.9).
+            # Tags stripped first: a tag character inside a secret would stop
+            # its pattern from matching, and the renderer strips it after.
+            from ..security.secret_scan import redact
+            from ..security.unicode_tags import strip_unicode_tags
+
+            texts = [redact(strip_unicode_tags(s.summary_text)) for s in cross[:3]]
             combined = "\n\n---\n\n".join(reversed(texts))
             if len(combined) > SESSION_TAIL_CHARS:
                 combined = combined[-SESSION_TAIL_CHARS:]

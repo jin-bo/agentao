@@ -2,7 +2,7 @@
 
 > **What you'll learn**
 > - The **smallest call that works**: four parameters, or two with a pre-built `llm_client=`
-> - **All 34 parameters on one map**, grouped by what they configure
+> - **All 35 parameters on one map**, grouped by what they configure
 > - The **ones you'll typically pass in production** (transport, permissions, MCP, …)
 > - The **advanced injection surface** for hosts that need full control
 > - The two factory paths (`Agentao(...)` direct vs. `build_from_environment(...)`) and when to pick each
@@ -26,9 +26,9 @@ Both produce an `Agentao` instance. They combine in one way: every `Agentao` key
 
 ---
 
-## All 34 parameters at a glance
+## All 35 parameters at a glance
 
-`Agentao.__init__` takes 34 parameters. Only `working_directory` has no default. The first five (`api_key`, `base_url`, `model`, `temperature`, `max_tokens`) may be passed by position; every other one is keyword-only. Below they are grouped by what they configure, so you can skip the groups you don't need.
+`Agentao.__init__` takes 35 parameters. Only `working_directory` has no default. The first five (`api_key`, `base_url`, `model`, `temperature`, `max_tokens`) may be passed by position; every other one is keyword-only. Below they are grouped by what they configure, so you can skip the groups you don't need.
 
 | Group | Parameters | Covered in |
 |-------|------------|------------|
@@ -43,6 +43,7 @@ Both produce an `Agentao` instance. They combine in one way: every `Agentao` key
 | **Bring your own object** | `logger`, `memory_manager`, `skill_manager`, `filesystem`, `shell` | Tier 3 |
 | **Opt-in subsystems** (off by default) | `bg_store`, `sandbox_policy`, `replay_config`, `enable_builtin_agents`, `relay_subagent_events` | Tier 3 |
 | **Project trust** | `project_trust` | Tier 3 |
+| **Long-term memory** | `memory_dir` | Tier 3 |
 
 Parameters joined by *or*, and the two Model rows, are mutually exclusive: passing both sides raises `ValueError`; see [Mutual-exclusion rules](#mutual-exclusion-rules).
 
@@ -211,6 +212,16 @@ agent = Agentao(working_directory=repo, project_trust="record")    # follow the 
 `"trusted"` trusts the project for this agent only and writes nothing. An injected `mcp_registry=` or `skill_manager=` is your own and is not gated. Read the decision back from `agent.project_trust`.
 :::
 
+::: details Long-term memory — `memory_dir`
+The root of the two Markdown memory files, `user.md` and `projects/<name>-<hash12>.md`. The model edits them with `write_file` and `replace` ([5.5](/en/part-5/5-memory#markdown-memory-files)). **Omitted, a bare `Agentao(...)` has long-term memory off**; `build_from_environment()` defaults to `~/.agentao/memory/`, except with `memory_manager=` or a `filesystem=` that is not exactly a `LocalFileSystem`. `None` turns it off. A relative path is taken from `working_directory`.
+
+```python
+agent = Agentao(working_directory=repo, memory_dir=Path.home() / ".myapp" / "memory")
+```
+
+Without `memory_manager=`, the project's session summaries go to the same root. With `permission_mode=`, the agent allows writes to the two files; a `permission_engine=` you pass is not changed.
+:::
+
 ::: details Logger injection — `logger`
 Pass `logger=app.logger` to skip Agentao's package-root level / handler mutation in `LLMClient.__init__`. Your logging stack stays untouched, and the default rolling `<wd>/agentao.log` file is **not** created (the file-handler branch is skipped along with the rest of the mutation).
 
@@ -309,7 +320,7 @@ What it does, in order ([`embedding/factory.py`](https://github.com/jin-bo/agent
 | 5 | Reads `~/.agentao/permissions.json` and builds `PermissionEngine(project_root=wd, user_root=~/.agentao)` with its rules. Its `shell` block picks the shell executor | **Fails closed**: a file that exists but is unreadable or invalid raises `PermissionConfigError`. Dropping it would turn a `deny` rule into an ask, or into no prompt at all for an `mcp_*` tool. `<wd>/.agentao/permissions.json` is never loaded, only warned about |
 | 6 | Wires the opt-in subsystems: `BackgroundTaskStore(persistence_dir=wd)`, `SandboxPolicy(project_root=wd)`, `replay_config` from the `replay` block of those settings, and `enable_builtin_agents` from step 2 | A malformed replay block means no replay |
 | 7 | Uses `FileBackedMCPRegistry(project_root=<project root>, user_root=~/.agentao, project_trust=<step 1a>)` unless you pass `mcp_registry=` or `mcp_manager=` | — |
-| 8 | Opens memory: the project store at `<wd>/.agentao/memory.db` and the user store at `~/.agentao/memory.db`. Session summaries go to the project's `.sessions.jsonl` under `~/.agentao/memory/projects/`, created at the first summary | The project store falls back to an in-memory database. If the user store cannot be opened, the session has none: existing user memories are not read, and a new user-scope write is saved to the project store, with a log entry ([5.5](/en/part-5/5-memory#graceful-degradation)) |
+| 8 | Opens memory: the project store at `<wd>/.agentao/memory.db` and the user store at `~/.agentao/memory.db`. Turns on the Markdown memory files at `~/.agentao/memory/` (unless you pass `memory_manager=`, your own `filesystem=` or `memory_dir=`) and creates that directory and `projects/` with mode `0700`. Session summaries go to the project's `.sessions.jsonl` under the same root, created at the first summary. When step 5 built the engine, it allows writes to the two memory files ([5.5](/en/part-5/5-memory#markdown-memory-files)) | The project store falls back to an in-memory database. If the user store cannot be opened, the session has none: existing user memories are not read, and a new user-scope write is saved to the project store, with a log entry ([5.5](/en/part-5/5-memory#graceful-degradation)) |
 | 9 | Calls `Agentao(...)` with all of the above as explicit keywords. **Your overrides win** over everything discovered | If construction raises, the factory closes the memory stores it opened |
 
 An explicit `None` for `bg_store`, `sandbox_policy` or `replay_config` disables that subsystem. `permission_mode=` is applied to the engine from step 5, so the user's rules stay. The CLI and ACP `session/new` build their agents through this factory.
@@ -399,7 +410,7 @@ Upgrading from 0.2.15: [`docs/migration/0.2.15-to-0.3.3.md`](https://github.com/
 
 ## TL;DR
 
-- **34 parameters, one required**: `working_directory` (Path, frozen at construction). The [map above](#all-34-parameters-at-a-glance) groups the rest by purpose.
+- **35 parameters, one required**: `working_directory` (Path, frozen at construction). The [map above](#all-35-parameters-at-a-glance) groups the rest by purpose.
 - **Smallest working call**: `api_key` + `base_url` + `model` + `working_directory`, or `llm_client` + `working_directory`. A direct `Agentao(...)` reads no environment variables.
 - **Typical production additions**: `transport`, `permission_mode` (or `permission_engine`), `max_context_tokens`, `extra_mcp_servers`, `project_instructions`, `temperature`.
 - **Everything else is opt-in or advanced** — capability protocols, custom managers, prompt caching, compaction control, sandbox / replay / background / sub-agent subsystems.

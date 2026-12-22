@@ -1,7 +1,7 @@
 """Session summaries in a project JSONL file (design ``file-based-memory.md`` §4.7).
 
 The store (``agentao/memory/summaries.py``), which store a session gets
-(``embedding/factory.py::_default_summary_store``), and the manager state the
+(``memory/summaries.py::default_summary_store``), and the manager state the
 prompt and replay read instead of the store (``_tail_cache``,
 ``last_saved_summary``).
 """
@@ -201,7 +201,7 @@ def test_a_name_with_no_ascii_still_gets_a_stem(tmp_path):
 
 def test_store_selection(tmp_path):
     from agentao.capabilities.filesystem import LocalFileSystem
-    from agentao.embedding.factory import _default_summary_store
+    from agentao.memory.summaries import default_summary_store as _default_summary_store
 
     class Restricted(LocalFileSystem):
         pass

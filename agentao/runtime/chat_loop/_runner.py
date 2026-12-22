@@ -1050,7 +1050,10 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
             memory_version = new_memory_version
         if token.is_cancelled:
             raise AgentCancelledError(token.reason)
-        if bookkeeping_changed:
+        # A write to a memory file goes through the ordinary file tools and
+        # changes no version, so the files' rendered content is compared
+        # instead (design ``file-based-memory.md`` §4.3). Not an event.
+        if bookkeeping_changed or agent._memory_files_changed():
             # Rebuilt before the endings too: a Stop hook that forces the turn
             # to continue re-enters with this prompt.
             system_prompt = agent._build_system_prompt()

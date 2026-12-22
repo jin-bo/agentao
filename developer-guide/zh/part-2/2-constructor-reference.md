@@ -2,7 +2,7 @@
 
 > **本节你会学到**
 > - **能跑起来的最小调用**：四个参数，或者传预构造的 `llm_client=` 时两个
-> - **一张图看全 34 个参数**，按配置对象分组
+> - **一张图看全 35 个参数**，按配置对象分组
 > - **生产环境通常会用到的参数**（transport / permissions / MCP …）
 > - 给需要完全控制的宿主用的**高级注入面**
 > - 两种工厂路径（直接 `Agentao(...)` vs `build_from_environment(...)`）以及如何选
@@ -26,9 +26,9 @@
 
 ---
 
-## 34 个参数一览
+## 35 个参数一览
 
-`Agentao.__init__` 共 34 个参数，只有 `working_directory` 没有默认值。前五个（`api_key`、`base_url`、`model`、`temperature`、`max_tokens`）可以按位置传，其余都只能按关键字传。下面按配置对象分组，用不到的组可以直接跳过。
+`Agentao.__init__` 共 35 个参数，只有 `working_directory` 没有默认值。前五个（`api_key`、`base_url`、`model`、`temperature`、`max_tokens`）可以按位置传，其余都只能按关键字传。下面按配置对象分组，用不到的组可以直接跳过。
 
 | 分组 | 参数 | 讲解位置 |
 |------|------|----------|
@@ -43,6 +43,7 @@
 | **自带对象** | `logger`、`memory_manager`、`skill_manager`、`filesystem`、`shell` | 第 3 档 |
 | **可选子系统**（默认关闭） | `bg_store`、`sandbox_policy`、`replay_config`、`enable_builtin_agents`、`relay_subagent_events` | 第 3 档 |
 | **项目信任** | `project_trust` | 第 3 档 |
+| **长期记忆** | `memory_dir` | 第 3 档 |
 
 用*或*连接的参数、以及两行"模型"，彼此互斥：两边都传会抛 `ValueError`；见[互斥规则](#互斥规则)。
 
@@ -211,6 +212,16 @@ agent = Agentao(working_directory=repo, project_trust="record")    # 按用户�
 `"trusted"` 只对这个 agent 信任该项目，不写任何记录。注入的 `mcp_registry=` 或 `skill_manager=` 属于你自己，不受约束。决定可以从 `agent.project_trust` 读回。
 :::
 
+::: details 长期记忆 — `memory_dir`
+两个 Markdown 记忆文件 `user.md` 和 `projects/<name>-<hash12>.md` 所在的根目录。模型用 `write_file` 和 `replace` 编辑它们（[5.5](/zh/part-5/5-memory#markdown-记忆文件)）。**省略时，裸 `Agentao(...)` 关闭长期记忆**；`build_from_environment()` 默认用 `~/.agentao/memory/`，传了 `memory_manager=`，或 `filesystem=` 不恰好是 `LocalFileSystem` 时除外。`None` 表示关闭。相对路径相对于 `working_directory`。
+
+```python
+agent = Agentao(working_directory=repo, memory_dir=Path.home() / ".myapp" / "memory")
+```
+
+未传 `memory_manager=` 时，项目的会话摘要也放在同一根目录下。传了 `permission_mode=` 时，agent 会允许写这两个文件；你传入的 `permission_engine=` 不会被修改。
+:::
+
 ::: details Logger 注入 — `logger`
 传 `logger=app.logger` 后跳过 `LLMClient.__init__` 里对包根 logger 的 level/handler 改动，宿主日志栈保持不变。这条路径**也不会**创建默认的 `<wd>/agentao.log` 文件——file handler 分支随这次改写一并跳过。
 
@@ -309,7 +320,7 @@ agent = build_from_environment(
 | 5 | 读 `~/.agentao/permissions.json`，用其中规则构造 `PermissionEngine(project_root=wd, user_root=~/.agentao)`。文件里的 `shell` 块决定 shell 执行器 | **失败即关闭**：文件存在但读不了或不合法时抛 `PermissionConfigError`。若悄悄丢掉它，`deny` 规则会变成询问，对 `mcp_*` 工具甚至变成不提示。`<wd>/.agentao/permissions.json` 从不加载，只会警告 |
 | 6 | 接上可选子系统：`BackgroundTaskStore(persistence_dir=wd)`、`SandboxPolicy(project_root=wd)`、从这些设置的 `replay` 块读出的 `replay_config`，以及来自第 2 步的 `enable_builtin_agents` | replay 块格式不对时不启用 replay |
 | 7 | 除非你传了 `mcp_registry=` 或 `mcp_manager=`，否则用 `FileBackedMCPRegistry(project_root=<项目根>, user_root=~/.agentao, project_trust=<第 1a 步>)` | — |
-| 8 | 打开记忆库：项目库 `<wd>/.agentao/memory.db`，用户库 `~/.agentao/memory.db`。会话摘要写进 `~/.agentao/memory/projects/` 下本项目的 `.sessions.jsonl`，第一条摘要时才创建 | 项目库回落到内存数据库。用户库打不开时，这次会话就没有用户库：已有的用户记忆读不到，新的用户作用域写入存进项目库，并记一条日志（[5.5](/zh/part-5/5-memory#降级-文件系统不可写怎么办)） |
+| 8 | 打开记忆库：项目库 `<wd>/.agentao/memory.db`，用户库 `~/.agentao/memory.db`。开启 `~/.agentao/memory/` 下的 Markdown 记忆文件（除非传了 `memory_manager=`、自己的 `filesystem=` 或 `memory_dir=`），并以 `0700` 权限创建该目录和 `projects/`。会话摘要写进同一根目录下本项目的 `.sessions.jsonl`，第一条摘要时才创建。若引擎是第 5 步构建的，还会允许写这两个记忆文件（[5.5](/zh/part-5/5-memory#markdown-记忆文件)） | 项目库回落到内存数据库。用户库打不开时，这次会话就没有用户库：已有的用户记忆读不到，新的用户作用域写入存进项目库，并记一条日志（[5.5](/zh/part-5/5-memory#降级-文件系统不可写怎么办)） |
 | 9 | 把以上全部作为显式关键字参数传给 `Agentao(...)`。**你的覆盖项优先**于一切自动发现的值 | 构造抛错时，工厂会关掉它打开的记忆库 |
 
 `bg_store`、`sandbox_policy`、`replay_config` 显式传 `None` 即禁用该子系统。`permission_mode=` 作用在第 5 步的引擎上，所以用户的规则保留。CLI 和 ACP `session/new` 都通过这个工厂构造 agent。
@@ -399,7 +410,7 @@ agent = build_from_environment(
 
 ## TL;DR
 
-- **34 个参数，只有一个必填**：`working_directory`（`Path`，构造时冻结）。[上面的一览表](#_34-个参数一览)按用途给其余参数分了组。
+- **35 个参数，只有一个必填**：`working_directory`（`Path`，构造时冻结）。[上面的一览表](#_35-个参数一览)按用途给其余参数分了组。
 - **能跑起来的最小调用**：`api_key` + `base_url` + `model` + `working_directory`，或 `llm_client` + `working_directory`。直接调用 `Agentao(...)` 不读环境变量。
 - **生产环境常加的**：`transport`、`permission_mode`（或 `permission_engine`）、`max_context_tokens`、`extra_mcp_servers`、`project_instructions`、`temperature`。
 - **其他全部是可选 / 高级** —— 能力协议、自定义管理器、提示缓存、压缩控制、沙箱 / replay / 后台 / 子代理子系统。

@@ -27,6 +27,19 @@ Session summaries are not in either database. The context-compaction pipeline ap
 
 Recall candidates (the "this might be relevant right now" matches injected into the next turn) are computed in-memory at query time and never stored.
 
+## Markdown memory files
+
+The CLI, `agentao run` and ACP also keep long-term memory in two Markdown files under `~/.agentao/memory/`:
+
+| File | Holds |
+|------|-------|
+| `user.md` | Facts true in every project |
+| `projects/<name>-<hash12>.md` | Facts about this project, shared by sessions started anywhere in it |
+
+The system prompt gives the model both paths. When you ask it to remember something, it appends one bullet with `write_file`; to change or forget a fact it uses `replace`. The write is allowed without a prompt in `workspace-write`; your own `deny` rules in `permissions.json` still win. Each file's content, up to 4 KB, is shown to the model in `<memory-stable>`, with credentials redacted. A file past 4 KB is cut at the last full line, and the model is asked to consolidate it.
+
+They are plain files: read, edit or delete them with any editor. The `/memory` commands below do not show them yet, and `/clear` and `/memory clear` leave them in place.
+
 ## How memory enters the prompt
 
 Two blocks reach the model every turn:

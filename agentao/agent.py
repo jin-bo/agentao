@@ -244,6 +244,9 @@ class Agentao:
         # The session's project trust decision (``agentao.trust.decide``).
         # ``None``: decided here, with ``working_directory`` as the root.
         project_trust: Optional["ProjectTrust"] = None,
+        # Long-term memory: the root of the two Markdown memory files.
+        # ``None`` (default) turns it off.
+        memory_dir: Optional[Union[str, "os.PathLike[str]"]] = None,
     ) -> None:
         """Initialize Agentao agent.
 
@@ -352,6 +355,15 @@ class Agentao:
                 (default) is ``"untrusted"``, with a warning naming each
                 project file skipped. Read back from ``agent.project_trust``.
                 See ``docs/design/project-trust-gate.md``.
+            memory_dir: The memory root: ``user.md`` and
+                ``projects/<name>-<hash12>.md`` hold long-term memory, which
+                the model edits with its file tools, and without a
+                ``memory_manager=`` the project's session summaries go to
+                ``projects/<name>-<hash12>.sessions.jsonl``. A relative path
+                is taken from ``working_directory``. ``None`` (default) turns
+                long-term memory off. ``build_from_environment()`` defaults it
+                to ``~/.agentao/memory/``, except with a host manager or
+                filesystem. See ``docs/design/file-based-memory.md``.
 
         The eight legacy callback kwargs (``confirmation_callback``,
         ``step_callback``, ``thinking_callback``, ``ask_user_callback``,
@@ -431,6 +443,11 @@ class Agentao:
         # ``LocalFileSystem`` / ``LocalShellExecutor`` at first use.
         self.filesystem = filesystem
         self.shell = shell
+        from .memory.files import resolve_memory_root
+
+        self._memory_root: Optional[Path] = resolve_memory_root(
+            memory_dir, self._working_directory,
+        )
 
         self._init_mcp_sources(extra_mcp_servers, mcp_registry)
         # The log's baseline of excluded tools (D8), kept the one way for the
@@ -484,6 +501,10 @@ class Agentao:
             # dynamic-recall pass excludes them; the two are built by separate
             # calls, so the set is handed over on the agent (see prompts/builder.py).
             self._stable_memory_ids: Set[str] = set()
+            # The memory files' content as the last system prompt showed it;
+            # the runner compares a fresh render with it after each tool
+            # batch (``_memory_files_changed``).
+            self._memory_files_text: str = ""
             self.todo_tool = TodoWriteTool()
             if initial_mode is not None:
                 # ``rules=[]``, never ``None``: ``None`` makes the engine run the
@@ -527,7 +548,11 @@ class Agentao:
                 sandbox_policy=sandbox_policy,
                 enable_builtin_agents=enable_builtin_agents,
             )
+            self._bind_memory_write_target()
             if initial_mode is not None:
+                # This constructor built the engine, so it may carry the
+                # memory allow rules (design §4.2).
+                self._allow_memory_writes()
                 # Both read-only switches, silently: a starting state is not a
                 # switch, and an event here would reach the host's transport
                 # before this constructor has returned. Needs ``tool_runner``,
@@ -1247,7 +1272,17 @@ class Agentao:
                 project_trust=self.project_trust,
             )
         from .memory import MemoryManager, MemoryRetriever, SQLiteMemoryStore
+        from .memory.files import MemoryFiles
         from .memory.render import MemoryPromptRenderer
+
+        self.memory_files: Optional[MemoryFiles] = None
+        if self._memory_root is not None:
+            self.memory_files = MemoryFiles(
+                self._memory_root, self.project_trust.project_root, self.filesystem,
+            )
+            # Before any tool write: ``LocalFileSystem.write_text`` would
+            # create a missing parent with the umask's mode (§4.1).
+            self.memory_files.ensure_dirs()
         if memory_manager is not None:
             self._memory_manager = memory_manager
         else:
@@ -1256,21 +1291,105 @@ class Agentao:
             # with both project and user stores resolved from the
             # surrounding environment, so cross-project user memory only
             # surfaces through that path.
-            # Session summaries stay in memory here: bare construction opens
-            # no summary file (design ``file-based-memory.md`` §4.1). They
-            # last across sessions of this agent and go with it.
-            from .memory.summaries import InMemorySummaryStore
+            # Session summaries go to the project JSONL under ``memory_dir``
+            # when one is given and the filesystem is local; otherwise they
+            # stay in memory, lasting across sessions of this agent (design
+            # ``file-based-memory.md`` §4.1).
+            from .memory.summaries import default_summary_store
 
             self._memory_manager = MemoryManager(
                 project_store=SQLiteMemoryStore.open_or_memory(
                     self.working_directory / ".agentao" / "memory.db"
                 ),
-                summary_store=InMemorySummaryStore(),
+                summary_store=default_summary_store(
+                    self._memory_root, self.project_trust.project_root, self.filesystem,
+                ),
             )
             self._built_memory_manager = self._memory_manager
         self.memory_tool = SaveMemoryTool(memory_manager=self._memory_manager)
         self.memory_retriever = MemoryRetriever(self._memory_manager)
         self.memory_renderer = MemoryPromptRenderer()
+
+    def _bind_memory_write_target(self) -> None:
+        """Let this agent's own ``write_file`` / ``replace`` reach the memory
+        files outside the workspace (design §4.2).
+
+        Only the built-in instances registered on this agent: a host tool
+        under the same name, and a sub-agent's tools, get no exception.
+        Records the names bound, so :meth:`_allow_memory_writes` allows
+        exactly those tools and never a host tool under the same name.
+        """
+        self._memory_write_tools: tuple = ()
+        if self.memory_files is None:
+            return
+        import functools
+
+        from .tools.file_ops import EditTool, WriteFileTool
+
+        target = functools.partial(
+            self.memory_files.write_target, self._working_directory,
+        )
+        for name in ("write_file", "replace"):
+            tool = self.tools.tools.get(name)
+            # By the origin the registry recorded, never by class (#256): a
+            # host tool that subclasses the built-in gets no exception.
+            if (
+                isinstance(tool, (WriteFileTool, EditTool))
+                and self.tools.origin(name) == "builtin"
+            ):
+                tool.memory_write_target = target
+                self._memory_write_tools += (name,)
+
+    def _allow_memory_writes(self) -> None:
+        """Add allow rules for the memory files outside the workspace to this
+        agent's engine. Only for an engine agentao built: the factory's, the
+        ``permission_mode=`` preset's and ACP's. A host's ``permission_engine=``
+        is never changed; a memory write asks there (design §4.2).
+        """
+        engine = self.permission_engine
+        tools = getattr(self, "_memory_write_tools", ())
+        if engine is None or self.memory_files is None or not tools:
+            return
+        outside = self.memory_files.outside(self._working_directory)
+        if not outside:
+            return
+        from .memory.files import memory_write_rules
+
+        rules = memory_write_rules(
+            outside, ignore_case=self.memory_files.ignore_case, tools=tools,
+        )
+        engine.add_run_rules(allow=rules, source="memory")
+        # Kept so :meth:`_unbind_memory_write_tool` can take them back out.
+        self._memory_write_rules = (engine, rules)
+
+    def _unbind_memory_write_tool(self, name: str) -> None:
+        """``name`` no longer names a built-in bound to the memory files (a
+        host tool replaced it): drop it from the bound names and take its
+        allow rules back out of the engine, which match by name only."""
+        tools = getattr(self, "_memory_write_tools", ())
+        if name not in tools:
+            return
+        self._memory_write_tools = tuple(t for t in tools if t != name)
+        recorded = getattr(self, "_memory_write_rules", None)
+        if recorded is None:
+            return
+        engine, rules = recorded
+        dropped = [r for r in rules if r.get("tool") == name]
+        engine.rules[:] = [r for r in engine.rules if not any(r is d for d in dropped)]
+        engine._active_cache = None
+        self._memory_write_rules = (engine, [r for r in rules if r.get("tool") != name])
+
+    def _render_memory_files(self) -> str:
+        """The memory files' content block, ``""`` with memory off."""
+        if self.memory_files is None:
+            return ""
+        return self.memory_files.render_content()
+
+    def _memory_files_changed(self) -> bool:
+        """Whether the memory files differ from what the system prompt shows."""
+        if self.memory_files is None:
+            return False
+        return self._render_memory_files() != self._memory_files_text
 
     def _resolve_llm_client(
         self,
@@ -1503,6 +1622,9 @@ class Agentao:
                 type(tool).__name__,
             )
         _bind_and_register(self, tool, replace=already, origin="host")
+        # A host tool under a memory write tool's name gets neither the
+        # write exception nor the allow rules (design file-based-memory §4.2).
+        self._unbind_memory_write_tool(tool.name)
 
     def remove_tool(self, name: str) -> bool:
         """Unregister a tool after construction. Returns whether it existed.

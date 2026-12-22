@@ -122,10 +122,11 @@ agent._memory_manager = MemoryManager(
 
 即便 `working_directory` 隔离好了，`~/.agentao/memory.db` 是**进程级共享**的——两个租户的 Agent 会读写同一个用户级记忆库。
 
-会话摘要也有同样的坑（0.6.0）。默认 `filesystem` 下，`build_from_environment()` 把摘要追加到 `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`，按它解析出的**项目根目录**区分，而不是按 `working_directory`。同一个项目下的租户目录（上层有 `.git` 或带配置的 `.agentao`，例如 `/srv/app/.git` 之下的 `/srv/app/users/alice`）共用一个文件：一个租户的压缩摘要会进到另一个租户的 `<memory-stable>`，在一个租户的会话里执行 `/clear` 或 `/memory clear` 会删掉所有租户的摘要。各自独立的进程（方案 B）只要共用 `HOME`，也共用这个文件。这是有意的设计——CLI 就是要在项目的各个子目录间共享摘要——所以隔离要由宿主负责：
+会话摘要也有同样的坑（0.6.0）。默认 `filesystem` 下，`build_from_environment()` 把摘要追加到 `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`，按它解析出的**项目根目录**区分，而不是按 `working_directory`。同一个项目下的租户目录（上层有 `.git` 或带配置的 `.agentao`，例如 `/srv/app/.git` 之下的 `/srv/app/users/alice`）共用一个文件：一个租户的压缩摘要会进到另一个租户的 `<memory-stable>`，在一个租户的会话里执行 `/clear` 或 `/memory clear` 会删掉所有租户的摘要。默认 `filesystem` 下，Markdown 记忆文件（0.6.0）也同样共享：该账户的每个会话都读写 `~/.agentao/memory/user.md`，同一个项目下的租户共用项目记忆文件。各自独立的进程（方案 B）只要共用 `HOME`，也共用这些文件。这是有意的设计——CLI 就是要在项目的各个子目录间共享摘要——所以隔离要由宿主负责：
 
-- **注入 `memory_manager=`**（方案 A）。它的摘要留在它自己的 store 里，配合 `user_store=None` 也避开了进程级的用户库。只有这个办法能同时隔离两者。
-- **让租户目录不在任何项目之下**，每个租户会有自己的摘要文件，但仍共用 `~/.agentao/memory.db`。它不能代替注入 manager。
+- **注入 `memory_manager=`**（方案 A）。它的摘要留在它自己的 store 里，配合 `user_store=None` 也避开了进程级的用户库，工厂此时也会关闭 Markdown 记忆文件。只有这个办法能同时隔离三者。如果想让每个租户有自己的记忆文件，再为每个租户传一个 `memory_dir=`。
+- **只传自己的 `filesystem=`、不注入 manager 是不够的。** 此时工厂把摘要留在内存里，也关闭 Markdown 记忆文件，但租户仍共用 `~/.agentao/memory.db`。
+- **让租户目录不在任何项目之下**，每个租户会有自己的摘要文件和项目记忆文件，但仍共用 `~/.agentao/memory.db` 和 `user.md`。它不能代替注入 manager。
 
 **解决方案 A · 能力注入**（多租户进程内首选）：
 
@@ -323,7 +324,7 @@ class GetUserTool(Tool):
 部署前**必须**能回答"如果两个租户同时用产品，会不会……"：
 
 - [ ] 读到对方的 AGENTAO.md？（看 `working_directory`）
-- [ ] 读到对方的记忆？（看 project + global memory DB 路径，以及 `~/.agentao/memory/projects/` 下的会话摘要文件）
+- [ ] 读到对方的记忆？（看 project + global memory DB 路径、`~/.agentao/memory/user.md`，以及 `~/.agentao/memory/projects/` 下的项目记忆文件和会话摘要文件）
 - [ ] 读到对方的权限规则？（看 `PermissionEngine.project_root`）
 - [ ] 读到对方的技能？（看 SkillManager 的 3 层）
 - [ ] 共享 MCP Server 进程？（看是否 per-session `extra_mcp_servers`）

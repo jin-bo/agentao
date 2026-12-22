@@ -261,16 +261,21 @@ The skill manager discovers skills in `skills/`. Each subdirectory has a `SKILL.
 | Project store | `.agentao/memory.db` | Project memories (+ 0.5.x session summaries, no longer read) |
 | Session summaries | `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl` | One JSON line per successful compaction (`memory/summaries.py`) |
 | User store | `<home>/.agentao/memory.db` | Cross-project user memories |
+| Memory files | `~/.agentao/memory/user.md`, `.../projects/<name>-<hash12>.md` | Markdown long-term memory the model edits with its file tools (`memory/files.py`) |
 
 Data types:
 - Persistent memories: table `memories`, soft-deleted, scope `user` or `project`.
-- Session summaries: `MemoryManager.summary_store`. The factory picks it (`embedding/factory.py::_default_summary_store`): project JSONL with the default `filesystem` or exactly `LocalFileSystem`, else in memory; bare `Agentao(...)` keeps them in memory; a host `memory_manager=` keeps them in its own store. The tail is read once per session (`_tail_cache`), replay reads `last_saved_summary`; `archive_session()` reads no store. Design: `docs/design/file-based-memory.md` §4.7.
+- Session summaries: `MemoryManager.summary_store`, picked by `memory/summaries.py::default_summary_store`: project JSONL under the memory root with the default `filesystem` or exactly `LocalFileSystem`, else in memory; no memory root (bare `Agentao(...)` without `memory_dir=`) keeps them in memory; a host `memory_manager=` keeps them in its own store. The tail is read once per session (`_tail_cache`), replay reads `last_saved_summary`; `archive_session()` reads no store. Design: `docs/design/file-based-memory.md` §4.7.
+- Memory files (`memory_dir=`, design §4.1–§4.3): off for a bare `Agentao(...)`; the factory turns them on at `~/.agentao/memory/` unless the host passed `memory_manager=` or a non-default `filesystem=` (`memory/summaries.py::is_default_filesystem`, the one check).
+  - **Only the parent's own `write_file` / `replace` get the exception** (`memory_write_target`, `tools/file_ops.py::_contain_write`): an absolute path equal, normalised, to a memory file outside the workspace. Never widen it to `realpath` matching or to sub-agents.
+  - **Allow rules (`injected:memory`) go only into an engine agentao built**: the factory's, `permission_mode=`'s, ACP's (`Agentao._allow_memory_writes`). Never into a host's `permission_engine=`.
+  - The prompt shows each file up to 4,096 bytes, redacted, tag-stripped and escaped. The runner rebuilds the system prompt after a tool batch only when `_memory_files_changed()`.
 - Recall candidates: in memory only.
 - Review items: table `memory_review_queue`, written by the crystallizer. **`/clear` and `/memory clear` do not reach this table.** Use `/memory review reject <id>`, one item at a time.
 
 - **A hard wipe is `MemoryManager.wipe_all()`** (#235), for `/clear`, `/memory clear` and hosts. **Check `ok`, not the counts.** The wipe does not cover the review queue. It is a soft delete, not erasure.
 - **Prompt injection per turn:**
-  - `<memory-stable>`: stable memories, plus up to 3 summaries from *previous* sessions (`get_cross_session_tail`). The summaries of the current session are already in history.
+  - `<memory-stable>`: stable memories, the memory files, plus up to 3 summaries from *previous* sessions (`get_cross_session_tail`, redacted before the 800-char cut). The summaries of the current session are already in history.
   - `<memory-context>`: the top-k recall.
 - **A scope downgrade gets a log entry** (#260). A `user`-scope write without a user store goes to the project store. An explicit `scope="user"` logs a warning, an inferred one logs at debug. Never log `key` or `value`.
 - **Both backings hold the `RLock`** for the whole `_connect` scope. This stops races in one process only. Two processes can still race on the read-then-write in `upsert_memory`.

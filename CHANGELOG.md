@@ -11,8 +11,17 @@ _Targeting 0.6.0. Add entries under the relevant heading as work lands._
 
 ### Added
 
+- **Long-term memory in Markdown files** (design `docs/design/file-based-memory.md` §4.1–§4.3, §4.9).
+  - `build_from_environment()` (the CLI, `agentao run` and ACP) turns on two files under `~/.agentao/memory/`: `user.md` for facts true in every project, and `projects/<name>-<hash12>.md` for this project. The model reads and writes them with `read_file`, `write_file` and `replace`; there is no new tool.
+  - New keyword-only `memory_dir=` on `Agentao(...)` and `build_from_environment()`. A bare `Agentao(...)` has it off, and so does a factory call with `memory_manager=` or a `filesystem=` that is not exactly a `LocalFileSystem`; an explicit `memory_dir=` always wins, and `None` turns it off. With it, a bare `Agentao(...)` without `memory_manager=` also writes session summaries to the project JSONL under that root.
+  - The system prompt names the two paths and gives instructions for the tools the agent has. `<memory-stable>` shows each file's content up to 4 KB, redacted, tag-stripped and escaped, and is rebuilt after a tool batch that changed a file.
+  - The parent agent's own `write_file` and `replace` may write exactly these two paths outside the workspace; a symlinked memory file is refused. An engine agentao built (the factory's, `permission_mode=`'s and ACP's) allows those writes; a host's `permission_engine=` is not changed.
+  - The memory root and `projects/` are created with mode `0700` at start.
+  - `save_memory` and the SQLite memories still work in this release; their removal follows.
+
 ### Changed
 
+- **The cross-session summary tail is redacted** with `secret_scan.redact` before its last 800 characters are taken.
 - **Session summaries are stored in a project JSONL file, not in `.agentao/memory.db`** (design `docs/design/file-based-memory.md` §4.7).
   - `build_from_environment()` (the CLI, `agentao run` and ACP) appends one line per successful compaction to `~/.agentao/memory/projects/<name>-<hash12>.sessions.jsonl`. Sessions started anywhere in the project share it.
   - A bare `Agentao(...)` keeps summaries in memory, and a host that passes `memory_manager=` keeps them in its manager's store, as before. With a `filesystem=` other than a plain `LocalFileSystem`, the factory keeps them in memory.
@@ -25,6 +34,8 @@ _Targeting 0.6.0. Add entries under the relevant heading as work lands._
 - **`MemoryManager.clear_session()`.** It had no production caller. Use `clear_all_session_summaries()`.
 
 ### Fixed
+
+- **On Windows, a `workspace-write` write to `.git` or `.agentao` outside the project asks.** The preset rule matched only `/`, so a `C:\...\.agentao\...` path was allowed by the engine. The built-in tools still refused such a path in their workspace check.
 
 ## [0.5.29] — 2026-12-21
 
