@@ -175,12 +175,14 @@ def test_the_request_leaves_out_an_excluded_tool_for_its_key_only():
     assert "mcp_demo_search" in registry.tools
 
 
-def test_plan_mode_and_exclusion_both_apply():
+def test_plan_mode_is_accepted_and_ignored():
+    """Hosts pass it (docs/design/plan-mode-retirement.md §5)."""
     registry = _registry()
-    registry.register(_Plain("plan_save"), origin="builtin")
-    assert "plan_save" not in _names(registry.to_openai_format(key=KEY))
-    with_plan = _names(registry.to_openai_format(plan_mode=True, key=KEY))
-    assert "plan_save" in with_plan and "mcp_demo_search" not in with_plan
+    registry.register(_Plain("plan_save"))
+    without = registry.to_openai_format(key=KEY)
+    assert "plan_save" in _names(without)
+    for value in (True, False):
+        assert registry.to_openai_format(plan_mode=value, key=KEY) == without
 
 
 def test_only_mcp_tools_are_asked():

@@ -31,7 +31,6 @@ _CAUSE_LABELS = {
     "cli-allow-all": 'temporary full-access grant (answered "2" at a confirmation prompt)',
     "cli-plan": "/plan (plan mode)",
     "cli-plan-exit": "leaving plan mode (restored the mode in force before /plan)",
-    "cli-plan-implement": "approving a plan (left read-only to implement it)",
     "cli-resume": "/sessions resume (ended the temporary full-access grant)",
 }
 

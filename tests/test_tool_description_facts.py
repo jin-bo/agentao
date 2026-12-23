@@ -97,10 +97,9 @@ def test_builtin_descriptions_use_no_semicolon(tmp_path):
     from agentao.mcp.resource_tools import ReadMcpResourceTool
     from agentao.mcp.skill_tools import ReadSkillFileTool
     from agentao.tools.goal import UpdateGoalTool
-    from agentao.tools.plan import PlanFinalizeTool, PlanSaveTool
 
     # Tools a bare agent does not register: background agents, MCP resources
-    # and skills, goal, plan and sub-agent tools.
+    # and skills, goal and sub-agent tools.
     tools = list(agent.tools.tools.values()) + [
         CheckBackgroundAgentTool(MagicMock()),
         CancelBackgroundAgentTool(MagicMock()),
@@ -109,8 +108,6 @@ def test_builtin_descriptions_use_no_semicolon(tmp_path):
         ReadMcpResourceTool(MagicMock()),
         ReadSkillFileTool(MagicMock()),
         UpdateGoalTool(MagicMock()),
-        PlanSaveTool(MagicMock()),
-        PlanFinalizeTool(MagicMock()),
         CompleteTaskTool(),
     ]
     for tool in tools:

@@ -47,7 +47,6 @@ def _reset_session(cli: AgentaoCLI) -> int:
     cli.current_session_id = None
     if in_plan_mode(cli):
         leave_plan_mode(cli)
-    cli._plan_session.reset()
 
     cli.agent.clear_history()
     # Counted at the cutoff itself: every task in flight *now* finishes

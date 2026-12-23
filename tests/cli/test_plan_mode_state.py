@@ -56,6 +56,15 @@ def planning(cli, request):
     return cli
 
 
+@pytest.fixture
+def said():
+    """What the plan command prints, one string per ``print``."""
+    lines = []
+    with patch("agentao.cli.commands.planning.console") as console:
+        console.print.side_effect = lambda *a, **k: lines.append(" ".join(map(str, a)))
+        yield lines
+
+
 def _mode(cli):
     engine = cli.agent.permission_engine.active_mode
     assert cli.agent.tool_runner.readonly_active() is (engine is READ_ONLY)
@@ -98,13 +107,6 @@ def test_a_background_agent_does_not_wake_the_prompt(cli):
     assert _bg_wake_sequence(cli) is None
 
 
-def test_plan_shows_the_status_and_does_not_enter_twice(planning):
-    planning._plan_held_grant = True
-    handle_plan_command(planning, "")
-    assert planning._plan_held_grant is True
-    assert _mode(planning) is PermissionMode.PLAN
-
-
 def test_a_reset_ends_plan_mode_and_a_held_grant(planning):
     planning._plan_held_grant = True
     with patch.object(planning, "on_session_end"), patch.object(planning, "on_session_start"):
@@ -113,33 +115,72 @@ def test_a_reset_ends_plan_mode_and_a_held_grant(planning):
     assert planning.current_mode is WRITE
     assert planning.allow_all_tools is False
     assert planning._plan_held_grant is False
-    assert not planning._plan_session.is_active
 
 
 # ── the way back ─────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("leave", ["implement", "clear"])
 @pytest.mark.parametrize("mode", [READ_ONLY, WRITE, FULL])
-def test_leaving_restores_the_mode_from_before(cli, mode, leave):
+def test_leaving_restores_the_mode_from_before(cli, mode, said):
     cli._apply_mode(mode)
     handle_plan_command(cli, "")
     assert _mode(cli) is PermissionMode.PLAN
-    handle_plan_command(cli, leave)
+    said.clear()
+    with patch.object(cli.agent, "chat") as chat:
+        handle_plan_command(cli, "")
+    chat.assert_not_called()            # leaving starts no implementation
     assert _mode(cli) is mode and cli.current_mode is mode
     assert cli.allow_all_tools is False
-    assert not cli._plan_session.is_active
+    text = " ".join(said)
+    assert "Plan mode OFF" in text and mode.value in text
+    assert "allow all tools" not in text
 
 
-@pytest.mark.parametrize("leave", ["implement", "clear"])
+@pytest.mark.parametrize("mode", [READ_ONLY, WRITE])
+def test_leaving_says_that_a_held_grant_is_in_force_again(cli, mode, said):
+    cli._apply_mode(mode)
+    with patch("agentao.cli.transport.readchar.readkey", return_value="2"):
+        assert cli.confirm_tool_execution("web_fetch", "d", {}) is True
+    handle_plan_command(cli, "")
+    assert cli.allow_all_tools is False
+    said.clear()
+    handle_plan_command(cli, "")
+    assert _mode(cli) is mode and cli.allow_all_tools is True
+    assert "allow all tools" in " ".join(said)
+
+
+@pytest.mark.parametrize("args", ["show", "implement", "clear", "history", "add OAuth [/x]"])
+@pytest.mark.parametrize("enter", [None, _by_command, _by_host], ids=["off", "command", "host"])
+def test_an_argument_changes_nothing(cli, said, args, enter):
+    root = cli.agent.working_directory
+    plan = root / ".agentao" / "plan.md"
+    old = root / ".agentao" / "plan-history" / "20260101-000000.md"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    plan.write_text("old plan")
+    old.write_text("older plan")
+    if enter:
+        enter(cli)
+    before = (_mode(cli), cli.current_mode, cli.allow_all_tools)
+    said.clear()
+    with patch.object(cli.agent, "chat") as chat:
+        handle_plan_command(cli, args)
+    chat.assert_not_called()
+    assert (_mode(cli), cli.current_mode, cli.allow_all_tools) == before
+    text = " ".join(said)
+    assert "did not change" in text
+    assert ("was removed" in text) is (args in ("show", "implement", "clear", "history"))
+    assert f"Plan mode is {'ON' if enter else 'OFF'}" in text
+    assert (plan.read_text(), old.read_text()) == ("old plan", "older plan")
+
+
 @pytest.mark.parametrize("mode", [READ_ONLY, WRITE, FULL])
-def test_leaving_a_hosts_plan_mode_restores_the_sessions_own_mode(cli, mode, leave):
+def test_leaving_a_hosts_plan_mode_restores_the_sessions_own_mode(cli, mode):
     """Not the saved mode: another session of the project may have widened it."""
     cli._apply_mode(mode)
     other = FULL if mode is READ_ONLY else READ_ONLY
     write_settings(cli.agent.working_directory, {"mode": other.value})
     _by_host(cli)
-    handle_plan_command(cli, leave)
+    handle_plan_command(cli, "")
     assert _mode(cli) is mode and cli.current_mode is mode
 
 
@@ -173,13 +214,14 @@ def test_a_host_can_end_plan_mode(cli):
     _by_command(cli)
     cli.agent.set_permission_mode("read-only")      # a host, not the CLI
     assert not in_plan_mode(cli)
-    handle_plan_command(cli, "implement")           # "Not in plan mode."
-    assert _mode(cli) is READ_ONLY
+    handle_plan_command(cli, "")            # so this enters, it does not leave
+    assert in_plan_mode(cli)
 
+    leave_plan_mode(cli)
     cli._apply_mode(READ_ONLY)
     _by_command(cli)
     assert cli.current_mode is READ_ONLY
-    handle_plan_command(cli, "implement")
+    handle_plan_command(cli, "")
     assert _mode(cli) is READ_ONLY
 
 
@@ -192,13 +234,10 @@ def test_plan_mode_is_not_saved(cli):
 # ── the prompt ───────────────────────────────────────────────────────────
 
 
-def test_only_a_draft_session_gets_the_old_prompt(cli):
-    """It demands ``plan_save``. A host's switch opened no draft."""
-    _by_host(cli)
-    assert "You are in plan mode." in cli.agent._build_volatile_tail()
-    leave_plan_mode(cli)
-    _by_command(cli)
-    assert "=== PLAN MODE ===" in cli.agent._build_volatile_tail()
+def test_the_model_gets_the_short_prompt_and_no_plan_tools(planning):
+    tail = planning.agent._build_volatile_tail()
+    assert "You are in plan mode." in tail and "plan_save" not in tail
+    assert not {"plan_save", "plan_finalize"} & set(planning.agent.tools.tools)
 
 
 # ── a held grant left behind when a host ended plan mode ─────────────────────
@@ -232,19 +271,6 @@ def test_resume_ends_a_held_grant(cli):
     _by_host(cli)
     leave_plan_mode(cli)
     assert cli.allow_all_tools is False
-
-
-def test_the_draft_tools_are_offered_only_to_a_draft_session(cli):
-    """Without one, both answer "Error: not in plan mode."."""
-    def offered():
-        tools = cli.agent.tools.to_openai_format(plan_mode=cli.agent._plan_draft_open)
-        return {t["function"]["name"] for t in tools} & {"plan_save", "plan_finalize"}
-
-    _by_host(cli)
-    assert offered() == set()
-    leave_plan_mode(cli)
-    _by_command(cli)
-    assert offered() == {"plan_save", "plan_finalize"}
 
 
 def test_a_held_grant_does_not_approve_after_a_host_ends_plan_mode(cli):

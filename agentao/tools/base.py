@@ -280,7 +280,7 @@ def _declares_shell_spec(tool: object) -> bool:
 # tool is the parent's instance, and everything else is left out. ``host`` is the default and
 # the fail-closed reading, so a tool registered by a bare ``agent.tools.register(tool)`` is a
 # host tool.
-TOOL_ORIGINS: frozenset = frozenset({"builtin", "host", "mcp", "agent", "plan"})
+TOOL_ORIGINS: frozenset = frozenset({"builtin", "host", "mcp", "agent"})
 
 
 class ToolRegistry:
@@ -426,10 +426,6 @@ class ToolRegistry:
         """List all registered tools."""
         return list(self.tools.values())
 
-    # Tools that are only exposed to the model when plan mode is active.
-    # Centralised here so the chat loop, token accounting, and tests stay in sync.
-    _PLAN_ONLY_TOOLS = frozenset({"plan_save", "plan_finalize"})
-
     def to_openai_format(
         self,
         *,
@@ -440,10 +436,8 @@ class ToolRegistry:
         """Convert all tools to OpenAI function-calling format.
 
         Args:
-            plan_mode: When ``False`` (default), plan-only tools (``plan_save``,
-                ``plan_finalize``) are omitted from the schema. The chat loop
-                passes ``Agentao._plan_draft_open`` so the model only sees
-                these tools in a ``/plan`` session, where they work.
+            plan_mode: Ignored: no tool is offered only in plan mode. Kept
+                because hosts pass it (docs/design/plan-mode-retirement.md §5).
             key: The request's ``(api_format, canonical base_url, model)``.
                 MCP tools a verified rule says that endpoint refuses are left
                 out (:meth:`excluded_names`). ``None`` (default) leaves out
@@ -467,6 +461,5 @@ class ToolRegistry:
         return [
             tool.to_openai_format()
             for tool in sorted(self.tools.values(), key=lambda t: t.name)
-            if (plan_mode or tool.name not in self._PLAN_ONLY_TOOLS)
-            and tool.name not in excluded
+            if tool.name not in excluded
         ]

@@ -1,158 +1,81 @@
 # 4. Plan 模式
 
-Plan 模式是个"先想再做"的循环。Agent 进入**只读**状态，把计划写到一个文件里，只有你明确批准后才切回执行模式。任务大、风险高、思路不清的时候用它。
+在 plan 模式下，agent 只调查任务并提出方案，不能改动你的文件。你在对话里审阅方案，退出 plan 模式，再自己决定何时实施。
 
-## 模型
-
-```
-[normal] ── /plan ──→ [plan mode]
-                        │  只读 · 草稿写到 .agentao/plan.md
-                        │
-                        ├── /plan implement ──→ [normal]（恢复原模式，把计划交给 agent）
-                        └── /plan clear     ──→ [normal]（恢复原模式，计划归档）
-```
-
-Plan 模式是独立的一档权限 — 与 `read-only` `workspace-write` `full-access` 平行。进入时把当前模式存起来，退出时还原。
-
-## `/plan` — 切换 plan 模式
+## `/plan` — 开启或关闭 plan 模式
 
 ```text
 > /plan
-[Plan mode ON]  (read-only; LLM will plan, not execute)
-Ask what to plan. When done: /plan implement · /plan clear
-```
+Plan mode ON  (the LLM researches and proposes; file writes are denied)
+Ask what to plan. /plan again leaves plan mode and restores workspace-write.
 
-Plan 模式开启时：
-
-- 拒绝写入：不能 `write_file`、`replace`。`git diff`、`ls` 等只读 shell 命令可以运行，其他 shell 命令一律拒绝
-- 联网规则与 `workspace-write` 相同：受信任的文档域名直接放行，其他域名会询问
-- 其他非只读工具一律拒绝，你的 `allow` 规则也不能放行。MCP 工具同样如此，除非服务器受信任且把该工具标为 `readOnlyHint`。`cancel_background_agent` 也会被拒绝：要停掉后台 agent，请自己用 `/agent cancel <id>`
-- 确认框只对这一次调用有效，不提供"本会话全部允许"
-- Agent 一边思考一边把计划写到 `.agentao/plan.md`
-- `/mode` 被**锁住**（会提示 "Cannot change permission mode while in plan mode"）
-
-接下来你用普通对话告诉 agent 该计划什么。多轮对话、追问、修改都可以。计划文件会随着对话演化被改写。
-
-```text
-> /plan
-[Plan mode ON]
-> 我们要加 OAuth 登录。先把 codebase 走一遍提一份计划。
-[agent 读文件、思考、写 .agentao/plan.md]
+> 我们要加 OAuth 登录。先读代码，提一个方案。
+[agent 读文件，回复方案]
 > 复用现有的 session middleware，别再加一份新的。
-[agent 重写 .agentao/plan.md]
+[agent 修改方案]
+
+> /plan
+Plan mode OFF. Permission mode: workspace-write (file writes allowed)
+
+> 按这个方案实施。
 ```
 
-## `/plan`（已开启时）— 查看状态 + 草稿
+::: warning 第二次 `/plan` 可能恢复写权限
+退出 plan 模式会恢复进入之前的权限模式：`read-only`、`workspace-write` 或 `full-access`，退出提示会写明是哪一个。如果进入 `/plan` 之前回答过 `2`（本会话全部允许），这个授权会重新生效，CLI 会提示。用 `/mode <模式>` 可以结束它。
+:::
 
-```text
-> /plan          # 已经在 plan 模式
-[plan mode is ON]
-Saved plan: .agentao/plan.md
+退出 plan 模式不会开始实施。需要实施时，再发一条消息。
 
-# OAuth integration
-1. ...
-2. ...
-```
+`/plan` 不带参数。`/plan show`、`/plan implement`、`/plan clear` 和 `/plan history` 已在 0.6.1 移除：输入后只显示说明，不改变权限模式。
 
-跟 `/plan show` 一样，外加一句"你还在 plan 模式"的提醒。
+## Plan 模式下能用什么
 
-## `/plan show` — 显示已保存的计划
+| 工具 | Plan 模式下 |
+|------|-------------|
+| 读取和搜索文件、`ask_user` | 允许 |
+| `write_file`、`replace`、`todo_write` | 拒绝 |
+| Shell | `git diff`、`ls`、`grep` 等只读命令可以运行，其他命令一律拒绝 |
+| 联网 | 与 `workspace-write` 相同：受信任的文档域名直接放行，其他域名会询问 |
+| 子代理 | 允许，受同样的限制，见下文 |
+| MCP 和宿主工具 | 拒绝，除非工具是只读的：受信任服务器标了 `readOnlyHint` 的工具，或设置了 `is_read_only` 的宿主工具 |
 
-```text
-> /plan show
-```
+- 被拒绝的工具，你的 `allow` 规则也不能在 plan 模式下放行。
+- 确认框只对这一次调用有效，不提供“本会话全部允许”。
+- 退出 plan 模式之前，不能用 `/mode` 切换，也不能启动或恢复目标。
+- agent 不能停掉后台代理，请自己用 `/agent cancel <id>`。
 
-打印 `.agentao/plan.md`（如果 `/markdown` 开着会渲染成 Markdown）。无论 plan 模式开没开都能用 — `/plan implement` 之后回看以前的计划很方便。
+## 子代理
 
-## `/plan implement` — 退出 plan 模式开始执行
+agent 可以把调查工作委派出去。子代理启动时取得当时的权限，之后不再变化：
 
-```text
-> /plan implement
-Plan mode OFF. Permission mode: workspace-write
+- 在 plan 模式下启动的子代理不能写入，你退出 plan 模式后也一样。
+- **在 `/plan` 之前启动的后台子代理保留原来的权限，仍然可以写文件。** 用 `/agent status` 查看，必要时用 `/agent cancel <id>` 停掉。
 
-Current plan (.agentao/plan.md):
-# OAuth integration
-1. ...
-2. ...
+## 其他进入方式
 
-Ask the agent to implement the plan above.
-```
+- `agentao run --permission-mode plan` 以 plan 模式运行一次（[12. 非交互入口](./12-non-interactive)）。有调用被拒绝时，运行以退出码 `3` 结束。
+- 宿主调用 `agent.set_permission_mode("plan")`，ACP 客户端用 `session/set_mode` 并传 `modeId: "plan"`。在 CLI 里，宿主开启的 plan 模式也可以用 `/plan` 退出。
 
-发生了什么：
-
-1. plan 模式标记清除
-2. 进入 plan 之前的权限模式被还原。如果进入 `/plan` 前回答过 `2`（临时完全访问），这个授权继续有效，它下面的模式是回答 `2` 之前的模式，与 `/sessions resume` 结束授权时恢复的模式相同
-3. 计划内容重新打印一次，让下一条消息有视觉上下文
-4. 计划文件**保留** — agent 拿到了，你之后 `/plan show` 也能再看
-
-然后你说"开始"、"实施第一步"之类。Agent 正常调工具，把计划当持久化参考。
-
-## `/plan clear` — 丢弃并归档
-
-```text
-> /plan clear
-Plan archived and cleared. Plan mode OFF.
-```
-
-发生了什么：
-
-1. 当前 `.agentao/plan.md` 被搬到带时间戳的归档（用 `/plan history` 找回）
-2. 如果 plan 模式开着，会关掉，原模式还原
-3. Agent 失去这份计划 — 下一轮从空开始
-
-什么时候用：
-
-- 觉得计划不对，想从头来
-- 一个任务做完，要给下一个计划留个干净起点
-- 要关 plan 模式但又不想实施这个计划
-
-## `/plan history` — 浏览历史归档
-
-```text
-> /plan history
-
-Plan history (most recent first)
-
-  20260505-2240-oauth
-    加 OAuth 登录。复用现有 session middleware。改路由...
-
-  20260505-1830-refactor-tools
-    把 ToolRegistry 拆成注册和分发...
-```
-
-每条归档显示文件 stem（带时间戳）+ 该计划 `## Context` 段落的摘要。要看全文就直接打开 `.agentao/plan-history/` 下的对应文件。
-
-## 什么时候该用 plan 模式
-
-| 情况 | plan 模式怎么帮你 |
-|---|---|
-| 任务横跨多个文件 | 先规划能避免工具循环走死路 |
-| 副作用让你紧张 | 结构上就是只读的，危险工具根本碰不到 |
-| 在用更小 / 更便宜的模型 | plan 模式让模型保持在轨上（不会工具左右横跳） |
-| 在评审别人的设计，再决定做不做 | 计划文件是个能分享的产物 |
-| 准备跨多次会话实施 | 计划留在 `.agentao/plan.md`，`/clear` 也带不走 |
+无论从哪里进入，模型收到的指令都一样。
 
 ## 容易踩的坑
 
-- **`/plan implement` 不会自动开干** — 它只是退出 plan 模式 + 打印计划。还得你说一句"开始"才会动。
-- **手动改 `.agentao/plan.md`** — 没问题，agent 会重读。但如果你在 agent 思考中途改，会被覆盖。在两轮之间改。
-- **plan 模式中 `/clear`** — 新会话从*普通*模式开始（plan 标记是会话级的）。计划文件还在磁盘上，`/plan show` 仍能看。
-- **`/plan clear` 和 `/clear` 别混了** — 不同动词。`/clear` 轮换对话；`/plan clear` 归档计划文件。
+- **什么都不会保存。** 方案只在对话里。要留下来，请先退出 plan 模式，再让 agent 写进文件。
+- **plan 模式中 `/clear` 或 `/new`** — 新会话从 `workspace-write` 开始，与进入 `/plan` 之前的模式无关。
+- **plan 模式中 `/sessions resume`** — 仍留在 plan 模式，并结束“全部允许”的授权。
+- **旧版本的计划文件**（`.agentao/plan.md`、`.agentao/plan-history/`）留在磁盘上，agentao 不读也不删。
 
 ## 接下来读什么
 
 | 想做的事 | 读 |
 |---|---|
-| 在 plan 中激活某个 skill | [5. Skills 与 Crystallize](./5-skills-crystallize) |
-| 把规划好的做法存成可复用的 skill | [5. Skills 与 Crystallize](./5-skills-crystallize) → `/crystallize` |
-| 看驱动 plan 模式的 prompt 端实现 | [Part 5.6 · 系统提示定制](/zh/part-5/6-system-prompt) |
+| 了解其他权限模式 | [3. 权限与模式](./3-permissions-modes) |
+| 让 agent 围绕一个目标连续干很多轮 | [13. 长任务目标](./13-goal) |
+| 把一套做法存成可复用的 skill | [5. Skills 与 Crystallize](./5-skills-crystallize) → `/crystallize` |
+| 看 plan 模式的指令在提示里的位置 | [Part 5.6 · 系统提示定制](/zh/part-5/6-system-prompt) |
 
 ---
 
-::: info 这一章在体系里的位置
-Plan 模式实现在 [`agentao/plan/controller.py`](https://github.com/jin-bo/agentao/blob/main/agentao/plan/controller.py) 里，嵌入式 API 暴露同样的能力：`agent.enter_plan_mode()` / `agent.exit_plan_mode()` / `agent.show_plan()`。IDE 宿主可以用同一份产物驱动同一套工作流。
-:::
-
 ::: tip 真相源头
-命令语法：`/help`。行为：[`agentao/cli/commands/planning.py:handle_plan_command`](https://github.com/jin-bo/agentao/blob/main/agentao/cli/commands/planning.py)。计划文件默认路径 `.agentao/plan.md`（[`agentao/plan/session.py`](https://github.com/jin-bo/agentao/blob/main/agentao/plan/session.py)）。
+命令语法：`/help`。行为：[`agentao/cli/commands/planning.py:handle_plan_command`](https://github.com/jin-bo/agentao/blob/main/agentao/cli/commands/planning.py)。设计：[`plan-mode-retirement.zh.md`](https://github.com/jin-bo/agentao/blob/main/docs/design/plan-mode-retirement.zh.md)。
 :::

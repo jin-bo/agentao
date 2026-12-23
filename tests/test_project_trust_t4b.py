@@ -347,7 +347,7 @@ def test_an_unsaved_read_only_still_applies_for_the_session(tmp_path, printed):
 
     # Leaving /plan restores the saved mode: still read-only.
     handle_plan_command(cli, "")
-    handle_plan_command(cli, "clear")
+    handle_plan_command(cli, "")
     assert cli.current_mode is PermissionMode.READ_ONLY
 
 

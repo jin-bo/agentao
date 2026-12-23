@@ -13,14 +13,13 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Dict, Optional
 
-import readchar
 from prompt_toolkit.formatted_text import ANSI
 from rich.markdown import Markdown
 from rich.markup import escape as markup_escape
 
 from ..capabilities.process import build_child_env, kill_process_tree
 from ._globals import console, split_subcommand
-from .plan_mode import in_plan_mode, leave_plan_mode
+from .plan_mode import in_plan_mode
 from .session import checkpoint_session
 from .transport import end_thinking
 
@@ -517,24 +516,6 @@ def run_loop(cli: "AgentaoCLI") -> None:
 
             cli._flush_acp_inbox()
 
-            # The draft of a ``/plan`` session. Not once a host has moved the
-            # engine out of PLAN: the session is then no longer planning.
-            planning = in_plan_mode(cli)
-            if planning and cli._plan_session.is_active:
-                from ..plan.session import PlanPhase as _PlanPhase
-                if cli._plan_session.phase != _PlanPhase.APPROVAL_PENDING:
-                    if cli._plan_session.draft_id is None or (
-                        response and cli._plan_session.draft != response.strip()
-                    ):
-                        auto_saved = cli._plan_controller.auto_save_response(response)
-                        if auto_saved:
-                            console.print(
-                                f"[dim]Plan auto-saved → {cli._plan_session.current_plan_path}[/dim]"
-                            )
-
-            if cli._plan_session.consume_approval_request() and planning:
-                _handle_plan_approval(cli)
-
         except KeyboardInterrupt:
             end_thinking(cli, restart_status=False)
             if cli.current_status:
@@ -681,61 +662,6 @@ def _copy_last_response(cli: "AgentaoCLI") -> None:
         console.print(
             f"\n[error]Copy failed: {markup_escape(last_error)}[/error]\n"
         )
-
-
-def _handle_plan_approval(cli: "AgentaoCLI") -> None:
-    _plan_draft = cli._plan_controller.show_draft()
-    if _plan_draft:
-        console.print(f"\n[dim]{cli._plan_session.current_plan_path}[/dim]\n")
-        console.print(Markdown(_plan_draft) if cli.markdown_mode else _plan_draft)
-        console.print()
-    console.print("[bold magenta]Execute this plan?[/bold magenta] [dim][y/N][/dim] ", end="")
-    try:
-        _key = readchar.readkey()
-        console.print()
-        if _key in ("y", "Y"):
-            leave_plan_mode(cli)
-            cli._plan_session.reset()
-            from ..permissions import PermissionMode as _PM
-            if cli.current_mode == _PM.READ_ONLY:
-                from ..runtime.permission_mode import apply_permission_mode
-                cli.current_mode = _PM.WORKSPACE_WRITE
-                # Not ``_apply_mode``: ``allow_all_tools`` was just restored
-                # from before plan mode and must survive. The helper still
-                # moves both switches and records the transition.
-                apply_permission_mode(
-                    cli.agent, _PM.WORKSPACE_WRITE, cause="cli-plan-implement",
-                )
-                cli.readonly_mode = False
-                if cli.allow_all_tools:
-                    # The grant goes on over the mode just switched to, so a
-                    # later ``/sessions resume`` restores it, not read-only.
-                    cli._pre_grant_mode = _PM.WORKSPACE_WRITE
-            console.rule("[bold green]Assistant[/bold green]", style="green")
-            cli.current_status = console.status("[bold yellow]Thinking...", spinner="dots")
-            cli.current_status.start()
-            try:
-                _exec_response = cli.agent.chat("Now implement the plan. Follow the steps you outlined above.")
-                cli.last_response = _exec_response
-            finally:
-                end_thinking(cli, restart_status=False)
-                if cli.current_status:
-                    cli.current_status.stop()
-                cli.current_status = None
-                checkpoint_session(cli)
-            console.print()
-            _print_final_response(cli, _exec_response)
-            _pf = cli._plan_session.current_plan_path
-            if _pf.exists():
-                cli._plan_controller._archive_plan()
-                _pf.unlink()
-                console.print(f"[dim]Plan executed and archived.[/dim]\n")
-        else:
-            cli._plan_controller.reject_approval()
-            console.print("[dim]Plan not approved. Continue refining or /plan implement when ready.[/dim]\n")
-    except (KeyboardInterrupt, EOFError):
-        cli._plan_controller.reject_approval()
-        console.print()
 
 
 # ── /goal continuation loop ─────────────────────────────────────────────
@@ -1012,10 +938,8 @@ def _no_progress_reason(cli: "AgentaoCLI") -> Optional[str]:
 def run_goal_continuation(cli: "AgentaoCLI", goal, *, _run_turn=None) -> None:
     """Host-owned outer continuation loop for an active ``/goal``.
 
-    Generalizes the one-shot post-plan-mode ``chat()`` (see
-    ``_handle_plan_approval``) into a sustained ``while goal.is_active`` loop:
-    drive the agent toward ``goal.objective``, injecting the ``update_goal``
-    tool so the agent can mark the goal complete/blocked, and stop on a
+    A sustained ``while goal.is_active`` loop: drive the agent toward
+    ``goal.objective``, injecting the ``update_goal`` tool so the agent can mark the goal complete/blocked, and stop on a
     complete/blocked status or a tripped time/turn budget (one final wrap-up
     turn). Deliberately NOT built on the plugin ``Stop`` / ``force_continue``
     path (hard-capped at 3 under `agentao-v1`, 8 for a `claude-code@profile-1` rule; injects a visible user message) — the host owns the

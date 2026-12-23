@@ -5,6 +5,8 @@ shipped_in: "0.4.9"
 
 # Host tool allowlist: `enabled_tools` (design draft · converged)
 
+> **Update (0.6.1):** `plan_save`, `plan_finalize` and `_PLAN_ONLY_TOOLS` are gone (`plan-mode-retirement.md` §4.5). Only the `mcp_` prefix is reserved.
+
 **Status:** **Implemented** (PR #68) and **shipped in 0.4.9** as `Agentao(enabled_tools=...)`. The text below is the design as drafted; where it and the code differ, the code and `docs/reference/host-api.md` are what exists. The additive dual of `host-tool-injection` (`extra_tools` / `disable_tools`, already shipped).
 **Audience:** agentao maintainers who want to give hosts a declarative "minimal tool set" selector; and reviewers of the follow-up PR.
 **Companions:**

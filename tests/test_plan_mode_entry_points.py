@@ -17,7 +17,6 @@ from agentao import Agentao
 from agentao.acp import session_set_mode as acp_set_mode
 from agentao.acp.models import AcpSessionState
 from agentao.permissions import PermissionEngine, PermissionMode, is_plan_mode
-from agentao.plan import PlanPhase
 
 from .support.acp_server import make_initialized_server
 
@@ -91,8 +90,6 @@ def test_the_request_says_it_is_planning(tmp_path, monkeypatch, enter):
     (request,) = sent
     assert SHORT_PROMPT in request
     assert AUTONOMOUS not in request
-    # Only the CLI registers these.
-    assert "plan_save" not in request
 
 
 def test_leaving_plan_mode_drops_the_prompt(tmp_path):
@@ -126,13 +123,22 @@ def test_plan_mode_does_not_ask_for_todo_write(tmp_path):
     agent.close()
 
 
-def test_a_draft_session_alone_is_not_plan_mode(tmp_path):
-    """``PlanSession`` no longer decides: the engine does."""
-    agent = _agent(tmp_path, [])
-    agent._plan_session.phase = PlanPhase.ACTIVE
-    assert agent._plan_mode is False
-    assert AUTONOMOUS in agent._build_system_prompt()
-    assert agent._build_volatile_tail() == ""
+def test_a_history_with_the_old_plan_tools_still_runs(tmp_path):
+    """A session saved before 0.6.1 can hold calls to ``plan_save``."""
+    sent = []
+    agent = _agent(tmp_path, sent)
+    agent.messages = [
+        {"role": "user", "content": "plan it"},
+        {"role": "assistant", "content": "", "tool_calls": [{
+            "id": "c1", "type": "function",
+            "function": {"name": "plan_save", "arguments": '{"content": "# Plan"}'},
+        }]},
+        {"role": "tool", "tool_call_id": "c1", "name": "plan_save",
+         "content": "Draft saved. draft_id: 1"},
+        {"role": "assistant", "content": "saved"},
+    ]
+    assert agent.chat("go on") == "done"
+    assert "Draft saved. draft_id: 1" in sent[0]
     agent.close()
 
 

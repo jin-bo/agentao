@@ -75,7 +75,7 @@ Agentao is an **embedded agent harness**. One runtime drives the interactive CLI
 | `agentao/plugins/` | The plugin **runtime** only (models, hooks, validators). The loader is in `embedding/plugins/`. The hook subsystem is in `plugins/hooks/`. |
 | `agentao/permissions.py` + `permissions_hardline/` | `PermissionEngine` and the command floor. `_scanner.py::hardline_check()` runs `generic_floor()` on **every** dialect, then the PowerShell table (`_windows.py`, `_powershell.py`). The pattern table compiles on first use (`_patterns.py::_hardline_patterns_compiled`, #505). |
 | `agentao/cli/` | Interactive CLI package: `app.py` (`AgentaoCLI`), `entrypoints.py`, `run.py`, `commands/`, `subcommands.py`, `diagnostics_cli.py`. |
-| Supporting | `prompts/` (`SystemPromptBuilder`), `agents/` (sub-agents), `plan/`, `capabilities/` (with `process.py::run_captured`), `tooling/registry.py::register_builtin_tools`, `security/`, `context_manager.py`. Sessions: `embedding/sessions.py`. |
+| Supporting | `prompts/` (`SystemPromptBuilder`), `agents/` (sub-agents), `plan/` (unused stubs, removed in 0.7.0), `capabilities/` (with `process.py::run_captured`), `tooling/registry.py::register_builtin_tools`, `security/`, `context_manager.py`. Sessions: `embedding/sessions.py`. |
 
 `security/` holds `secret_scan.py`, `path_policy.py`, `unicode_tags.py` and `url_policy.py`. `url_policy.py` has paired sync and async surfaces, but only **one** copy of the policy.
 
@@ -99,7 +99,7 @@ All tools inherit from `Tool` (sync) or `AsyncToolBase` (async) in `agentao/tool
   - a copy or a declaration that raises.
   - a declaration that is a bound method (a missing `@property`).
   - a `__copy__` that returns `self` or a tool with a different name.
-- The declaration does not outrank the `tools:` list. **The child never gets** agent tools or plan tools.
+- The declaration does not outrank the `tools:` list. **The child never gets** agent tools.
 - **Permissions:** the child's engine is `parent_engine.snapshot()`, never a re-read of `permissions.json`. Install it with `ToolRunner.set_permission_engine`, because the planner holds its own reference. A **background** sub-agent gets `SdkTransport(confirm_tool=lambda *_: False)`.
 - `NullTransport` approves everything, with one exception. It refuses a confirmation that the MCP Skills gate asked (`transport/confirmation.py::gate_note`). A callback-less `SdkTransport` and a `build_compat_transport()` without `confirmation_callback` also refuse it.
 
@@ -123,14 +123,14 @@ Use `/mode read-only | workspace-write | full-access` to change modes. To enter 
 - `read-only`: blocks write and shell tools. It allows `activate_skill` and `todo_write`. This mode has **two switches**: the runner flag and the engine mode. `ToolRunner.readonly_active` honours either.
 - `workspace-write`: allows file writes and safe shell, and asks for web. This is the default.
 - `full-access`: allows all tools without a prompt.
-- `plan`: the LLM plans and does not execute. **The engine's `active_mode` is the only state** (`permissions.py::is_plan_mode`; CLI: `cli/plan_mode.py::in_plan_mode`). Never ask `PlanSession` or `cli.current_mode` whether a session is planning: `current_mode` stays the mode to go back to. Design: `docs/design/plan-mode-retirement.md`.
+- `plan`: the LLM plans and does not execute. **The engine's `active_mode` is the only state** (`permissions.py::is_plan_mode`; CLI: `cli/plan_mode.py::in_plan_mode`). Never ask `cli.current_mode` whether a session is planning: `current_mode` stays the mode to go back to. Design: `docs/design/plan-mode-retirement.md`.
 
 **Every switch goes through `runtime/permission_mode.py::apply_permission_mode`.** Hosts call it as `Agentao.set_permission_mode(mode, cause=)`.
 - It moves both switches.
 - It emits `READONLY_MODE_CHANGED` (only on a real flip), then `PERMISSION_MODE_CHANGED`.
 - A new entry path must call this helper. Never call `engine.set_mode` alone, because it records nothing.
 
-Callers and their `cause`: `/mode` (`cli/app.py::_apply_mode`, `"cli"`), leaving plan mode (`_apply_mode(cause="cli-plan-exit")`), ACP `session/set_mode` (`"acp"`), `agentao run` (`"run"`), `/plan` entering plan mode (`"cli-plan"`), the answer "2" at a confirmation prompt (`"cli-allow-all"`), approving a plan (`"cli-plan-implement"`), `/clear` and `/new` (`_apply_mode(cause="cli-reset")`), `/sessions resume` ending that grant (`"cli-resume"`). `/plan` entering plan mode, the answer "2", approving a plan and `/sessions resume` do not use `_apply_mode`, because they must not save the mode. `/permission` names the last cause as the mode's source (#668), so a new entry path needs its own cause.
+Callers and their `cause`: `/mode` (`cli/app.py::_apply_mode`, `"cli"`), leaving plan mode (`_apply_mode(cause="cli-plan-exit")`), ACP `session/set_mode` (`"acp"`), `agentao run` (`"run"`), `/plan` entering plan mode (`"cli-plan"`), the answer "2" at a confirmation prompt (`"cli-allow-all"`), `/clear` and `/new` (`_apply_mode(cause="cli-reset")`), `/sessions resume` ending that grant (`"cli-resume"`). `/plan` entering plan mode, the answer "2" and `/sessions resume` do not use `_apply_mode`, because they must not save the mode. `/permission` names the last cause as the mode's source (#668), so a new entry path needs its own cause.
 
 **Exception: a starting state emits nothing.**
 - `Agentao(permission_mode=...)` and `build_from_environment(permission_mode=...)` go through `_set_initial_permission_mode`.
@@ -140,7 +140,7 @@ Callers and their `cause`: `/mode` (`cli/app.py::_apply_mode`, `"cli"`), leaving
 ### System prompt composition
 
 **The model gets its instructions in two messages. The second message is not in history.**
-- `agent.py::_build_system_prompt()` builds the stable prefix. The prefix is byte-identical across the turns of a session and ends at `<memory-stable>`. `builder.py::_build_sections()` sets the order. Plan mode suppresses the available agents.
+- `agent.py::_build_system_prompt()` builds the stable prefix. The prefix is byte-identical across the turns of a session and ends at `<memory-stable>`. `builder.py::_build_sections()` sets the order.
 - `agent.py::_build_volatile_tail()` builds the volatile tail: the active-skills block (task lines and pointers; a skill's body only when no sync ran), todos and the plan prompt (`_build_volatile_sections()`). It wraps them in one `<system-reminder>` and appends it to the **outgoing request** as a trailing `user` message.
 
 Invariants (`docs/design/llm-api-adapters.md` §2.3):
@@ -334,7 +334,7 @@ The rules for config, transports, threading, SDK versions, protocol era, OAuth a
 
 `agentao/cli/help_text.py` has the authoritative list (`/help`). These commands change agent behaviour:
 
-- `/mode`, `/plan`, `/plan implement`, `/plan show`: see Permission modes.
+- `/mode`, `/plan` (a toggle, no argument): see Permission modes.
 - `/goal <objective> [--for 30m] [--turns 10] [--unbounded]`, with `show|budget|pause|resume|edit|clear`. The host owns the loop (`cli/input_loop.py::run_goal_continuation`). State: `.agentao/goal.json`. The CLI injects `update_goal` with `add_tool`. See Common gotchas.
 - `/new` = `/clear`: saves the session, then clears the conversation. Memory files and session summaries stay.
 - `/model`, `/provider`, `/temperature`.

@@ -127,13 +127,13 @@ def test_add_tool_rejects_a_name(tmp_path, name, match):
         agent.close()
 
 
-@pytest.mark.parametrize("replace", [False, True])
-def test_add_tool_plan_name_rejected(tmp_path, replace):
-    """Closes the ``add_tool(name='plan_save', replace=True)`` loophole."""
-    agent = make_dummy_agent(tmp_path)
+def test_the_old_plan_tool_names_are_free(tmp_path):
+    """Reserved until 0.6.1 removed the two tools."""
+    agent = make_dummy_agent(tmp_path, extra_tools=[NamedTool("plan_save")])
     try:
-        with pytest.raises(ValueError, match="reserved for plan mode"):
-            agent.add_tool(NamedTool("plan_save"), replace=replace)
+        agent.add_tool(NamedTool("plan_finalize"))
+        assert {"plan_save", "plan_finalize"} <= set(agent.tools.tools)
+        assert agent.remove_tool("plan_save") is True
     finally:
         agent.close()
 
@@ -161,7 +161,6 @@ def test_remove_tool_unknown_returns_false(tmp_path):
 
 @pytest.mark.parametrize("name, match", [
     pytest.param("mcp_alpha_ping", "reserved 'mcp_' prefix", id="mcp-prefix"),
-    pytest.param("plan_finalize", "reserved for plan mode", id="plan-name"),
     # A non-string name fails with a clear ValueError, not an AttributeError.
     pytest.param(123, "must be a string", id="non-string"),
 ])
@@ -183,15 +182,6 @@ def test_add_then_remove_round_trip(tmp_path):
         assert "ephemeral" not in agent.tools.tools
     finally:
         agent.close()
-
-
-# ── Construction-time tightening (the §5.2 spillover) ─────────────────────
-
-
-def test_extra_tools_plan_name_rejected_at_construction(tmp_path):
-    """Reserving plan names also closes 'extra_tools named plan_save'."""
-    with pytest.raises(ValueError, match="reserved for plan mode"):
-        make_dummy_agent(tmp_path, extra_tools=[NamedTool("plan_save")])
 
 
 # ── Visibility: changes reach the per-call schema snapshot ────────────────

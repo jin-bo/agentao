@@ -154,8 +154,7 @@ def test_a_switch_after_construction_is_still_recorded(tmp_path):
 
 @pytest.mark.parametrize("mode", ["plan", PermissionMode.PLAN])
 def test_plan_is_refused_at_construction(tmp_path, mode):
-    # The PLAN preset without a PlanSession would deny without telling the
-    # model it is planning; plan mode has its own entry points.
+    # Plan mode is entered after construction, with ``set_permission_mode``.
     with pytest.raises(ValueError, match="not accepted at construction"):
         _make(tmp_path, permission_mode=mode)
 
@@ -317,8 +316,8 @@ def test_build_from_environment_refuses_plan_before_opening_anything(tmp_path):
 
 def test_set_initial_permission_mode_refuses_plan_itself(tmp_path):
     # Not only via its two callers' pre-filtering: the helper enforces the
-    # construction vocabulary, so a future caller cannot reach PLAN without
-    # a PlanSession through it.
+    # construction vocabulary, so a future caller cannot start in PLAN
+    # through it.
     from agentao.runtime.permission_mode import _set_initial_permission_mode
 
     agent = _make(tmp_path, permission_mode="workspace-write")

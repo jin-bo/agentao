@@ -35,7 +35,7 @@
 |---|---|---|---|
 | 后台子代理任务状态 | `.agentao/background_tasks.json` | `agents/bg_store.py::BackgroundTaskStore` | 锚定到 `working_directory`；未传 `persistence_dir` 时只在内存中。手改会与运行中的线程脱钩。来自之前对话和之前运行的已结束记录最多保留 50 条（按 `finished_at` 保留最新的），在启动时和每次启动后台子代理时清理；本次对话的记录和仍在运行的记录永远不会被清掉。这个 store 自己 pending 或 running 的任务同时最多 `max_concurrent` 个（构造参数，默认 6，`None` 表示不设上限；0.5.7）——超出时拒绝启动；这个文件里其他进程的记录不计入。`status: "failed"` 的记录在"跑完未抛异常但没答出来"时会带 `incomplete_reason`——它的有无用来区分"崩溃"（无 `result`）与"没跑完"（`result` 仍在且值得读）。0.4.15 之前写入的记录没有该字段。自 0.4.24 起，`status: "cancelled"` 的记录在**运行中**被取消时会保留这次跑出来的 `result` 与计数，在**开跑前**被取消时两者都没有；两种情况下 `incomplete_reason` 都是 `None`——status 本身已经说明了原因。**不做密钥扫描**——见下方注记。 |
 | 回放事件 | `.agentao/replays/*.jsonl` | `replay/` | 见 [开发者指南 6.6](../../developer-guide/zh/part-6/6-observability.md)。 |
-| 会话 / 计划 | `.agentao/sessions/`、`.agentao/plan-history/` | 多模块 | 单次会话产物。会话文件在 POSIX 上以 `0600` 权限写入。**不做密钥扫描**——见下方注记。 |
+| 会话 | `.agentao/sessions/` | 多模块 | 单次会话产物。会话文件在 POSIX 上以 `0600` 权限写入。**不做密钥扫描**——见下方注记。 |
 | 工具产物 | `.agentao/tool-outputs/` | `runtime/tool_result_formatter.py::_save_and_truncate` | 超长工具输出溢写到磁盘，由上下文中的摘录引用其路径。锚定到 `working_directory`（自 0.5.7；此前是进程 cwd——ACP 服务器或嵌入式宿主的会话并不与它共享这个目录）。按 mtime 超过 7 天的文件在会话第一次溢写时清理。**落盘前会做密钥扫描。** |
 | `/goal` 续跑状态 | `.agentao/goal.json` | `cli/goal_state.py::GoalState` | 一个长任务目标（目标描述、状态、时间/轮次上限、已用量）。跨重启存活；损坏或缺失一律按「没有目标」处理。见 [开发者指南 CLI 13](../../developer-guide/zh/cli/13-goal.md)。 |
 
@@ -117,7 +117,7 @@
 - **Loaders。**
   - `embedding/factory.py::_load_settings` — 读取 `agents.enable_builtin` / `enable_builtin_agents` 用作构造器的 `enable_builtin_agents` 默认值，以及 `replay`（`replay/config.py::load_replay_config`）。
   - `cli/app.py::_read_project_settings` — 交互式 CLI 启动时读取 `mode`。
-  - `plan/controller.py::_load_settings` — 临时完全访问授权（回答 `2`）期间退出 plan 模式、且没有记录授权前的模式时读取 `mode`。CLI 在按下 `2` 时会记录该模式，所以这只是兜底。
+  - `cli/plan_mode.py::_mode_to_restore` — 临时完全访问授权（回答 `2`）期间退出 plan 模式、且没有记录授权前的模式时读取 `mode`。CLI 在按下 `2` 时会记录该模式，所以这只是兜底。
   - `cli/app.py::_read_auto_wake` — 交互式 CLI 启动时读取一次 `background_agents.auto_wake`。
 - **失败行为。** 文件缺失或没有条目 → 静默当作 `{}`。文件不可读、不是合法 UTF-8、JSON 损坏、顶层不是对象、`version` 未知、项目条目不是 `{"path": ..., "settings": {...}}`、或不是普通文件（目录或命名管道）→ **打一条带路径的 warning**，再当作 `{}`（仍不会启动报错）。超过 Python 转换上限（默认 4300 位）的整数字面量算作 JSON 损坏，agentao 读取的其他 JSON 文件也一样。按 `utf-8-sig` 读取，因此带 BOM 的文件能正常加载，而不是被整份丢弃。`/replay on` / `/replay off` 会回写这份文件（持文件锁、重新读取、只改本项目的条目，并用 `0600` 临时文件替换；无法创建临时文件时不写入），因此改为拒绝：文件无法使用，或在 `replay.max_instances` 之外含有 JSON 无法表示的数时，打印错误并保持文件不变，因为覆盖写入会丢掉其他项目的设置。`/mode` 也会写这份文件，同样拒绝写入，该模式仍在本次会话中生效。非有限的 `replay.max_instances`（`1e309` 读出来是无穷大）回写为实际生效的数量 20。该 warning 走 `agentao` logger：只有在尚未挂上任何 handler 时才会到终端（Python 的 `lastResort`）。实际上项目设置的读取在此之前，`mcp.json` / `skills_config.json` 在 LLM client 挂上 file handler 之后，因此后两者只进 `agentao.log`。`agentao doctor` 三者都会呈现。
 - **重要。** factory 启动时**不会**把 `mode` 应用到引擎；`PermissionEngine` 始终以 `workspace-write` 初始化。`mode` 字段是"上次持久化的模式"，用于恢复路径与 CLI 展示——运行期模式切换走 CLI 命令或 `PermissionEngine.set_mode()`。

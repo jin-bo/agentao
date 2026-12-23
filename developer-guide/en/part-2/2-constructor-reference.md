@@ -258,7 +258,7 @@ agent = Agentao(
 | `prompt_cache` | `None` (off) | `"anthropic"` puts explicit prompt-cache breakpoints on each request (at most 3). Off by default because endpoint support is not verified. Never inferred from the URL or model name. Env equivalent: `LLM_PROMPT_CACHE`, read only by the factory |
 | `prompt_cache_ttl` | `None` (provider default, `"5m"`) | `"5m"` or `"1h"`. Ignored while `prompt_cache` is off. Env equivalent: `LLM_PROMPT_CACHE_TTL` |
 | `compaction_controller` | `None` | A synchronous callable that allows, cancels, or supplies the summary for a compaction. Fail-open: a raise counts as allow. See [`host-api.md`](https://github.com/jin-bo/agentao/blob/main/docs/reference/host-api.md) |
-| `plan_session` | `None` (a fresh `PlanSession`) | The CLI's plan draft. It does not decide whether the agent is planning: the engine's mode does. An embedded host leaves it alone and calls `set_permission_mode("plan")` |
+| `plan_session` | `None` | **Deprecated, ignored since 0.6.1, removed in 0.7.0.** A value other than `None` emits a `DeprecationWarning`. To plan, call `set_permission_mode("plan")` after construction |
 :::
 
 ::: details The 8 legacy callbacks (removed in 0.5.0)

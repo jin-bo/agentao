@@ -58,8 +58,7 @@ def apply_permission_mode(
     ``cause`` names the entry path — ``"cli"`` (``/mode``),
     ``"cli-allow-all"`` (answering "2" at the confirmation prompt),
     ``"cli-plan"`` (``/plan`` entering plan mode), ``"cli-plan-exit"``
-    (leaving plan mode: ``/plan implement``, ``/plan clear``, a reset),
-    ``"cli-plan-implement"`` (approving a plan, which leaves read-only),
+    (leaving plan mode: ``/plan`` again, a reset),
     ``"cli-reset"`` (``/clear`` or ``/new``), ``"cli-resume"``
     (``/sessions resume`` ending that grant), ``"acp"``,
     ``"run"``, ``"host"`` — and is the payload's only free-form field.

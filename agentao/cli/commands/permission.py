@@ -71,7 +71,7 @@ def handle_mode_command(cli: AgentaoCLI, args: str) -> None:
             "\n[warning]Cannot change permission mode while in plan mode.[/warning]"
         )
         console.print(
-            "[dim]Exit plan mode first with /plan implement or /plan clear.[/dim]\n"
+            "[dim]Leave plan mode first with /plan.[/dim]\n"
         )
         return
 

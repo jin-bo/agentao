@@ -182,7 +182,7 @@ def test_plan_clear_restores_and_persists_workspace_write_after_startup_fallback
     handle_plan_command(cli, "")
     assert in_plan_mode(cli)
     assert cli.agent.permission_engine.active_mode is PermissionMode.PLAN
-    handle_plan_command(cli, "clear")
+    handle_plan_command(cli, "")
 
     assert not in_plan_mode(cli)
     assert cli.current_mode is PermissionMode.WORKSPACE_WRITE

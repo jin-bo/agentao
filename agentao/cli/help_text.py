@@ -43,12 +43,7 @@ All commands start with `/`:
   - `/goal pause` / `/goal resume` - Pause / resume (paused time is not counted; resume also revives a blocked goal)
   - `/goal edit <objective>` - Re-edit the objective (keeps status + caps)
   - `/goal clear` - Remove the goal
-- `/plan` - Plan mode workflow (read-only; LLM plans, not executes)
-  - `/plan` - Enter plan mode; if already on, shows current saved plan
-  - `/plan show` - Display the saved plan file
-  - `/plan implement` - Exit plan mode, restore prior permissions, show plan
-  - `/plan clear` - Archive and clear the current plan
-  - `/plan history` - List recent archived plans
+- `/plan` - Turn plan mode on or off (on: the LLM researches and proposes, file writes are denied; off: the previous permission mode is restored)
 - `/skills [subcommand]` - List and manage skills in the current session
   - `/skills` - Open the enable/disable checkbox picker (lists the skills when not on a terminal)
   - `/skills list` - List available and active skills

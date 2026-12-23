@@ -76,7 +76,7 @@ _SLASH_COMMANDS = [
     '/crystallize status', '/crystallize suggest',
     '/goal', '/goal budget', '/goal clear', '/goal edit',
     '/goal pause', '/goal resume', '/goal show',
-    '/plan', '/plan clear', '/plan history', '/plan implement', '/plan show',
+    '/plan',
     '/compact', '/context', '/context limit', '/diff', '/exit', '/export', '/help',
     '/image', '/image clear',
     '/mcp', '/mcp add', '/mcp list', '/mcp reconnect', '/mcp remove', '/mcp verbose',

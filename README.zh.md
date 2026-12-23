@@ -96,7 +96,7 @@ REPL 起来后最先用的几个命令：
 /status     模型、模式、token 用量、激活的 skills
 /model      在当前 provider 下切换模型
 /mode       切换权限模式（read-only · workspace-write · full-access）
-/plan       进入 plan 模式（只读思考，落 .agentao/plan.md）
+/plan       开关 plan 模式（agent 只提方案，不能写入）
 /memory     查看长期记忆文件
 /mcp list   MCP 服务器状态
 /exit       干净地退出（不要 Ctrl+C）

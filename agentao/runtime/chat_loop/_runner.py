@@ -471,7 +471,6 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
 
         self._availability = self._current_availability()
         tools = agent.tools.to_openai_format(
-            plan_mode=agent._plan_draft_open,
             key=self._availability.key,
             excluded=self._availability.excluded,
         )
@@ -566,7 +565,6 @@ class ChatLoopRunner(_CompactionMixin, _HookDispatchMixin):
             if refreshed or availability != self._availability:
                 self._availability = availability
                 tools = agent.tools.to_openai_format(
-                    plan_mode=agent._plan_draft_open,
                     key=availability.key,
                     excluded=availability.excluded,
                 )

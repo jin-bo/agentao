@@ -179,8 +179,9 @@ def build_from_environment(
             ``llm_client``, ``permission_engine``, ``memory_manager``,
             ``skill_manager``, ``project_instructions``, ``mcp_manager``,
             ``filesystem``, ``shell``, ``transport``, ``logger``,
-            ``temperature``, ``max_context_tokens``, ``plan_session``
-            are all valid here. ``permission_mode`` (not ``"plan"``) is
+            ``temperature``, ``max_context_tokens``
+            are all valid here. ``plan_session`` is ignored since 0.6.1 and
+            warns when it is not ``None``. ``permission_mode`` (not ``"plan"``) is
             applied to the engine this factory loads from the permission
             files, keeping the user's rules, rather than replacing it with
             a rule-less one; the agent starts in it silently, as with
@@ -244,6 +245,11 @@ def build_from_environment(
     )
     overrides["project_trust"] = project_trust
 
+    if overrides.pop("plan_session", None) is not None:
+        from ..plan.session import warn_plan_session_ignored
+
+        # Here, not in ``Agentao``: the warning then names the caller's line.
+        warn_plan_session_ignored(stacklevel=2)
     permission_engine = overrides.pop("permission_engine", None)
     # ``Agentao(permission_mode=)`` builds a rule-less engine and refuses an
     # explicit one — but this factory always passes one, so forwarding the

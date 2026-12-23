@@ -41,7 +41,7 @@ If no rule matches (`decide()` returns `None`), the agent falls back to the tool
 | `READ_ONLY` | Deny (no rule can allow) | Deny (no rule can allow) | Ask (rules apply) | Read-only exploration, audit |
 | `WORKSPACE_WRITE` | Allow | Rule-gated | Allowlist/blocklist/ask | **Default for production** |
 | `FULL_ACCESS` | Allow | Allow | Allow | Dev / fully trusted |
-| `PLAN` | Deny (only plan_*; no rule can allow) | Deny (only git etc.; no rule can allow) | Allowlist/blocklist/ask | Internal to Plan mode |
+| `PLAN` | Deny (no rule can allow) | Deny (only git etc.; no rule can allow) | Allowlist/blocklist/ask | Plan mode |
 
 **Switching modes**:
 
@@ -59,7 +59,7 @@ half the switch. `read-only` has **two** of them — the engine's preset and
 `PERMISSION_MODE_CHANGED`, leaving a replay file with the resulting denials
 and nothing saying when the posture changed. `set_permission_mode` moves
 both switches, emits both events (tagged `cause="host"`, or `"cli"` /
-`"cli-allow-all"` / `"cli-plan"` / `"cli-plan-exit"` / `"cli-plan-implement"` / `"cli-reset"` / `"cli-resume"` / `"acp"` / `"run"` from those
+`"cli-allow-all"` / `"cli-plan"` / `"cli-plan-exit"` / `"cli-reset"` / `"cli-resume"` / `"acp"` / `"run"` from those
 entry points), and returns the mode that was active before — **as the `PermissionMode` enum**,
 not a string (`.value` gives the string).
 

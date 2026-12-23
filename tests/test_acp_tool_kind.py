@@ -70,17 +70,17 @@ def test_the_table_names_no_tool_that_does_not_exist():
     """
     from agentao.tools.agents import CLIHelpAgentTool, CodebaseInvestigatorTool
     from agentao.tools.goal import UpdateGoalTool
-    from agentao.tools.plan import PlanFinalizeTool, PlanSaveTool
     from agentao.mcp.resource_tools import MCP_RESOURCE_TOOL_NAMES
     from agentao.mcp.skill_tools import MCP_SKILL_TOOL_NAMES
 
-    # Registered outside BUILTIN_TOOL_NAMES: agent tools, plan tools, and the
-    # CLI's injected update_goal. Anything else in the table is a phantom.
+    # Registered outside BUILTIN_TOOL_NAMES: agent tools and the CLI's injected
+    # update_goal. The two plan tools went in 0.6.1, but a session saved before
+    # still replays their calls. Anything else in the table is a phantom.
     outside_the_constant = {
         CLIHelpAgentTool.name.fget(None),
         CodebaseInvestigatorTool.name.fget(None),
-        PlanSaveTool.name.fget(None),
-        PlanFinalizeTool.name.fget(None),
+        "plan_save",
+        "plan_finalize",
         UpdateGoalTool.name.fget(None),
     } | MCP_RESOURCE_TOOL_NAMES | MCP_SKILL_TOOL_NAMES
     phantom = sorted(set(_TOOL_KIND_MAP) - BUILTIN_TOOL_NAMES - outside_the_constant)

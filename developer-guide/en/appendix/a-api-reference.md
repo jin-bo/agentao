@@ -42,7 +42,7 @@ Agentao(
     permission_engine: PermissionEngine | None = None,
     permission_mode: str | None = None,         # "read-only" | "workspace-write" | "full-access"; builds an engine (rules=[])
     max_context_tokens: int = 256_000,
-    plan_session: PlanSession | None = None,
+    plan_session: PlanSession | None = None,    # deprecated: ignored since 0.6.1, removed in 0.7.0
     # Embedded-harness explicit injections
     llm_client: LLMClient | None = None,
     logger: logging.Logger | None = None,
