@@ -384,10 +384,23 @@ def _parse_permission_mode(value: Any) -> PermissionMode:
     )
 
 
+def is_plan_mode(engine: Any) -> bool:
+    """Whether ``engine`` is in PLAN. The one test for "are we planning".
+
+    ``False`` without an engine: nothing restricts the call then. ``True`` when
+    ``active_mode`` raises: an engine that cannot say must restrict the turn,
+    not end it (as in ``ToolRunner.readonly_active``).
+    """
+    try:
+        mode = getattr(engine, "active_mode", None)
+    except Exception:
+        return True
+    return mode is PermissionMode.PLAN
+
+
 #: The modes ``permission_mode=`` accepts at construction. ``plan`` is left
-#: out on purpose: the PLAN preset and a ``PlanSession`` are two separate
-#: states, and a constructor that set only the preset would leave the model
-#: denied without the plan prompt that tells it it is planning.
+#: out on purpose: planning is a phase a session enters and leaves, not a
+#: starting posture. A host switches to it with ``set_permission_mode``.
 _CONSTRUCTION_PERMISSION_MODES = (
     PermissionMode.READ_ONLY,
     PermissionMode.WORKSPACE_WRITE,
@@ -401,15 +414,15 @@ def _parse_construction_permission_mode(value: Any) -> PermissionMode:
     Used by ``Agentao(permission_mode=)`` and
     ``build_from_environment(permission_mode=)``. ``"plan"`` (or
     ``PermissionMode.PLAN``) raises ``ValueError``: plan mode is entered
-    through the plan session, not by setting a posture.
+    after construction.
     """
     mode = _parse_permission_mode(value)
     if mode not in _CONSTRUCTION_PERMISSION_MODES:
         valid = ", ".join(repr(m.value) for m in _CONSTRUCTION_PERMISSION_MODES)
         raise ValueError(
             f"permission_mode={mode.value!r} is not accepted at construction; "
-            f"expected one of {valid}. Plan mode is entered through the plan "
-            "session, not by setting a permission posture."
+            f"expected one of {valid}. To enter plan mode, call "
+            "set_permission_mode('plan') on the agent."
         )
     return mode
 
@@ -421,8 +434,8 @@ def _saved_permission_mode(
 
     Returns ``(mode, fallback_reason)``. A missing key is the default with no
     reason. ``plan`` and anything that is not a construction mode fall back to
-    ``workspace-write`` with a reason: the PLAN preset without a
-    ``PlanSession`` denies writes without the plan prompt (#675). Private: it
+    ``workspace-write`` with a reason: a session does not start in plan mode,
+    and leaving plan mode must not lead back to it (#675). Private: it
     is the CLI's reading of its settings file, shared by the CLI's four
     readers so they cannot disagree, not an engine API.
     """

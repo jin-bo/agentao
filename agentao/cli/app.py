@@ -412,6 +412,9 @@ class AgentaoCLI:
         from ..plan import PlanSession
         self._plan_session = PlanSession()
         self._plan_controller: Optional[object] = None
+        # ``/plan`` was entered with a live grant, which goes on after it
+        # (``cli/plan_mode.py``).
+        self._plan_held_grant: bool = False
         provider = resolve_provider_name()
         self.current_provider = provider
 
@@ -531,14 +534,7 @@ class AgentaoCLI:
         self._bg_consecutive_wakes: int = 0
 
         from ..plan import PlanController
-        self._plan_controller = PlanController(
-            session=self._plan_session,
-            permission_engine=self.permission_engine,
-            apply_mode_fn=functools.partial(self._apply_mode, cause="cli-plan-exit"),
-            load_settings_fn=self._load_settings,
-            enter_mode_fn=self._enter_plan_mode,
-            mode_before_grant_fn=self._mode_before_grant,
-        )
+        self._plan_controller = PlanController(self._plan_session)
         from ..tools.plan import PlanSaveTool, PlanFinalizeTool
         self.agent.tools.register(PlanSaveTool(self._plan_controller), origin="plan")
         self.agent.tools.register(PlanFinalizeTool(self._plan_controller), origin="plan")
@@ -640,17 +636,9 @@ class AgentaoCLI:
         self.readonly_mode = (mode == PermissionMode.READ_ONLY)
         self.allow_all_tools = False
         self._pre_grant_mode = None
+        # Else leaving plan mode later brings back a grant this switch ended.
+        self._plan_held_grant = False
         self._save_settings()
-
-    def _enter_plan_mode(self, mode) -> None:
-        """The PLAN switch for ``PlanController.enter``, recorded as ``cli-plan``.
-
-        Not ``_apply_mode``: plan mode is never saved to the project settings,
-        and the plan controller handles ``allow_all_tools`` itself.
-        """
-        from ..runtime.permission_mode import apply_permission_mode
-
-        apply_permission_mode(self.agent, mode, cause="cli-plan")
 
     def _mode_before_grant(self):
         """The mode in force when "2" was pressed; the saved mode if not recorded.
@@ -661,16 +649,6 @@ class AgentaoCLI:
         from .commands.sessions import _mode_before_grant
 
         return _mode_before_grant(self)
-
-    def _after_plan_exit(self, restored, restore_allow_all: bool) -> None:
-        """Put back a grant held across plan mode, after ``exit_plan_mode``.
-
-        ``_apply_mode`` cleared the grant and its record. The grant goes on,
-        so the mode under it is recorded again for ``/sessions resume``.
-        """
-        self.allow_all_tools = restore_allow_all
-        if restore_allow_all:
-            self._pre_grant_mode = restored
 
     # ── ACP inbox flush (delegated) ─────────────────────────────────────
 

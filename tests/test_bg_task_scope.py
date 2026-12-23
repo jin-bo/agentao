@@ -120,7 +120,6 @@ def _cli(store):
             llm=SimpleNamespace(extra_body=None),
         ),
         current_provider="",
-        _plan_session=SimpleNamespace(is_active=False),
         current_mode=None,
         _cached_ctx_pct=0.0,
         _acp_manager=None,

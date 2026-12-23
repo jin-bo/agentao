@@ -1,7 +1,7 @@
 """Tests for plan_save and plan_finalize model tools."""
 
 from pathlib import Path
-from unittest.mock import Mock
+
 
 from agentao.plan.session import PlanPhase, PlanSession
 from agentao.plan.controller import PlanController
@@ -13,12 +13,7 @@ def _make_tools(tmp_path: Path):
     session.current_plan_path = tmp_path / "plan.md"
     session.history_dir = tmp_path / "plan-history"
 
-    ctrl = PlanController(
-        session=session,
-        permission_engine=Mock(),
-        apply_mode_fn=Mock(),
-        load_settings_fn=Mock(return_value={}),
-    )
+    ctrl = PlanController(session)
     save = PlanSaveTool(ctrl)
     finalize = PlanFinalizeTool(ctrl)
     return save, finalize, session, ctrl

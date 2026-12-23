@@ -17,6 +17,7 @@ import pytest
 
 from tests.support.project_settings import saved_settings, user_file, write_settings
 
+from agentao.cli.plan_mode import enter_plan_mode, leave_plan_mode
 from agentao.embedding import build_from_environment, save_session
 from agentao.permissions import PermissionDecision, PermissionMode
 from agentao.runtime.permission_mode import apply_permission_mode
@@ -106,14 +107,13 @@ def test_a_grant_held_for_plan_exit_is_dropped_too(cli):
     settings = _saved(cli)
     write_settings(cli.agent.working_directory, {"mode": "workspace-write"})
     _grant_all(cli)
-    cli._plan_controller.enter(cli.current_mode, cli.allow_all_tools)
-    cli.allow_all_tools = False
+    enter_plan_mode(cli)
 
     resume_session(cli, "older")
-    restored, restore_allow_all = cli._plan_controller.exit_plan_mode()
+    assert cli.agent.permission_engine.active_mode is PermissionMode.PLAN
 
-    assert restored == PermissionMode.WORKSPACE_WRITE
-    assert restore_allow_all is False
+    assert leave_plan_mode(cli) is PermissionMode.WORKSPACE_WRITE
+    assert cli.allow_all_tools is False
 
 
 def test_the_mode_restored_is_the_one_in_force_when_2_was_pressed(cli):
@@ -144,16 +144,18 @@ def test_a_grant_live_during_plan_is_dropped_and_plan_stays(cli):
     cli.current_mode = PermissionMode.READ_ONLY            # in force, not saved
     apply_permission_mode(cli.agent, PermissionMode.READ_ONLY, cause="cli")
     _press_2(cli)
-    cli._plan_controller.enter(cli.current_mode, cli.allow_all_tools)
+    enter_plan_mode(cli)
     _grant_all(cli)
+    # The grant moved the engine out of PLAN; put it back, grant still live.
+    apply_permission_mode(cli.agent, PermissionMode.PLAN, cause="host")
 
     resume_session(cli, "older")
 
     assert cli.allow_all_tools is False
     assert cli.agent.permission_engine.active_mode == PermissionMode.PLAN
-    restored, restore_allow_all = cli._plan_controller.exit_plan_mode()
     # The mode before the "2", not the saved one and not full-access.
-    assert restored == PermissionMode.READ_ONLY and restore_allow_all is False
+    assert leave_plan_mode(cli) is PermissionMode.READ_ONLY
+    assert cli.allow_all_tools is False
 
 
 def _confirm(cli, *keys):

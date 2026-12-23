@@ -181,7 +181,6 @@ def _run_loop_once(commands):
 
     cli = Mock()
     cli._staged_images = [{"data": "QUJD", "mimeType": "image/png"}]
-    cli._plan_session.is_active = False
     cli._get_user_input.side_effect = list(commands)
     run_loop(cli)
     return cli

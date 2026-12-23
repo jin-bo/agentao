@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from ...permissions import PermissionMode
 from .._globals import console
 from .._utils import refuse_arguments
+from ..plan_mode import in_plan_mode, leave_plan_mode
 
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
@@ -44,8 +45,9 @@ def _reset_session(cli: AgentaoCLI) -> int:
     except Exception:  # pragma: no cover - never block a reset
         pass
     cli.current_session_id = None
-    if cli._plan_session.is_active:
-        cli._plan_controller.exit_plan_mode()
+    if in_plan_mode(cli):
+        leave_plan_mode(cli)
+    cli._plan_session.reset()
 
     cli.agent.clear_history()
     # Counted at the cutoff itself: every task in flight *now* finishes

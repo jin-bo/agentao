@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Optional, Tuple
 import readchar
 
 from .._globals import console, split_subcommand
+from ..plan_mode import in_plan_mode
 from ..duration import DurationParseError, parse_duration
 from ..goal_state import (
     GoalState,
@@ -97,8 +98,7 @@ def _loop_blocked_reason(cli: "AgentaoCLI") -> Optional[str]:
     if _goal_settings(cli).get("enabled", True) is False:
         return ("the /goal feature is disabled "
                 "(goal.enabled=false in ~/.agentao/project_settings.json)")
-    plan_session = getattr(cli, "_plan_session", None)
-    if plan_session is not None and getattr(plan_session, "is_active", False):
+    if in_plan_mode(cli):
         return ("plan mode is active — the agent would only plan, never execute. "
                 "Exit with /plan implement or /plan clear first")
     return None

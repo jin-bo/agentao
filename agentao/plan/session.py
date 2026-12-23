@@ -1,4 +1,8 @@
-"""Plan mode session state — the single source of truth for host-side plan state."""
+"""The draft and approval state of a ``/plan`` session.
+
+Not whether the agent is planning: the permission engine's ``active_mode`` says
+that (``docs/design/plan-mode-retirement.md`` §4.1).
+"""
 
 from dataclasses import dataclass, field
 from enum import Enum
@@ -19,10 +23,10 @@ class PlanPhase(Enum):
 
 @dataclass
 class PlanSession:
-    """All plan-mode state in one place.
+    """A plan draft and where its approval stands.
 
     Shared by reference between CLI and Agent.  The CLI mutates via
-    PlanController; the Agent reads ``is_active`` for prompt building.
+    PlanController; the Agent reads ``is_active`` to pick the plan prompt.
     """
 
     phase: PlanPhase = PlanPhase.INACTIVE
@@ -30,7 +34,9 @@ class PlanSession:
     draft_id: Optional[str] = None
     current_plan_path: Path = field(default_factory=lambda: Path(".agentao/plan.md"))
     history_dir: Path = field(default_factory=lambda: Path(".agentao/plan-history"))
-    pre_plan_mode: Optional[object] = None   # PermissionMode; restored on exit
+    # These two are unused since 0.6.1 and go with the class in 0.7.0
+    # (``cli/plan_mode.py`` restores the mode and the grant).
+    pre_plan_mode: Optional[object] = None
     pre_plan_allow_all: bool = False
     _approval_requested: bool = field(default=False, repr=False)
 

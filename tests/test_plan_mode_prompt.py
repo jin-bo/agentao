@@ -7,6 +7,8 @@ import pytest
 
 from agentao.plan import PlanPhase
 
+from .support.permissions import put_in_plan_mode
+
 # Agentao here writes to the process cwd: see ``isolated_cwd`` in conftest.py.
 pytestmark = pytest.mark.usefixtures("isolated_cwd")
 
@@ -21,7 +23,8 @@ def _make_agent():
 
 
 def _activate_plan(agent):
-    """Set the shared PlanSession to ACTIVE (replaces old set_plan_mode)."""
+    """What ``/plan`` does: the engine in PLAN, and the CLI's draft session."""
+    put_in_plan_mode(agent)
     agent._plan_session.phase = PlanPhase.ACTIVE
 
 
@@ -201,13 +204,12 @@ def test_plan_tools_hidden_outside_plan_mode():
     agent.tools.register(_StubTool("plan_save"))
     agent.tools.register(_StubTool("plan_finalize"))
 
-    agent._plan_session.phase = PlanPhase.INACTIVE
     visible = agent.tools.to_openai_format(plan_mode=agent._plan_mode)
     visible_names = {t["function"]["name"] for t in visible}
     assert "plan_save" not in visible_names
     assert "plan_finalize" not in visible_names
 
-    agent._plan_session.phase = PlanPhase.ACTIVE
+    _activate_plan(agent)
     visible_plan = agent.tools.to_openai_format(plan_mode=agent._plan_mode)
     visible_plan_names = {t["function"]["name"] for t in visible_plan}
     assert "plan_save" in visible_plan_names

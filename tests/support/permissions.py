@@ -6,7 +6,7 @@ was split into focused modules (modes, hardline, sensitive-write).
 
 import json
 
-from agentao.permissions import PermissionEngine
+from agentao.permissions import PermissionEngine, PermissionMode
 
 
 def make_engine(tmp_path, monkeypatch, project_rules=None, user_rules=None):
@@ -44,3 +44,12 @@ def deny(tool, **kwargs):
 
 def ask(tool, **kwargs):
     return {"tool": tool, "action": "ask", **kwargs}
+
+
+def put_in_plan_mode(agent):
+    """Put ``agent`` in plan mode, giving a bare one the engine it lacks."""
+    if agent.permission_engine is None:
+        engine = PermissionEngine(project_root=agent.working_directory, rules=[])
+        agent.permission_engine = engine
+        agent.tool_runner.set_permission_engine(engine)
+    agent.set_permission_mode(PermissionMode.PLAN)

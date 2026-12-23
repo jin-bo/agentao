@@ -12,6 +12,7 @@ from ..security.terminal_text import sanitize_terminal_text
 from ..transport import AgentEvent, EventType
 from ..transport import confirmation as _confirmation
 from ._globals import console
+from .plan_mode import in_plan_mode
 
 if TYPE_CHECKING:
     from .app import AgentaoCLI
@@ -236,19 +237,21 @@ def confirm_tool_execution(cli: AgentaoCLI, tool_name: str, tool_description: st
     # it, so a gated call is always put to the user, with the gate's note.
     # The runner says which calls are gated (``transport/confirmation.py``).
     gate_note = _confirmation.gate_note()
-    if (
-        (cli.current_mode == PermissionMode.FULL_ACCESS or cli.allow_all_tools)
-        and not cli._plan_session.is_active
-        and gate_note is None
+    # The engine's mode, not ``cli.current_mode``: a host may have moved the
+    # engine to a narrower one since ``/mode full-access``.
+    planning = in_plan_mode(cli)
+    if not planning and gate_note is None and (
+        cli.allow_all_tools
+        or cli.permission_engine.active_mode is PermissionMode.FULL_ACCESS
     ):
         return True
 
     # One condition for the menu and the key, so "2" cannot work unlisted. A
     # gated confirmation answers this call only: no standing grant may come
     # out of it (``transport/confirmation.py``). Nor may one come out of plan
-    # mode: the grant moves the engine to full-access, which lifts the plan
-    # restriction while the session still says it is planning.
-    offer_session_grant = gate_note is None and not cli._plan_session.is_active
+    # mode: the grant moves the engine to full-access, which ends the plan
+    # restriction.
+    offer_session_grant = gate_note is None and not planning
 
     end_thinking(cli, restart_status=False)
     if cli.current_status:

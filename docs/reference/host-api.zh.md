@@ -178,7 +178,7 @@ ACP 的 `tool_call_update`）报告一次进度。1800 秒这个上限是暂定�
 
 | 入口 | 行为 |
 |---|---|
-| `Agentao(permission_mode="read-only")` | 取值为 `"read-only"`、`"workspace-write"` 或 `"full-access"`；`"plan"` 抛 `ValueError`（plan 模式通过 plan 会话进入）。agent 以该模式启动，引擎和只读闸门一致，且**不发任何事件**——起始状态不是一次切换。默认 `None`：不建引擎。对调用方只有一条规则：**你传入的引擎与模式互斥**（抛 `ValueError`）。`Agentao(permission_mode=)` 构造 `PermissionEngine(project_root=working_directory, rules=[])`，不读取任何规则文件；`build_from_environment(permission_mode=)` 把模式应用到工厂从权限文件加载的那个引擎上——那是工厂内部的引擎，不是你传入的——所以用户的规则保留。模式写错会在打开任何东西之前被拒绝。 |
+| `Agentao(permission_mode="read-only")` | 取值为 `"read-only"`、`"workspace-write"` 或 `"full-access"`；`"plan"` 抛 `ValueError`（构造之后用 `set_permission_mode("plan")` 进入 plan 模式）。agent 以该模式启动，引擎和只读闸门一致，且**不发任何事件**——起始状态不是一次切换。默认 `None`：不建引擎。对调用方只有一条规则：**你传入的引擎与模式互斥**（抛 `ValueError`）。`Agentao(permission_mode=)` 构造 `PermissionEngine(project_root=working_directory, rules=[])`，不读取任何规则文件；`build_from_environment(permission_mode=)` 把模式应用到工厂从权限文件加载的那个引擎上——那是工厂内部的引擎，不是你传入的——所以用户的规则保留。模式写错会在打开任何东西之前被拒绝。 |
 | `Agentao.set_permission_mode(mode)` | 切换权限姿态并记录（`cause="host"`）。接受字符串或枚举；未知字符串抛 `ValueError`，其他类型抛 `TypeError`。**返回切换前的模式，类型是 `PermissionMode`**，不是字符串。agent 没有引擎时抛 `ValueError`。 |
 
 规则（`rules=`）仍需要你自己从 `agentao.permissions` 构造 `PermissionEngine`。

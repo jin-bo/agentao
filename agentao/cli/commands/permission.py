@@ -14,13 +14,14 @@ from rich.markup import escape
 
 from ...permissions import PermissionMode
 from .._globals import console, split_subcommand
+from ..plan_mode import in_plan_mode
 
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
 
 
 # ``plan`` is a posture but not a ``/mode`` target — it is entered via
-# ``/plan`` so the plan controller can set up its session state.
+# ``/plan``, which remembers the mode to go back to.
 _MODE_DESCRIPTIONS = {
     "read-only":       "write & shell tools are blocked",
     "workspace-write": "file writes & safe shell allowed, web asks",
@@ -65,7 +66,7 @@ def handle_mode_command(cli: AgentaoCLI, args: str) -> None:
         )
         return
 
-    if cli._plan_session.is_active:
+    if in_plan_mode(cli):
         console.print(
             "\n[warning]Cannot change permission mode while in plan mode.[/warning]"
         )

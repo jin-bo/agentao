@@ -50,7 +50,8 @@ class _CapturingTransport:
 
 
 class _StubPlanSession:
-    is_active = False
+    def reset(self):
+        pass
 
 
 class _StubAgent:

@@ -81,7 +81,8 @@ def test_interactive_exit_reports_prompt_input_exit():
 
 
 class _StubPlanSession:
-    is_active = False
+    def reset(self):
+        pass
 
 
 class _StubAgent:

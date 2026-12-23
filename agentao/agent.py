@@ -16,6 +16,7 @@ from .llm.client import KEEP_BASE_URL as _KEEP_BASE_URL
 from .permissions import (
     PermissionEngine,
     PermissionMode,
+    is_plan_mode,
     _parse_construction_permission_mode,
 )
 from .runtime import ChatLoopRunner, ToolRunner, run_llm_call, run_turn
@@ -911,7 +912,8 @@ class Agentao:
         # Conversation history
         self.messages: List[Dict[str, Any]] = []
 
-        # Plan session (shared with CLI; Agent reads via _plan_mode property)
+        # The CLI's plan draft and approval. Whether the agent is planning is
+        # the engine's to say (``_plan_mode``).
         self._plan_session: PlanSession = plan_session or PlanSession()
 
         # When the host injects a ``project_instructions`` string,
@@ -2057,8 +2059,22 @@ class Agentao:
 
     @property
     def _plan_mode(self) -> bool:
-        """Whether plan mode is active (reads from shared PlanSession)."""
-        return self._plan_session.is_active
+        """Whether this agent is planning, whoever switched it.
+
+        Read from the engine, so ``/plan``, ``agentao run``, ACP, a host's
+        ``set_permission_mode("plan")`` and a sub-agent's engine snapshot all
+        get the same prompt. ``_plan_session`` holds only the CLI's draft.
+        """
+        return is_plan_mode(self.permission_engine)
+
+    @property
+    def _plan_draft_open(self) -> bool:
+        """Planning, in a ``/plan`` draft session.
+
+        Only then do ``plan_save`` / ``plan_finalize`` work, so only then are
+        they offered and does the prompt ask for them.
+        """
+        return self._plan_mode and self._plan_session.is_active
 
     def chat(self, user_message: str, max_iterations: int = 100,
              cancellation_token: Optional[CancellationToken] = None,
@@ -2219,7 +2235,7 @@ class Agentao:
         """
         availability = self._tool_availability()
         tools_schema = self.tools.to_openai_format(
-            plan_mode=self._plan_mode,
+            plan_mode=self._plan_draft_open,
             key=availability.key,
             excluded=availability.excluded,
         )

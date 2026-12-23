@@ -442,8 +442,8 @@ class ToolRegistry:
         Args:
             plan_mode: When ``False`` (default), plan-only tools (``plan_save``,
                 ``plan_finalize``) are omitted from the schema. The chat loop
-                passes the current plan-session state so the model only sees
-                these tools while plan mode is active.
+                passes ``Agentao._plan_draft_open`` so the model only sees
+                these tools in a ``/plan`` session, where they work.
             key: The request's ``(api_format, canonical base_url, model)``.
                 MCP tools a verified rule says that endpoint refuses are left
                 out (:meth:`excluded_names`). ``None`` (default) leaves out

@@ -20,6 +20,7 @@ from rich.markup import escape as markup_escape
 
 from ..capabilities.process import build_child_env, kill_process_tree
 from ._globals import console, split_subcommand
+from .plan_mode import in_plan_mode, leave_plan_mode
 from .session import checkpoint_session
 from .transport import end_thinking
 
@@ -83,7 +84,7 @@ def _bg_wake_sequence(cli: "AgentaoCLI") -> Optional[int]:
         return None
     if cli._bg_consecutive_wakes >= _MAX_CONSECUTIVE_BG_WAKES:
         return None
-    if cli._plan_session.is_active or cli._staged_images:
+    if in_plan_mode(cli) or cli._staged_images:
         return None
     snapshot = getattr(getattr(cli.agent, "bg_store", None), "_notification_snapshot", None)
     if snapshot is None:
@@ -127,7 +128,7 @@ def get_user_input(cli: "AgentaoCLI") -> str:
     from prompt_toolkit.application.current import get_app_or_none
     from ..permissions import PermissionMode
 
-    if cli._plan_session.is_active:
+    if in_plan_mode(cli):
         prompt = ANSI("\n\033[1;35m[plan]\033[0m \033[1;36m❯\033[0m ")
     elif cli.current_mode == PermissionMode.READ_ONLY:
         prompt = ANSI("\n\033[1;31m[read-only]\033[0m \033[1;36m❯\033[0m ")
@@ -186,7 +187,7 @@ def get_status_toolbar(cli: "AgentaoCLI") -> ANSI:
         effort = None
     think_part = f"{DIM} ({effort}){RST}" if effort else ""
 
-    if cli._plan_session.is_active:
+    if in_plan_mode(cli):
         mode_col, mode_text = "\x1b[95m", "plan"
     elif cli.current_mode == PermissionMode.READ_ONLY:
         mode_col, mode_text = "\x1b[91m", "read-only"
@@ -516,8 +517,10 @@ def run_loop(cli: "AgentaoCLI") -> None:
 
             cli._flush_acp_inbox()
 
-            # Plan mode post-response handling
-            if cli._plan_session.is_active:
+            # The draft of a ``/plan`` session. Not once a host has moved the
+            # engine out of PLAN: the session is then no longer planning.
+            planning = in_plan_mode(cli)
+            if planning and cli._plan_session.is_active:
                 from ..plan.session import PlanPhase as _PlanPhase
                 if cli._plan_session.phase != _PlanPhase.APPROVAL_PENDING:
                     if cli._plan_session.draft_id is None or (
@@ -529,7 +532,7 @@ def run_loop(cli: "AgentaoCLI") -> None:
                                 f"[dim]Plan auto-saved → {cli._plan_session.current_plan_path}[/dim]"
                             )
 
-            if cli._plan_session.consume_approval_request():
+            if cli._plan_session.consume_approval_request() and planning:
                 _handle_plan_approval(cli)
 
         except KeyboardInterrupt:
@@ -691,8 +694,8 @@ def _handle_plan_approval(cli: "AgentaoCLI") -> None:
         _key = readchar.readkey()
         console.print()
         if _key in ("y", "Y"):
-            restored, restore_allow_all = cli._plan_controller.exit_plan_mode()
-            cli._after_plan_exit(restored, restore_allow_all)
+            leave_plan_mode(cli)
+            cli._plan_session.reset()
             from ..permissions import PermissionMode as _PM
             if cli.current_mode == _PM.READ_ONLY:
                 from ..runtime.permission_mode import apply_permission_mode
