@@ -119,6 +119,7 @@ PR 2 moves what exit restores from `PlanSession` to the CLI (`agentao/cli/plan_m
 You are in plan mode.
 Research the task and propose an approach.
 Use tools only to inspect and verify information.
+The shell accepts one simple read-only command per call, for example `git --no-pager diff`, `ls` or `grep`. It denies pipes, `&&`, quotes, redirection, globs, and commands that run programs or tests.
 List unresolved decisions as open questions in the proposal.
 Do not implement changes. Stop when the proposal is ready for review.
 ```
@@ -237,6 +238,18 @@ The CHANGELOG lists separately: the restriction on MCP and host tools in PLAN (Â
 - Passing `plan_session=` raises `TypeError`, `import agentao.plan` fails, and a factory that takes `**kwargs` needs no change.
 
 **Check with a real model before release:** run a few "proposal only" tasks in the CLI and with `agentao run`. The model should stop after the proposal, and `run` should not end with `interaction_required`. Unit tests cannot show that the short prompt is strong enough. If it is not, change the wording; do not bring approval back.
+
+**Result, 2026-12-23** (DeepSeek Flash and Gemini, 4 tasks, no run changed a file):
+
+| `agentao run --permission-mode plan` | Runs that ended with a proposal |
+|---|---|
+| Before the retirement (`b69586c7`) | 2 of 16 |
+| PR 3, without the shell line in the prompt | 1 of 16 |
+| With the shell line, and `git --no-pager` allowed | 31 of 32 |
+
+- The failures were denied shell calls: models chain commands (`python3 --version && git log`) or write `git --no-pager log`, which our own shell instructions ask for. One denial ends an `agentao run` with exit code `3`.
+- In the CLI, 4 of 4 sessions stopped at the proposal before the change. The model goes on with other tools after a denial.
+- So the prompt states the shell limits, and the read-only shell list accepts `git --no-pager` before its git subcommands.
 
 ## 7. Differences from the review report
 

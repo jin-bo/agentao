@@ -89,12 +89,17 @@ def build_plan_mode_section() -> str:
 
     Open questions go into the proposal, not to ``ask_user``: in ``agentao
     run`` that call ends the run, and nothing here can tell whether a user is
-    there to answer (docs/design/plan-mode-retirement.md §4.2).
+    there to answer (docs/design/plan-mode-retirement.md §4.2). The shell
+    limits are those of ``permissions.py::_SHELL_READ_ONLY_ALLOW_RE``: models
+    chain commands otherwise, and in ``agentao run`` one denial ends the run.
     """
     return (
         "\n\nYou are in plan mode.\n"
         "Research the task and propose an approach.\n"
         "Use tools only to inspect and verify information.\n"
+        "The shell accepts one simple read-only command per call, for example "
+        "`git --no-pager diff`, `ls` or `grep`. It denies pipes, `&&`, quotes, "
+        "redirection, globs, and commands that run programs or tests.\n"
         "List unresolved decisions as open questions in the proposal.\n"
         "Do not implement changes. Stop when the proposal is ready for review."
     )
