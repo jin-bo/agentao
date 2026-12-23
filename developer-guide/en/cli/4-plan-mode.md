@@ -34,7 +34,7 @@ Leaving plan mode does not start the implementation. Send a message when you wan
 |------|--------------|
 | Reading and searching files, `ask_user` | Allowed |
 | `write_file`, `replace`, `todo_write` | Denied |
-| Shell | Read-only commands such as `git diff`, `ls` and `grep` run. Any other command is denied |
+| Shell | One simple read-only command per call runs, such as `git diff`, `ls` or `grep`. Pipes, `&&`, quotes, globs and any other command are denied |
 | Web | As in `workspace-write`: trusted docs domains run, others ask |
 | Sub-agents | Allowed. They get the same limits, see below |
 | MCP and host tools | Denied, unless the tool is read-only: a trusted server's tool marked `readOnlyHint`, or a host tool that sets `is_read_only` |

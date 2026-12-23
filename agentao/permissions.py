@@ -671,6 +671,10 @@ _QUOTED_PROGRAM = re.compile(
 # PowerShell's ``&`` call operator and cmd's ``@`` (echo off) before the
 # program: ``& git push`` and ``@git push`` run ``git push``.
 _LEADING_CALL_OPERATOR = re.compile(r"^[ \t]*[&@][ \t]*")
+# ``git --no-pager`` in command position. The presets allow it before a
+# read-only subcommand, so a ``deny`` / ``ask`` on ``^git show`` must see
+# ``git --no-pager show`` too, or the preset would grant what the rule stops.
+_GIT_NO_PAGER = re.compile(r"(?i)((?:^|[;&|(\n])[ \t]*git)(?:[ \t]+--no-pager(?=[ \t]))+")
 
 
 def _canonical_tail(text: str) -> str:
@@ -706,8 +710,9 @@ def _compute_shell_command_canonicals(command: str) -> Tuple[str, ...]:
     out: List[str] = []
     for source in sources:
         for text in (_posix_reading(source), _windows_reading(source)):
-            if text != command and text not in out:
-                out.append(text)
+            for spelling in (text, _GIT_NO_PAGER.sub(r"\1", text)):
+                if spelling != command and spelling not in out:
+                    out.append(spelling)
     return tuple(out)
 
 
@@ -727,7 +732,8 @@ def _shell_command_canonicals(command: str) -> List[str]:
     PowerShell's ``g`it push`` all run ``git push``, as do ``git.exe push``,
     ``/usr/bin/git push``, ``C:\\Tools\\git.exe push``,
     ``"C:\\Program Files\\Git\\bin\\git.exe" push``, ``& git push``,
-    ``@git push``, `` git push`` and ``git  push``. A ``deny`` / ``ask``
+    ``@git push``, `` git push``, ``git  push`` and
+    ``git --no-pager push``. A ``deny`` / ``ask``
     pattern is matched against these as well as the raw text. Two readings,
     because a backslash is an escape in POSIX and a path separator on
     Windows. The results are never run, and never matched by an ``allow``:
@@ -796,6 +802,9 @@ _PRESET_SHELL_DENY_RE = (
 #    (writes anywhere), ``--ext-diff`` / ``--textconv`` (run configured
 #    programs). The lookahead matches prefixes because git accepts a unique
 #    abbreviation of a long option (``--ext`` runs the external diff).
+#    ``--no-pager`` is the only global option allowed before the subcommand:
+#    the shell tool's description asks for it, and it only stops git from
+#    starting a program. ``-c`` can configure one.
 #  - ``env`` runs its argument (``env sh -c ...``) and ``file -C`` writes a
 #    magic file, so neither is here. ``find`` is not either (``-delete``,
 #    ``-exec``).
@@ -806,7 +815,8 @@ _PRESET_SHELL_DENY_RE = (
 # rules below, and does not claim more.
 _SHELL_READ_ONLY_ALLOW_RE = (
     r"^(?:"
-    r"git[ \t]+(?:status|log|diff|show|stash[ \t]+list|shortlog|describe|blame"
+    r"git[ \t]+(?:--no-pager[ \t]+)?"
+    r"(?:status|log|diff|show|stash[ \t]+list|shortlog|describe|blame"
     r"|ls-files|ls-tree|rev-parse|config[ \t]+--get[a-z-]*)(?=[ \t]|$)"
     r"(?![^\n]*--(?:ext|textc|out))"
     r"|(?:ls|cat|echo|pwd|which|head|tail|wc|diff|grep|du|df|ps)(?=[ \t]|$)"

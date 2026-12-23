@@ -34,7 +34,7 @@ Plan mode OFF. Permission mode: workspace-write (file writes allowed)
 |------|-------------|
 | 读取和搜索文件、`ask_user` | 允许 |
 | `write_file`、`replace`、`todo_write` | 拒绝 |
-| Shell | `git diff`、`ls`、`grep` 等只读命令可以运行，其他命令一律拒绝 |
+| Shell | 每次可以运行一条简单的只读命令，例如 `git diff`、`ls` 或 `grep`。管道、`&&`、引号、通配符和其他命令一律拒绝 |
 | 联网 | 与 `workspace-write` 相同：受信任的文档域名直接放行，其他域名会询问 |
 | 子代理 | 允许，受同样的限制，见下文 |
 | MCP 和宿主工具 | 拒绝，除非工具是只读的：受信任服务器标了 `readOnlyHint` 的工具，或设置了 `is_read_only` 的宿主工具 |

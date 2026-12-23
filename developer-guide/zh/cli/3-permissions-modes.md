@@ -60,7 +60,7 @@ plan 模式激活时不能 `/mode` — 先用 `/plan` 退出 plan 模式，再�
 
 - 所有读工具
 - `write_file` / `replace`，**作用范围在工作目录内**
-- `run_shell_command` 的 safe-read 白名单（`ls` `cat` `grep` `git status` `git diff` `git log` `pwd` `which` `env` 等）
+- `run_shell_command` 的 safe-read 白名单（`ls` `cat` `grep` `git status` `git diff` `git log` `pwd` `which` 等，`git --no-pager log` 这种写法也算）
 
 执行前问：
 

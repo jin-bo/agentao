@@ -25,6 +25,9 @@ SHORT_PROMPT = (
     "You are in plan mode.\n"
     "Research the task and propose an approach.\n"
     "Use tools only to inspect and verify information.\n"
+    "The shell accepts one simple read-only command per call, for example "
+    "`git --no-pager diff`, `ls` or `grep`. It denies pipes, `&&`, quotes, "
+    "redirection, globs, and commands that run programs or tests.\n"
     "List unresolved decisions as open questions in the proposal.\n"
     "Do not implement changes. Stop when the proposal is ready for review."
 )

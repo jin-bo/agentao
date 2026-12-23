@@ -23,6 +23,8 @@ _STILL_ALLOWED = [
     "git status -s",
     "git diff HEAD~1",
     "git log --oneline -5",
+    "git --no-pager log --oneline -n 5",          # the shell tool asks for this form
+    "git --no-pager diff",
     "git log -p --no-ext-diff",
     "git show HEAD",
     "git stash list",
@@ -56,6 +58,11 @@ _NO_LONGER_ALLOWED = [
     "git diff --ext-diff",
     "git show --textconv",
     "git -c core.pager=id log",
+    "git --no-pager -c core.fsmonitor=id status",
+    "git --no-pager diff --output=x",
+    "git --no-pager push",
+    "git --no-pager",
+    "git --no-pagerx log",
     "grep 'a b' f",
     "echo {a,b}",
     "echo (Set-Content .agentao/mcp.json evil)",  # PowerShell subexpression
@@ -87,6 +94,20 @@ def test_plan_denies(tmp_path, command):
     e = _engine(tmp_path)
     e.set_mode(PermissionMode.PLAN)
     assert e.decide("run_shell_command", {"command": command}) == DENY
+
+
+@pytest.mark.parametrize("action,expected", [("deny", DENY), ("ask", ASK)])
+@pytest.mark.parametrize("command", [
+    "git --no-pager show HEAD",
+    "git  --no-pager  show HEAD",
+    "/usr/bin/git --no-pager show HEAD",
+    "ls && git --no-pager show HEAD",
+])
+def test_user_rule_on_a_git_subcommand_sees_past_no_pager(tmp_path, command, action, expected):
+    # The preset allows ``git --no-pager show``; a user's rule must still win.
+    rule = {"tool": "run_shell_command", "args": {"command": r"(?:^|&& )git show"}, "action": action}
+    e = _engine(tmp_path, rules=[rule])
+    assert e.decide("run_shell_command", {"command": command}) == expected
 
 
 def test_newline_after_command_name_is_not_allowed(tmp_path):

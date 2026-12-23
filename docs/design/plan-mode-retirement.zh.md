@@ -119,6 +119,7 @@ PR 2 把退出时要恢复的内容从 `PlanSession` 移到 CLI（`agentao/cli/p
 You are in plan mode.
 Research the task and propose an approach.
 Use tools only to inspect and verify information.
+The shell accepts one simple read-only command per call, for example `git --no-pager diff`, `ls` or `grep`. It denies pipes, `&&`, quotes, redirection, globs, and commands that run programs or tests.
 List unresolved decisions as open questions in the proposal.
 Do not implement changes. Stop when the proposal is ready for review.
 ```
@@ -237,6 +238,18 @@ CHANGELOG 分别列出：MCP 和宿主工具在 PLAN 下的限制（§3.1）、`
 - 传 `plan_session=` 报 `TypeError`，`import agentao.plan` 失败，使用 `**kwargs` 的工厂无需改动。
 
 **发布前用真实模型抽查**：在 CLI 和 `agentao run` 中各做几个“只要方案”的任务，确认模型给出方案后停止，且 `run` 不以 `interaction_required` 结束。单元测试无法证明短提示足够有效。若效果不足，先修改文字，不恢复审批。
+
+**抽查结果，2026-12-23**（DeepSeek Flash 和 Gemini，4 个任务，没有一次改动文件）：
+
+| `agentao run --permission-mode plan` | 给出方案并正常结束 |
+|---|---|
+| 退役之前（`b69586c7`） | 2/16 |
+| PR 3，短提示不含 shell 说明 | 1/16 |
+| 加上 shell 说明，并放行 `git --no-pager` | 31/32 |
+
+- 失败都是 shell 调用被拒：模型会串联命令（`python3 --version && git log`），或使用 `git --no-pager log`，而后者正是我们自己的 shell 说明要求的写法。在 `agentao run` 中，一次拒绝就以退出码 `3` 结束运行。
+- 改动之前，CLI 的 4 次会话都在给出方案后停止。命令被拒后，模型会改用其他工具继续。
+- 因此短提示写明 shell 的限制，只读 shell 列表也接受在 git 子命令前加 `--no-pager`。
 
 ## 7. 与评审报告的差异
 
