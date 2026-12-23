@@ -834,7 +834,6 @@ class AgentToolWrapper(Tool):
         - **an MCP tool**: the parent's instance, which calls through the
           parent's connection, so the sub-agent opens none;
         - **an agent tool**: left out, so a sub-agent cannot spawn another;
-        - **a plan-only tool**: left out;
         - **a host tool** reaches the sub-agent only when the tool object
           declares ``copies_to_subagents``, and then as one ``copy.copy`` made
           here, registered with origin ``host`` (SUB-03 / PR-b). A tool that
@@ -910,7 +909,7 @@ class AgentToolWrapper(Tool):
             logger.warning(
                 "Sub-agent '%s' lists tools it does not get: %s. A sub-agent gets "
                 "built-in and MCP tools, plus host tools that declare "
-                "`copies_to_subagents`; agent and plan tools are left out.",
+                "`copies_to_subagents`; agent tools are left out.",
                 agent_name, ", ".join(sorted(left_out)),
             )
         unavailable = sorted(set(requested) - set(self._all_tools) - {complete.name})

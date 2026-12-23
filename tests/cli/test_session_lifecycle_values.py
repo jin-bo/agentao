@@ -80,11 +80,6 @@ def test_interactive_exit_reports_prompt_input_exit():
 # ── entry point: /clear and /new (one shared reset path) ──────────────────
 
 
-class _StubPlanSession:
-    def reset(self):
-        pass
-
-
 class _StubAgent:
     bg_store = None
 
@@ -95,7 +90,6 @@ class _StubAgent:
 class _ResetCli(_RecordingCli):
     def __init__(self):
         super().__init__()
-        self._plan_session = _StubPlanSession()
         self.agent = _StubAgent()
         self.permission_mode = None
         self.last_response = None

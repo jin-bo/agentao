@@ -100,7 +100,7 @@ def _loop_blocked_reason(cli: "AgentaoCLI") -> Optional[str]:
                 "(goal.enabled=false in ~/.agentao/project_settings.json)")
     if in_plan_mode(cli):
         return ("plan mode is active — the agent would only plan, never execute. "
-                "Exit with /plan implement or /plan clear first")
+                "Leave it with /plan first")
     return None
 
 

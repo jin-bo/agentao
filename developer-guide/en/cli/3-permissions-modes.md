@@ -31,7 +31,7 @@ Permission mode: workspace-write
 The change is saved as `mode` in your settings for this project (`~/.agentao/project_settings.json`, kept on your side, never in the repository); the next launch from the same project uses it. A project's own `.agentao/settings.json` is not read, so a checked-in `"mode": "full-access"` has no effect (see [10. Configuration Reference](./10-config-reference#project-settings)). Permission rules themselves are read only from user-level `~/.agentao/permissions.json` — see [10. Configuration Reference](./10-config-reference).
 
 ::: warning Plan-mode interaction
-You can't change `/mode` while plan mode is active. Exit plan first with `/plan implement` or `/plan clear`. `/mode` will refuse and tell you so.
+You can't change `/mode` while plan mode is active. Leave plan mode first with `/plan`. `/mode` will refuse and tell you so.
 :::
 
 ## What each mode actually blocks
@@ -164,7 +164,7 @@ There's also a `/permission` command for inspecting the currently effective rule
 
 Below the rules, a **Where this comes from** section shows:
 
-- **Source** of the current mode: `default`, `your settings for this project (<path>)`, or the in-session switch that set it — `/mode`, a session reset by `/clear` or `/new`, the temporary full-access grant from answering `2`, `/plan`, leaving plan mode, approving a plan, or `/sessions resume`.
+- **Source** of the current mode: `default`, `your settings for this project (<path>)`, or the in-session switch that set it — `/mode`, a session reset by `/clear` or `/new`, the temporary full-access grant from answering `2`, `/plan`, leaving plan mode, or `/sessions resume`.
 - **Fallback reason**, when your saved settings name a mode that is not valid or the file cannot be read. The mode is then the default `workspace-write`, and this line says why. A saved `plan` falls back the same way, because plan mode is entered only with `/plan`.
 - **Policy sources** the engine holds (`preset:<current mode>`, `user:<path>` read at startup, …).
 - **Found at startup, not used by the built-in loader**: a project-scope `.agentao/permissions.json`. The built-in loader accepts only the user-scope `~/.agentao/permissions.json`.

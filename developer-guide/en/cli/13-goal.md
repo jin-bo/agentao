@@ -135,7 +135,7 @@ Set the defaults in this project's `settings` in `~/.agentao/project_settings.js
 
 Caps that you give with `--for`, `--turns` or `/goal budget` override these defaults. The full schema is in [configuration.md §3](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md).
 
-A goal also cannot start or resume while plan mode is active, because the agent would only plan and never execute. Leave plan mode first with `/plan implement` or `/plan clear`.
+A goal also cannot start or resume while plan mode is active, because the agent would only plan and never execute. Leave plan mode first with `/plan`.
 
 ## Persistence and restarts
 
@@ -152,7 +152,7 @@ Press **Ctrl-C** during a goal run to **pause** the goal. The current turn stops
 ## Goals, plan mode and Stop hooks
 
 - `/goal` is **not** built on the plugin `Stop` hook and its `force_continue` signal. That path has a small re-entry cap and injects a message that you can see. `/goal` runs its own loop with its own stop conditions.
-- Plan mode (`/plan implement`) hands a plan to the agent once. `/goal` keeps driving the agent across many turns. The two are separate, and a goal cannot run while plan mode is on.
+- In plan mode (`/plan`) the agent only researches and proposes. `/goal` keeps driving the agent across many turns. The two are separate, and a goal cannot run while plan mode is on.
 
 ## Pitfalls
 

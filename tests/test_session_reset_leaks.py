@@ -264,17 +264,12 @@ def test_reset_tolerates_a_runtime_without_bg_store():
     may lack it; the reset must still finish."""
     from agentao.cli.commands.reset import _reset_session
 
-    class _Plan:
-        def reset(self):
-            pass
-
     class _Agent:
         def clear_history(self):
             pass
 
     class _Cli:
         current_session_id = "s"
-        _plan_session = _Plan()
         agent = _Agent()
 
         def on_session_end(self, *, reason="other"):

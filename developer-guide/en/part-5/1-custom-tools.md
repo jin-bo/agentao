@@ -238,7 +238,7 @@ Hosts can also shrink the tools the model sees:
 | Strip to only your own tools + MCP | `enabled_tools=set()` plus `extra_tools=[...]` |
 | Mutate the surface mid-session | `add_tool()` / `remove_tool()` between turns |
 
-`disable_tools` and `enabled_tools` are mutually exclusive. `disable_tools` only skips built-ins. `enabled_tools` prunes built-in / agent-path tools while keeping `extra_tools`, MCP tools (`mcp_*`), and plan-only tools.
+`disable_tools` and `enabled_tools` are mutually exclusive. `disable_tools` only skips built-ins. `enabled_tools` prunes built-in / agent-path tools while keeping `extra_tools` and MCP tools (`mcp_*`).
 
 ::: warning Not a security boundary
 These APIs reduce the **schema the model sees**; they are not authorization. If a tool must never run for a tenant, enforce that with the [PermissionEngine](./4-permissions), not only with a tool allowlist.

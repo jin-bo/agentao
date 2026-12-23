@@ -99,7 +99,7 @@ First commands once the REPL is up:
 /status     Model, mode, tokens, active skills
 /model      Switch model on the current provider
 /mode       Switch permission mode (read-only · workspace-write · full-access)
-/plan       Enter plan mode (read-only thinking with .agentao/plan.md)
+/plan       Turn plan mode on or off (the agent proposes, and cannot write)
 /memory     Show the long-term memory files
 /mcp list   MCP server status
 /exit       Leave cleanly (don't Ctrl+C)

@@ -17,6 +17,7 @@ which under pytest is the repo root, and would create/mutate the developer's
 real ``.agentao/memory.db``, background-task store, and ``agentao.log``.
 """
 
+import warnings
 from functools import partial
 from unittest.mock import patch
 
@@ -69,7 +70,7 @@ def _host_tool(tool_name):
 # ── §3: the CLI-owned kwarg set ────────────────────────────────────────────
 
 def test_factory_receives_cli_owned_kwargs(tmp_path):
-    """Transport is the CLI, plan_session is the CLI's own object."""
+    """Transport is the CLI. ``plan_session`` is always ``None`` until 0.7.0."""
     factory = _RecordingFactory(tmp_path)
     cli = _make_cli(agent_factory=factory)
 
@@ -77,7 +78,7 @@ def test_factory_receives_cli_owned_kwargs(tmp_path):
     call = factory.calls[0]
     assert set(call) == {"transport", "max_context_tokens", "plan_session"}
     assert call["transport"] is cli
-    assert call["plan_session"] is cli._plan_session
+    assert call["plan_session"] is None
     assert isinstance(call["max_context_tokens"], int)
 
 
@@ -103,7 +104,6 @@ def test_default_path_unchanged(tmp_path, monkeypatch):
     assert cli.agent is not None
     assert cli.agent.transport is cli
     assert cli.agent.permission_engine is not None
-    assert cli.agent._plan_session is cli._plan_session
 
 
 def test_two_instances_do_not_share_host_tools(tmp_path):
@@ -256,18 +256,23 @@ def test_rejects_none_permission_engine(tmp_path):
         _make_cli(agent_factory=_factory)
 
 
-def test_rejects_substituted_plan_session(tmp_path):
-    """Dropping plan_session silently breaks /plan, so it is enforced."""
+@pytest.mark.parametrize("forwards", [True, False])
+def test_a_factory_that_declares_plan_session_still_works(tmp_path, forwards):
+    """Written for 0.6.0. Forwarding it raises no DeprecationWarning."""
     def _factory(*, transport, max_context_tokens, plan_session):
-        # Drops plan_session — the runtime builds its own.
+        extra = {"plan_session": plan_session} if forwards else {}
         return build_from_environment(
             working_directory=tmp_path,
             transport=transport,
             max_context_tokens=max_context_tokens,
+            **extra,
         )
 
-    with pytest.raises(TypeError, match="different PlanSession"):
-        _make_cli(agent_factory=_factory)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        cli = _make_cli(agent_factory=_factory)
+    assert cli.agent.transport is cli
+    assert not [w for w in caught if "plan_session" in str(w.message)]
 
 
 # ── working_directory / settings interaction ───────────────────────────────

@@ -135,7 +135,7 @@ budget: 0/25 turns, 0s/2h
 
 用 `--for`、`--turns` 或 `/goal budget` 给出的上限会覆盖这些默认值。完整 schema 见 [configuration.md §3](https://github.com/jin-bo/agentao/blob/main/docs/reference/configuration.md)。
 
-plan 模式开启时，目标也不能启动或恢复，因为 agent 只会规划、不会执行。先用 `/plan implement` 或 `/plan clear` 退出 plan 模式。
+plan 模式开启时，目标也不能启动或恢复，因为 agent 只会规划、不会执行。先用 `/plan` 退出 plan 模式。
 
 ## 持久化与重启
 
@@ -152,7 +152,7 @@ plan 模式开启时，目标也不能启动或恢复，因为 agent 只会规�
 ## 目标、plan 模式与 Stop 钩子
 
 - `/goal` **不**建在插件 `Stop` 钩子及其 `force_continue` 信号之上。那条路径的重入上限很小，而且会注入一条你看得见的消息。`/goal` 运行自己的循环，有自己的停止条件。
-- plan 模式（`/plan implement`）只把计划交给 agent 一次；`/goal` 则跨多轮持续驱动 agent。两者相互独立，且 plan 模式开启时不能运行目标。
+- plan 模式（`/plan`）下 agent 只调查并提出方案；`/goal` 则跨多轮持续驱动 agent。两者相互独立，且 plan 模式开启时不能运行目标。
 
 ## 常见坑
 

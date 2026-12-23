@@ -258,7 +258,7 @@ agent = Agentao(
 | `prompt_cache` | `None`（关） | `"anthropic"` 会在每个请求上放显式的提示缓存断点（最多 3 个）。默认关闭，因为端点是否支持未经验证。从不根据 URL 或模型名推断。环境变量等价物：`LLM_PROMPT_CACHE`，只由工厂读取 |
 | `prompt_cache_ttl` | `None`（provider 默认，`"5m"`） | `"5m"` 或 `"1h"`。`prompt_cache` 关闭时忽略。环境变量等价物：`LLM_PROMPT_CACHE_TTL` |
 | `compaction_controller` | `None` | 一个同步可调用对象，决定允许、取消压缩，或提供摘要。失败即放行：抛异常按允许处理。见 [`host-api.zh.md`](https://github.com/jin-bo/agentao/blob/main/docs/reference/host-api.zh.md) |
-| `plan_session` | `None`（新建一个 `PlanSession`） | CLI 的计划草稿。它不决定 agent 是否在规划，引擎的模式才决定。嵌入宿主不用管它，调用 `set_permission_mode("plan")` 即可 |
+| `plan_session` | `None` | **已弃用：0.6.1 起忽略，0.7.0 删除。** 传入 `None` 以外的值会发出 `DeprecationWarning`。要进入规划，请在构造之后调用 `set_permission_mode("plan")` |
 :::
 
 ::: details 8 个 legacy 回调（已于 0.5.0 移除）

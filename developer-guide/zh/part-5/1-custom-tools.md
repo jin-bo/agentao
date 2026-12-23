@@ -228,7 +228,7 @@ agent.tools.register(my_tool)
 | 收缩到仅剩自有工具 + MCP | `enabled_tools=set()` 加 `extra_tools=[...]` |
 | 会话中途改动工具面 | 两轮之间用 `add_tool()` / `remove_tool()` |
 
-`disable_tools` 与 `enabled_tools` 互斥。`disable_tools` 只跳过内置工具。`enabled_tools` 裁剪内置 / agent 路径工具，并保留 `extra_tools`、MCP 工具（`mcp_*`）与仅 plan 工具。
+`disable_tools` 与 `enabled_tools` 互斥。`disable_tools` 只跳过内置工具。`enabled_tools` 裁剪内置 / agent 路径工具，并保留 `extra_tools` 与 MCP 工具（`mcp_*`）。
 
 ::: warning 不是安全边界
 这些 API 缩减的是**模型所见 schema**，不是授权。如果某个工具对某租户永远不该运行，应交给[权限引擎](./4-permissions)执行，而不是只靠工具白名单。

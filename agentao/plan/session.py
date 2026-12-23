@@ -1,13 +1,24 @@
-"""The draft and approval state of a ``/plan`` session.
+"""The state of the draft workflow that 0.6.1 removed. Nothing reads it.
 
-Not whether the agent is planning: the permission engine's ``active_mode`` says
-that (``docs/design/plan-mode-retirement.md`` §4.1).
+Whether an agent is planning is the permission engine's ``active_mode`` to say
+(``docs/design/plan-mode-retirement.md`` §4.1).
 """
 
+import warnings
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Optional
+
+
+def warn_plan_session_ignored(*, stacklevel: int) -> None:
+    """Say that ``plan_session=`` does nothing. ``stacklevel`` as from the caller."""
+    warnings.warn(
+        "plan_session= is ignored since 0.6.1 and will be removed in 0.7.0. To "
+        'enter plan mode, call agent.set_permission_mode("plan").',
+        DeprecationWarning,
+        stacklevel=stacklevel + 1,
+    )
 
 
 class PlanPhase(Enum):
@@ -23,19 +34,13 @@ class PlanPhase(Enum):
 
 @dataclass
 class PlanSession:
-    """A plan draft and where its approval stands.
-
-    Shared by reference between CLI and Agent.  The CLI mutates via
-    PlanController; the Agent reads ``is_active`` to pick the plan prompt.
-    """
+    """A plan draft and where its approval stood. No effect on the runtime."""
 
     phase: PlanPhase = PlanPhase.INACTIVE
     draft: Optional[str] = None
     draft_id: Optional[str] = None
     current_plan_path: Path = field(default_factory=lambda: Path(".agentao/plan.md"))
     history_dir: Path = field(default_factory=lambda: Path(".agentao/plan-history"))
-    # These two are unused since 0.6.1 and go with the class in 0.7.0
-    # (``cli/plan_mode.py`` restores the mode and the grant).
     pre_plan_mode: Optional[object] = None
     pre_plan_allow_all: bool = False
     _approval_requested: bool = field(default=False, repr=False)

@@ -21,8 +21,6 @@ _TOOL_ALIASES: dict[str, str] = {
     "list_directory": "LS",
     "ask_user": "AskUser",
     "todo_write": "TodoWrite",
-    "plan_save": "PlanSave",
-    "plan_finalize": "PlanFinalize",
     "activate_skill": "ActivateSkill",
 }
 

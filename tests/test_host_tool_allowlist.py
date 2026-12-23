@@ -140,11 +140,6 @@ def test_allowlist_mcp_prefix_rejected(tmp_path):
         make_dummy_agent(tmp_path, enabled_tools={"read_file", "mcp_alpha_ping"})
 
 
-def test_allowlist_plan_only_rejected(tmp_path):
-    with pytest.raises(ValueError, match="reserved for plan mode"):
-        make_dummy_agent(tmp_path, enabled_tools={"plan_save"})
-
-
 # ── Unknown name typo guard (apply-time, against live registry) ────────────
 
 

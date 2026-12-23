@@ -174,7 +174,7 @@ Files that exist under `.agentao/` but you should **not** hand-edit:
 | `.agentao/background_tasks.json` | Sub-agent state; in-memory mirror exists. Keeps at most 50 finished records from earlier conversations and runs |
 | `.agentao/replay/*.jsonl` | Replay recordings |
 | `.agentao/sessions/` | Per-session artifacts |
-| `.agentao/plan.md`, `.agentao/plan-history/` | Plan-mode state |
+| `.agentao/plan.md`, `.agentao/plan-history/` | Plans that versions before 0.6.1 saved. Agentao no longer reads or writes them |
 | `.agentao/tool-outputs/` | Cached tool outputs, under the session's working directory; files older than 7 days are pruned. Secret-scanned before write — credential-shaped strings are stored as `[REDACTED:<kind>]`. Sessions and `background_tasks.json` deliberately are **not** (they replay into the conversation on resume) |
 
 Editing them while the CLI is running can desync state. Stop the CLI first if you must.

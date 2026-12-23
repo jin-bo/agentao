@@ -206,16 +206,11 @@ def test_web_search_still_asks(build, monkeypatch):
     assert _decide(agent, "web_search", {"query": "q"})[0] is ToolCallDecision.ASK
 
 
-@pytest.mark.parametrize("name", ["plan_save", "plan_finalize"])
-def test_the_plan_tools_still_run(build, name):
-    from unittest.mock import MagicMock
-
-    from agentao.tools.plan import PlanFinalizeTool, PlanSaveTool
-
+def test_the_old_plan_tool_names_have_no_exception(build):
+    """The preset allowed them by name; a host tool may use the names now."""
     agent = build()
-    tool = {"plan_save": PlanSaveTool, "plan_finalize": PlanFinalizeTool}[name]
-    agent.tools.register(tool(MagicMock()), origin="plan")
-    assert _decide(agent, name)[0] is ToolCallDecision.ALLOW
+    agent.tools.register(NamedTool("plan_save"))
+    assert _decide(agent, "plan_save")[0] is ToolCallDecision.DENY
 
 
 def test_a_sub_agents_engine_snapshot_is_held_too(build, tmp_path):

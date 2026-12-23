@@ -35,7 +35,7 @@ from .tooling import (
 )
 from .agents import AgentManager
 from .cancellation import CancellationToken
-from .plan import PlanSession
+from .plan.session import PlanSession, warn_plan_session_ignored
 from .prompts import (
     SystemPromptBuilder,
     load_project_instructions,
@@ -198,6 +198,7 @@ class Agentao:
         # ``None`` builds none. Mutually exclusive with ``permission_engine=``.
         permission_mode: Optional[Union[str, PermissionMode]] = None,
         transport: Optional["CoreTransport"] = None,  # CoreTransport protocol instance
+        # Deprecated and ignored since 0.6.1; removed in 0.7.0.
         plan_session: Optional[PlanSession] = None,
         working_directory: Path,
         # Host LLM request-body passthrough. Same raw-config family as
@@ -286,8 +287,8 @@ class Agentao:
             permission_engine: Optional PermissionEngine for rule-based tool access.
             permission_mode: ``"read-only"`` / ``"workspace-write"`` /
                 ``"full-access"`` (or the matching ``PermissionMode``);
-                ``"plan"`` is refused — plan mode is entered through the
-                plan session. Builds ``PermissionEngine(project_root=
+                ``"plan"`` is refused — enter plan mode after construction,
+                with ``set_permission_mode("plan")``. Builds ``PermissionEngine(project_root=
                 working_directory, rules=[])`` — no permission file is read —
                 and starts the agent in that mode with both read-only
                 switches set and **no event emitted** (a starting state is
@@ -405,6 +406,8 @@ class Agentao:
         self._working_directory: Path = (
             Path(working_directory).expanduser().resolve()
         )
+        if plan_session is not None:
+            warn_plan_session_ignored(stacklevel=2)
         # One project trust decision per session, taken before any project
         # loader runs (design §5). A wrong type fails here, never open.
         # A bare construction trusts nothing of the project (design §5.5):
@@ -527,13 +530,13 @@ class Agentao:
             self.compaction_controller = compaction_controller
 
             # Session-scoped state (session id, host event stream, conversation
-            # history, plan session, project instructions) must land before
+            # history, project instructions) must land before
             # ``_wire_tooling`` — the host emitters built there capture
             # ``self._host_events`` / ``self._session_id``.
             if not isinstance(relay_subagent_events, bool):
                 raise TypeError("relay_subagent_events must be a bool")
             self._relay_subagent_events = relay_subagent_events
-            self._init_session_state(plan_session, project_instructions)
+            self._init_session_state(project_instructions)
             self._init_replay(replay_config)
             self._wire_tooling(
                 mcp_manager=mcp_manager,
@@ -723,21 +726,13 @@ class Agentao:
     def _reject_reserved_tool_name(name: str, *, context: str) -> None:
         """Reject names in a reserved namespace, for inject *and* remove paths.
 
-        Two namespaces are off-limits to host tool injection:
-
-        * the ``mcp_`` prefix — owned by MCP discovery (``make_mcp_tool_name``);
-          MCP tools are added/removed via ``mcp_manager=`` /
-          ``extra_mcp_servers=``, never here.
-        * ``_PLAN_ONLY_TOOLS`` (``plan_save`` / ``plan_finalize``) — bound to
-          the plan-mode state machine and registered by the CLI after
-          construction; a host must not add, replace, or remove them.
+        The ``mcp_`` prefix is off-limits to host tool injection. MCP
+        discovery owns it (``make_mcp_tool_name``); MCP tools are added and
+        removed via ``mcp_manager=`` / ``extra_mcp_servers=``, never here.
 
         Shared so ``add_tool`` (incl. ``replace=True``) and ``remove_tool``
-        enforce the identical guard — rejecting only on remove would leave an
-        ``add_tool(name="plan_save", replace=True)`` loophole.
+        enforce the identical guard.
         """
-        from .tools.base import ToolRegistry
-
         if not isinstance(name, str):
             raise ValueError(
                 f"{context}: tool name must be a string, got "
@@ -748,12 +743,6 @@ class Agentao:
                 f"{context}: tool name '{name}' uses the reserved 'mcp_' "
                 "prefix. Manage MCP tools via mcp_manager= / "
                 "extra_mcp_servers= instead."
-            )
-        if name in ToolRegistry._PLAN_ONLY_TOOLS:
-            raise ValueError(
-                f"{context}: tool name '{name}' is reserved for plan mode "
-                f"({sorted(ToolRegistry._PLAN_ONLY_TOOLS)}); these are bound to "
-                "the plan-mode state machine and cannot be injected or removed."
             )
 
     def _validate_one_extra_tool(self, tool: "RegistrableTool", *, context: str) -> None:
@@ -778,8 +767,8 @@ class Agentao:
         Fails loudly rather than silently mis-registering:
 
         * ``extra_tools`` names must be unique, non-empty strings, and must
-          not fall in a reserved namespace (``mcp_`` prefix or the plan-mode
-          ``_PLAN_ONLY_TOOLS``) — see :meth:`_validate_one_extra_tool`. MCP
+          not use the reserved ``mcp_`` prefix — see
+          :meth:`_validate_one_extra_tool`. MCP
           replacement goes through ``mcp_manager=`` / ``extra_mcp_servers=``.
         * ``disable_tools`` names must each be a known built-in
           (:data:`BUILTIN_TOOL_NAMES`) — a typo (``{"web_serach"}``) raises
@@ -789,7 +778,7 @@ class Agentao:
           (it's just a no-op then).
         * ``enabled_tools`` (when not ``None``) must be mutually exclusive
           with ``disable_tools`` and must not name a reserved tool
-          (``mcp_`` prefix or plan-only). The unknown-name typo guard is
+          (``mcp_`` prefix). The unknown-name typo guard is
           deferred to :func:`apply_enabled_tools` (needs the live registry).
         """
         from .tooling.registry import (
@@ -863,14 +852,13 @@ class Agentao:
 
     def _init_session_state(
         self,
-        plan_session: Optional[PlanSession],
         project_instructions: Optional[str],
     ) -> None:
         """Initialize construction-time session / conversation state.
 
         Covers plugin-hook slots (populated later by the CLI), the fallback
         session id + host event stream, the per-turn cancellation token,
-        conversation history, the plan session, and project instructions.
+        conversation history, and project instructions.
         Must run before ``_wire_tooling`` because the host emitters built
         there capture ``self._host_events`` / ``self._session_id``.
         """
@@ -911,10 +899,6 @@ class Agentao:
 
         # Conversation history
         self.messages: List[Dict[str, Any]] = []
-
-        # The CLI's plan draft and approval. Whether the agent is planning is
-        # the engine's to say (``_plan_mode``).
-        self._plan_session: PlanSession = plan_session or PlanSession()
 
         # When the host injects a ``project_instructions`` string,
         # skip the AGENTAO.md disk read and use the override verbatim.
@@ -1576,7 +1560,7 @@ class Agentao:
         Routes through the same validation + capability binding as
         ``extra_tools=``:
 
-        * rejects reserved names — ``mcp_`` prefix and ``_PLAN_ONLY_TOOLS``
+        * rejects reserved names — the ``mcp_`` prefix
           (see :meth:`_reject_reserved_tool_name`) — and empty / non-string names;
         * binds ``working_directory`` / ``filesystem`` / ``shell`` so the tool
           is never "bare" (ACP cwd isolation, host FS/shell redirection);
@@ -1614,8 +1598,7 @@ class Agentao:
         than raising.
 
         Reserved names raise: ``mcp_`` tools belong to the MCP lifecycle and
-        ``_PLAN_ONLY_TOOLS`` to the plan-mode state machine — neither is removed
-        here. Built-in / extra / agent tools can be removed. This shrinks the
+        are not removed here. Built-in / extra / agent tools can be removed. This shrinks the
         schema the model sees; it is **not** a security boundary (that stays
         with the permission engine).
         """
@@ -2063,18 +2046,9 @@ class Agentao:
 
         Read from the engine, so ``/plan``, ``agentao run``, ACP, a host's
         ``set_permission_mode("plan")`` and a sub-agent's engine snapshot all
-        get the same prompt. ``_plan_session`` holds only the CLI's draft.
+        get the same prompt.
         """
         return is_plan_mode(self.permission_engine)
-
-    @property
-    def _plan_draft_open(self) -> bool:
-        """Planning, in a ``/plan`` draft session.
-
-        Only then do ``plan_save`` / ``plan_finalize`` work, so only then are
-        they offered and does the prompt ask for them.
-        """
-        return self._plan_mode and self._plan_session.is_active
 
     def chat(self, user_message: str, max_iterations: int = 100,
              cancellation_token: Optional[CancellationToken] = None,
@@ -2235,7 +2209,6 @@ class Agentao:
         """
         availability = self._tool_availability()
         tools_schema = self.tools.to_openai_format(
-            plan_mode=self._plan_draft_open,
             key=availability.key,
             excluded=availability.excluded,
         )

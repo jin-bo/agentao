@@ -42,11 +42,11 @@ AgentFactory = Callable[..., Agentao]
 """Signature: ``(transport, max_context_tokens, plan_session) -> Agentao``.
 
 All three are passed as keyword arguments and are **CLI-owned**: the transport
-*is* the ``AgentaoCLI`` instance, and the plan session is the object the CLI's
-``PlanController`` drives. A factory must forward them to the runtime rather
-than substituting its own.
+*is* the ``AgentaoCLI`` instance. A factory must forward them to the runtime
+rather than substituting its own. ``plan_session`` is always ``None`` since
+0.6.1 and is no longer passed in 0.7.0, so take ``**kwargs`` and forward them.
 
-``transport`` and ``plan_session`` are enforced by
+``transport`` is enforced by
 :func:`_check_agent_postconditions`. ``max_context_tokens`` is **not** — the
 runtime folds it into a context manager rather than storing it verbatim, so
 there is nothing cheap to compare against.
@@ -117,8 +117,8 @@ def _reject_prebound_kwargs(factory) -> None:
 
     Only ``functools.partial`` is inspected because that is the shape the API
     documents and recommends. A hand-written wrapper that hard-codes one of
-    these is caught later by the post-conditions (for ``transport`` and
-    ``plan_session``) or not at all (``max_context_tokens``).
+    these is caught later by the post-conditions (for ``transport``) or not at
+    all (``max_context_tokens``; ``plan_session`` has no effect).
     """
     keywords = getattr(factory, "keywords", None)
     if not isinstance(factory, functools.partial) or not keywords:
@@ -252,16 +252,6 @@ def _check_agent_postconditions(agent, cli: "AgentaoCLI") -> None:
             "CLI drives permission modes through it; build_from_environment() "
             "supplies one automatically, so pass permission_engine= explicitly "
             f"if constructing Agentao() directly ({where})"
-        )
-
-    agent_plan_session = getattr(agent, "_plan_session", None)
-    if agent_plan_session is not cli._plan_session:
-        raise TypeError(
-            "agent_factory returned a runtime bound to a different PlanSession. "
-            "plan_session= is CLI-owned and must be forwarded unchanged — "
-            "otherwise /plan switches the CLI into plan mode while the runtime "
-            "stays out of it, hiding plan_save/plan_finalize from the model and "
-            f"leaving no way to finish the plan ({where})"
         )
 
 
@@ -409,9 +399,6 @@ class AgentaoCLI:
         # still reports ``startup`` — a real new session did begin. See
         # ``docs/design/session-lifecycle-source-vs-codex.md`` §6.2.
         self._pending_session_start_source: Optional[str] = None
-        from ..plan import PlanSession
-        self._plan_session = PlanSession()
-        self._plan_controller: Optional[object] = None
         # ``/plan`` was entered with a live grant, which goes on after it
         # (``cli/plan_mode.py``).
         self._plan_held_grant: bool = False
@@ -466,7 +453,9 @@ class AgentaoCLI:
         self.agent = factory(
             transport=self,
             max_context_tokens=context_limit,
-            plan_session=self._plan_session,
+            # Ignored by the runtime; still passed until 0.7.0, because a
+            # factory may declare it as a required parameter.
+            plan_session=None,
             **factory_kwargs,
         )
         # Runs on the default path too: the checks are cheap probes, and keeping
@@ -532,12 +521,6 @@ class AgentaoCLI:
         self._bg_last_wake_sequence: int = 0
         # Wakes since the user last submitted a line (``_MAX_CONSECUTIVE_BG_WAKES``).
         self._bg_consecutive_wakes: int = 0
-
-        from ..plan import PlanController
-        self._plan_controller = PlanController(self._plan_session)
-        from ..tools.plan import PlanSaveTool, PlanFinalizeTool
-        self.agent.tools.register(PlanSaveTool(self._plan_controller), origin="plan")
-        self.agent.tools.register(PlanFinalizeTool(self._plan_controller), origin="plan")
 
         self.agent._session_id = self.current_session_id
         self.agent.tool_runner._session_id = self.current_session_id

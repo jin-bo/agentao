@@ -1,4 +1,4 @@
-"""Tests for PlanSession state management."""
+"""``PlanSession`` still works for old host code. It goes in 0.7.0."""
 
 from agentao.plan.session import PlanPhase, PlanSession
 

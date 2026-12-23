@@ -43,7 +43,6 @@ import re
 from typing import TYPE_CHECKING, Dict
 
 from ..memory.render import render_stable_block
-from ..plan import build_plan_prompt
 from .sections import (
     build_execution_protocol_section,
     build_identity_section,
@@ -193,9 +192,9 @@ class SystemPromptBuilder:
             dialect=_prompt_dialect(agent),
         )
 
-        # Available agents (suppressed in plan mode — delegation contradicts
-        # research-only intent).
-        if not agent._plan_mode and agent.agent_manager:
+        # Available agents. In plan mode too: a sub-agent inherits the PLAN
+        # preset with its engine snapshot, so it can only research.
+        if agent.agent_manager:
             agents_block = self._available_agents_block()
             if agents_block:
                 sections["available_agents"] = agents_block
@@ -277,13 +276,7 @@ class SystemPromptBuilder:
             sections["todos"] = todos_block
 
         if agent._plan_mode:
-            # The old prompt demands ``plan_save``, which only the CLI
-            # registers, so it goes only to a ``/plan`` session.
-            sections["plan_prompt"] = (
-                build_plan_prompt(agent._plan_session)
-                if agent._plan_draft_open
-                else build_plan_mode_section()
-            )
+            sections["plan_prompt"] = build_plan_mode_section()
 
         return sections
 

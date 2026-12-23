@@ -9,15 +9,33 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 _Targeting 0.6.1. Add entries under the relevant heading as work lands._
 
+### Migration
+
+- **A second `/plan` now leaves plan mode and can restore write access.** In 0.6.0 and earlier it only showed the status. Now it restores the permission mode you had before, together with an "allow all tools during this session" answer given before `/plan`, and prints both. It does not start the implementation.
+- **`/plan show`, `/plan implement`, `/plan clear` and `/plan history` are removed.** They print a note and change nothing. Read the proposal in the conversation, type `/plan`, then ask the agent to implement it. To keep a proposal, ask the agent to write it to a file after you leave plan mode. `.agentao/plan.md` and `.agentao/plan-history/` stay on disk, unread.
+- **Hosts:** stop passing `plan_session=` and call `agent.set_permission_mode("plan")`. A CLI `agent_factory` should take `**kwargs` and forward them: `plan_session` is always `None` now and is no longer passed in 0.7.0.
+
 ### Added
 
 - **`agentao run --no-memory`, and `memory: false` in the run spec** (#800). The run neither reads nor saves the long-term memory files or session summaries, and its system prompt does not mention them. Without it nothing changes: memory stays on. Until now only a Python host could turn memory off (`memory_dir=None`).
 
 ### Changed
 
-- **Plan mode denies every tool that is not read-only, unless the `plan` preset itself allows it.** This applies to `/plan`, `agentao run --permission-mode plan`, ACP and `set_permission_mode("plan")`, and to sub-agents started there. An MCP or host tool that does not declare itself read-only is now unavailable in plan mode **even if your `permissions.json` or the run spec allows it**. A trusted MCP server's tool with `readOnlyHint` is not affected; for your own tool, set `is_read_only`. The built-in `cancel_background_agent` is denied too; use `/agent cancel <id>` in the CLI. Read-only shell commands, web access and the plan tools work as before. The denial reports the reason `mode-preset:plan`. Under `agentao run`, any denied call ends the run with exit code `3`, so a plan-mode run whose model calls such a tool now stops there.
-- **In plan mode the model is told to plan, whoever switched the mode.** `agentao run --permission-mode plan`, ACP `session/set_mode`, `set_permission_mode("plan")` and sub-agents started in plan mode only denied the writes, while the prompt still said to work autonomously until the task is complete. Now the request carries a short plan-mode instruction: research, propose, list open questions in the proposal, do not implement. The prompt also no longer asks for `todo_write` there, because plan mode denies it. `/plan` keeps its own prompt.
-- **The permission engine alone says whether a session is planning.** `Agentao(plan_session=)` with an active `PlanSession` no longer changes the prompt or the tools; call `set_permission_mode("plan")`. In the CLI, if a host switches the engine to plan mode, `/mode`, `/goal`, the prompt and the status bar follow it, and leaving restores the mode the session had. `agentao.plan.PlanController` handles only the draft: its constructor takes the session alone, and `exit_plan_mode()` is gone.
+- **Plan mode denies every tool that is not read-only, unless the `plan` preset itself allows it.** This applies to `/plan`, `agentao run --permission-mode plan`, ACP and `set_permission_mode("plan")`, and to sub-agents started there. An MCP or host tool that does not declare itself read-only is now unavailable in plan mode **even if your `permissions.json` or the run spec allows it**. A trusted MCP server's tool with `readOnlyHint` is not affected; for your own tool, set `is_read_only`. The built-in `cancel_background_agent` is denied too; use `/agent cancel <id>` in the CLI. Read-only shell commands and web access work as before. The denial reports the reason `mode-preset:plan`. Under `agentao run`, any denied call ends the run with exit code `3`, so a plan-mode run whose model calls such a tool now stops there.
+- **In plan mode the model is told to plan, whoever switched the mode.** `agentao run --permission-mode plan`, ACP `session/set_mode`, `set_permission_mode("plan")` and sub-agents started in plan mode only denied the writes, while the prompt still said to work autonomously until the task is complete. Now the request carries a short plan-mode instruction: research, propose, list open questions in the proposal, do not implement. The prompt also no longer asks for `todo_write` there, because plan mode denies it. `/plan` gets the same instruction in place of its long prompt.
+- **The agent can delegate research in plan mode.** The prompt lists the sub-agents there, and no longer forbids delegation. A sub-agent started in plan mode gets the same limits and instruction. A background sub-agent started before plan mode keeps its permissions and can still write.
+- **The permission engine alone says whether a session is planning.** `Agentao(plan_session=)` with an active `PlanSession` no longer changes the prompt or the tools; call `set_permission_mode("plan")`. In the CLI, if a host switches the engine to plan mode, `/mode`, `/goal`, the prompt and the status bar follow it, and leaving restores the mode the session had.
+
+### Deprecated
+
+- **`plan_session=` on `Agentao(...)` and `build_from_environment(...)`** is ignored, and a value other than `None` emits a `DeprecationWarning`. `agentao.plan.PlanSession` and `PlanPhase` have no effect. All of them are removed in 0.7.0.
+
+### Removed
+
+- **The plan draft and approval workflow** (design `docs/design/plan-mode-retirement.md`): the `plan_save` and `plan_finalize` tools, the saved plan file and its archive, and the "Execute this plan?" prompt. Approving a plan from a `read-only` session no longer raises it to `workspace-write`.
+  - `agentao.plan.PlanController` and `build_plan_prompt`, `agentao.tools.PlanSaveTool` and `PlanFinalizeTool`, the `"plan"` tool origin, and the hook aliases `PlanSave` and `PlanFinalize`.
+  - The names `plan_save` and `plan_finalize` are no longer reserved, so a host tool can use them. `ToolRegistry.to_openai_format(plan_mode=)` is still accepted and ignored.
+  - The CLI no longer checks that a runtime from an `agent_factory` holds its `PlanSession`.
 
 ### Fixed
 

@@ -42,7 +42,7 @@ Agentao(
     permission_engine: PermissionEngine | None = None,
     permission_mode: str | None = None,         # "read-only" | "workspace-write" | "full-access"；构造引擎（rules=[]）
     max_context_tokens: int = 256_000,
-    plan_session: PlanSession | None = None,
+    plan_session: PlanSession | None = None,    # 已弃用：0.6.1 起忽略，0.7.0 删除
     # 嵌入式 harness 显式注入
     llm_client: LLMClient | None = None,
     logger: logging.Logger | None = None,

@@ -232,8 +232,8 @@ def apply_enabled_tools(agent: "Agentao") -> None:
 
     A no-op when ``agent._enabled_tools is None`` (allowlist disabled). When
     set — including the empty set — removes every built-in / agent-path tool
-    whose name is absent from the allowlist, leaving ``extra_tools``, MCP
-    (``mcp_*``), and plan-only tools untouched. See
+    whose name is absent from the allowlist, leaving ``extra_tools`` and MCP
+    (``mcp_*``) tools untouched. See
     ``docs/design/host-tool-allowlist.md``.
 
     Runs as the true final pass — after built-in, MCP, agent, and extra
@@ -249,8 +249,6 @@ def apply_enabled_tools(agent: "Agentao") -> None:
     allow = agent._enabled_tools
     if allow is None:
         return
-
-    from ..tools.base import ToolRegistry
 
     # Typo guard: every allowlisted name must resolve to a registerable tool.
     # Union with BUILTIN_TOOL_NAMES so a legal-but-absent built-in (e.g.
@@ -275,8 +273,6 @@ def apply_enabled_tools(agent: "Agentao") -> None:
 
     for name in list(agent.tools.tools):
         if name.startswith("mcp_"):                 # out of allowlist scope
-            continue
-        if name in ToolRegistry._PLAN_ONLY_TOOLS:   # plan-mode state machine
             continue
         if name in extra_names:                     # host-injected, always kept
             continue

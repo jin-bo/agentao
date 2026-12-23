@@ -4,7 +4,7 @@ status: proposal
 
 # Plan 模式：保留权限模式，退役草稿与审批
 
-**状态：** PR 1 和 PR 2 已实施，PR 3 和 PR 4 尚未实施。撰写于 2026-12-23，同日修订：行为变化全部提前到 0.6.1，0.7.0 只删除公开接口的空壳。
+**状态：** PR 1、PR 2 和 PR 3 已实施，PR 4 尚未实施。撰写于 2026-12-23，同日修订：行为变化全部提前到 0.6.1，0.7.0 只删除公开接口的空壳。
 **读者：** agentao 维护者；传入 `plan_session=`、自定义 CLI `agent_factory` 或调用 `to_openai_format(plan_mode=)` 的宿主。
 **来源：** 本地评审报告 `agentao-plan-mode-retirement-2026-12-22.zh.md`（不在仓库中）。与报告的差异见 §7。
 **基线：** agentao `main@b69586c7`。下文“现在”指这个版本。
@@ -72,7 +72,7 @@ if (
 
 `_allowed_by_mode_preset` 要求判定为 `ALLOW`，**并且** `reason` 以 `mode-preset:` 开头。这个前缀是 `decide_detail` 已有的稳定格式，用户规则和运行规格的 `allow` 都是 `user-rule:`，所以不需要新字段。只看判定结果会放过用户的 `allow`；只处理“无匹配”会漏掉 `ask`。
 
-- 非只读例外只有：预设允许的 Shell 命令，以及 `plan_save`、`plan_finalize`。后两个随 PR 3 删除。
+- 非只读例外只有：预设允许的 Shell 命令，以及 PR 3 之前的 `plan_save`、`plan_finalize`。
 - 放在 `_decide` 而不是预设规则里，因为引擎只知道工具名，不知道 `is_read_only`。
 - hook 改写参数后的重新判定也走 `_decide`，自动受同一规则约束。
 - 检查放在 MCP Skills 之前，因为该检查只能收紧，不能把 DENY 变成 ASK。
@@ -102,7 +102,7 @@ def _plan_mode(self) -> bool:
 - `/mode`、`/clear`、`/new` 和 `/sessions resume` 会结束留存的授权，即使宿主已先结束规划。
 - PLAN 永远不是恢复目标。
 
-PR 2 把退出时要恢复的内容从 `PlanSession` 移到 CLI（`agentao/cli/plan_mode.py`）。草稿和审批状态仍留在 `PlanSession`，到 PR 3 删除。所有用 `_plan_session` 判断是否在规划的 CLI 位置一起迁移：
+PR 2 把退出时要恢复的内容从 `PlanSession` 移到 CLI（`agentao/cli/plan_mode.py`）。留在 `PlanSession` 的草稿和审批状态已由 PR 3 删除。所有用 `_plan_session` 判断是否在规划的 CLI 位置一起迁移：
 
 | 位置 | 应保持的行为 |
 |---|---|
@@ -112,8 +112,6 @@ PR 2 把退出时要恢复的内容从 `PlanSession` 移到 CLI（`agentao/cli/p
 | `cli/input_loop.py`（输入提示、状态栏、后台唤醒） | 显示 `plan`；规划中不自动唤醒 |
 | `cli/commands/reset.py`（`/new`、`/clear`） | 清除临时授权（包括留存的），回到 `workspace-write` |
 | `cli/commands/sessions.py`（`/sessions resume`） | 仍处于 PLAN；结束临时授权（包括留存的），退出时不得复活 |
-
-两处提示在 PR 3 才改，那时 `/plan` 才能退出规划。在此之前仍提示 `/plan implement` 和 `/plan clear`。
 
 ### 4.2 共用短提示
 
@@ -129,8 +127,6 @@ Do not implement changes. Stop when the proposal is ready for review.
 - 引擎处于 PLAN 时，去掉执行协议第 3 步（`agentao/prompts/sections.py::build_execution_protocol_section`）和待办列表末尾（`builder.py::_todos_block`）中的 `todo_write` 指令，因为 PLAN 拒绝它。已有待办仍显示。这不会增加缓存失效：切换 PLAN 时，操作指南段本来就会改变稳定前缀。
 - `build_operational_guidelines(plan_mode=)` 已有的规划分支继续使用，但“ask the user or list the open questions”改为只列出未决问题。
 - **所有入口用同一份文本，不区分能否交互。** `agentao run` 中调用 `ask_user` 会以 `interaction_required` 结束整次运行，而运行时没有“能否交互”的统一信号。把未决事项写进方案在两种情况下都成立，交互用户可以直接在下一条消息里回答。`ask_user` 仍可用，通用的“何时询问用户”规则不变。
-
-PR 2 合并后、PR 3 合并前，`_plan_session` 激活时仍用旧提示，否则用短提示：旧提示要求调用只有 CLI 才注册的 `plan_save`，不能给其他入口。PR 3 删除旧提示。
 
 ### 4.3 轮次中途切换
 
@@ -222,7 +218,7 @@ CHANGELOG 分别列出：MCP 和宿主工具在 PLAN 下的限制（§3.1）、`
 
 **PR 2**
 
-- CLI、`run`、ACP 和 SDK 切到 PLAN 后，请求都不含自主执行指令。`run`、ACP 和 SDK 含短提示；CLI 从 PR 3 起也含。
+- CLI、`run`、ACP 和 SDK 切到 PLAN 后，请求都不含自主执行指令。四个入口都含短提示（CLI 从 PR 3 起）。
 - PLAN 下的提示词不含 `todo_write` 指令。无引擎时 `_plan_mode` 为假。
 - §4.1 表格中每个位置各有一条测试。另测：规划中 `/sessions resume` 后退出，临时授权不复活；由宿主而非 `/plan` 切换引擎时的退出。
 

@@ -4,7 +4,7 @@ status: proposal
 
 # Plan mode: keep the permission mode, retire drafts and approval
 
-**Status:** PR 1 and PR 2 implemented; PR 3 and PR 4 not. Written 2026-12-23, revised the same day: every behaviour change moves up to 0.6.1, and 0.7.0 only removes the leftover public interfaces.
+**Status:** PR 1, PR 2 and PR 3 implemented; PR 4 not. Written 2026-12-23, revised the same day: every behaviour change moves up to 0.6.1, and 0.7.0 only removes the leftover public interfaces.
 **Audience:** agentao maintainers; hosts that pass `plan_session=`, supply a CLI `agent_factory`, or call `to_openai_format(plan_mode=)`.
 **Origin:** the local review report `agentao-plan-mode-retirement-2026-12-22.zh.md` (not in the repository). §7 lists where this design differs from it.
 **Baseline:** agentao `main@b69586c7`. "Today" below means that version.
@@ -72,7 +72,7 @@ if (
 
 `_allowed_by_mode_preset` requires an `ALLOW` decision **and** a `reason` that starts with `mode-preset:`. `decide_detail` already guarantees that format, and an `allow` from a user rule or a run spec reads `user-rule:`, so no new field is needed. Checking the decision alone would let a user `allow` through. Handling only "no match" would miss `ask`.
 
-- The only exceptions are the shell commands the preset allows, `plan_save` and `plan_finalize`. PR 3 removes the last two.
+- The only exceptions are the shell commands the preset allows, until PR 3, `plan_save` and `plan_finalize`.
 - It belongs in `_decide`, not in the preset rules, because the engine knows a tool's name but not its `is_read_only`.
 - The re-decision after a hook rewrites arguments also goes through `_decide`, so the same rule applies.
 - It runs before the MCP Skills gate, because that gate may only tighten and must not turn a DENY into an ASK.
@@ -102,7 +102,7 @@ On exit, the CLI restores `cli.current_mode`. Planning does not change it to `pl
 - `/mode`, `/clear`, `/new` and `/sessions resume` end a held grant, also when a host has already ended plan mode.
 - PLAN is never a mode to return to.
 
-PR 2 moves what exit restores from `PlanSession` to the CLI (`agentao/cli/plan_mode.py`). Draft and approval state stays in `PlanSession` until PR 3 removes it. Every CLI site that uses `_plan_session` to ask "is this session planning" moves together:
+PR 2 moves what exit restores from `PlanSession` to the CLI (`agentao/cli/plan_mode.py`). PR 3 removed the draft and approval state that stayed in `PlanSession`. Every CLI site that uses `_plan_session` to ask "is this session planning" moves together:
 
 | Site | Behaviour to keep |
 |---|---|
@@ -112,8 +112,6 @@ PR 2 moves what exit restores from `PlanSession` to the CLI (`agentao/cli/plan_m
 | `cli/input_loop.py` (input prompt, status bar, background wake) | Show `plan`; no automatic wake while planning |
 | `cli/commands/reset.py` (`/new`, `/clear`) | Drop any grant, held or in force; go to `workspace-write` |
 | `cli/commands/sessions.py` (`/sessions resume`) | Stay in PLAN; end the grant, held or in force, so that leaving plan mode does not revive it |
-
-The two hints change in PR 3, when `/plan` starts to leave plan mode. Until then they name `/plan implement` and `/plan clear`.
 
 ### 4.2 One short prompt
 
@@ -129,8 +127,6 @@ Do not implement changes. Stop when the proposal is ready for review.
 - When the engine is in PLAN, drop the `todo_write` instruction from step 3 of the execution protocol (`agentao/prompts/sections.py::build_execution_protocol_section`) and from the end of the task list (`builder.py::_todos_block`), because PLAN denies that tool. Existing todos still show. This adds no cache miss: the operational guidelines already change the stable prefix when PLAN is switched.
 - The existing plan branch of `build_operational_guidelines(plan_mode=)` stays, except that "ask the user or list the open questions" becomes "list the open questions".
 - **Every entry point gets the same text, whether or not a user can answer.** A call to `ask_user` under `agentao run` ends the whole run with `interaction_required`, and the runtime has no single signal for "a user can answer". Writing open questions into the proposal works in both cases, and an interactive user can answer in the next message. `ask_user` stays available, and the general "When to ask the user" rules do not change.
-
-Between PR 2 and PR 3, the old prompt still applies while `_plan_session` is active, and the short prompt applies otherwise. The old prompt requires `plan_save`, which only the CLI registers, so the other entry points cannot use it. PR 3 removes the old prompt.
 
 ### 4.3 A switch in the middle of a turn
 
@@ -222,7 +218,7 @@ The CHANGELOG lists separately: the restriction on MCP and host tools in PLAN (�
 
 **PR 2**
 
-- After a switch to PLAN from the CLI, `run`, ACP and the SDK, the request has no autonomous-work instruction. `run`, ACP and the SDK get the short prompt; the CLI gets it from PR 3 on.
+- After a switch to PLAN from the CLI, `run`, ACP and the SDK, the request has no autonomous-work instruction. All of them get the short prompt (the CLI since PR 3).
 - The prompt in PLAN has no `todo_write` instruction. Without an engine, `_plan_mode` is false.
 - One test for each site in the §4.1 table. Also: leaving plan mode after a `/sessions resume` does not revive the grant, and exit works when a host, not `/plan`, switched the engine.
 

@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 #: Every name in :data:`agentao.tooling.registry.BUILTIN_TOOL_NAMES`, plus the
-#: tools registered outside it (agent tools, plan tools, the CLI's injected
+#: tools registered outside it (agent tools, the CLI's injected
 #: ``update_goal``). Exhaustive **by test**: ``tests/test_acp_tool_kind.py``
 #: fails if a built-in has no entry here, because the previous version of this
 #: table was written from a mental model of the tool set rather than from the
@@ -51,7 +51,8 @@ _TOOL_KIND_MAP: Dict[str, str] = {
     "run_shell_command": "execute",
     # retrieving external data
     "web_fetch": "fetch",
-    # reasoning and planning
+    # reasoning and planning. The two plan tools are gone since 0.6.1; old
+    # sessions still replay their calls.
     "plan_save": "think",
     "plan_finalize": "think",
     # session state, delegation and everything without a v1 kind that fits

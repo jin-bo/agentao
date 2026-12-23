@@ -49,11 +49,6 @@ class _CapturingTransport:
         return out
 
 
-class _StubPlanSession:
-    def reset(self):
-        pass
-
-
 class _StubAgent:
     bg_store = None
 
@@ -66,7 +61,6 @@ class _StubCli:
 
     def __init__(self, session_id):
         self.current_session_id = session_id
-        self._plan_session = _StubPlanSession()
         self.agent = _StubAgent()
         self.permission_mode = None
         self._staged_images = []

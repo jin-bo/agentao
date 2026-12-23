@@ -110,9 +110,6 @@ def test_full_access_allows_recoverable_shell(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("tool, args, decision", [
-    pytest.param("plan_save", {"content": "# Plan"}, PermissionDecision.ALLOW, id="allows-plan-save"),
-    pytest.param("plan_finalize", {"draft_id": "20250101"}, PermissionDecision.ALLOW,
-                 id="allows-plan-finalize"),
     pytest.param("write_file", {"path": "x"}, PermissionDecision.DENY, id="denies-write-file"),
     pytest.param("replace", {"path": "x", "old": "a", "new": "b"}, PermissionDecision.DENY,
                  id="denies-replace"),

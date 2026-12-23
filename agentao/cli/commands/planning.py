@@ -1,17 +1,14 @@
 """``/todos`` and ``/plan`` slash commands.
 
-Both surfaces are workflow-shaped: the agent maintains task state and
-plan-mode is a read-only-then-implement two-phase flow. They share no
-state with the runtime config commands and stay together because users
-think of them together.
+They share no state with the runtime config commands and stay together
+because users think of them together.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from rich.markdown import Markdown
-
+from ...permissions import PermissionMode
 from .._globals import console
 from ..plan_mode import enter_plan_mode, in_plan_mode, leave_plan_mode
 
@@ -41,90 +38,65 @@ def handle_todos_command(cli: AgentaoCLI, args: str = "") -> None:
     console.print()
 
 
+# What each mode allows, for the line that says which one ``/plan`` restored.
+_MODE_SUMMARIES = {
+    PermissionMode.READ_ONLY: "file writes and shell commands denied",
+    PermissionMode.WORKSPACE_WRITE: "file writes allowed",
+    PermissionMode.FULL_ACCESS: "every tool runs without asking",
+}
+
+# Removed with the plan drafts in 0.6.1. Named so that an old habit gets an
+# explanation instead of a usage line.
+_REMOVED_SUBCOMMANDS = frozenset({"show", "implement", "clear", "history"})
+
+
 def handle_plan_command(cli: AgentaoCLI, args: str) -> None:
-    """Handle /plan command and subcommands — thin dispatch to PlanController."""
-    _plan_file = cli._plan_session.current_plan_path
+    """``/plan``: turn plan mode on or off. Any argument changes nothing."""
     args = args.strip()
 
-    if args == "show":
-        content = cli._plan_controller.show_draft()
-        if content is None:
-            console.print("\n[warning]No plan file found. The agent saves it automatically when in plan mode.[/warning]\n")
-            return
-        console.print(f"\n[dim]{_plan_file}[/dim]\n")
-        console.print(Markdown(content) if cli.markdown_mode else content)
-        console.print()
-        return
-
-    if args == "clear":
-        if not _plan_file.exists() and not in_plan_mode(cli):
-            console.print("\n[info]No plan file to clear.[/info]\n")
-            return
-        cli._plan_controller.archive_and_clear()
-        if in_plan_mode(cli):
-            leave_plan_mode(cli)
-            console.print("\n[success]Plan archived and cleared. Plan mode OFF.[/success]\n")
+    if args:
+        if args in _REMOVED_SUBCOMMANDS:
+            console.print(
+                f"\n[warning]/plan {args} was removed in 0.6.1. "
+                "The permission mode did not change.[/warning]"
+            )
+            if args in ("show", "history"):
+                console.print(
+                    "[dim]Plans that an older version saved are still in "
+                    ".agentao/plan.md and .agentao/plan-history/.[/dim]"
+                )
         else:
-            console.print("\n[success]Plan archived and cleared.[/success]\n")
+            console.print(
+                "\n[warning]Usage: /plan (it takes no argument). "
+                "The permission mode did not change.[/warning]"
+            )
+        console.print(
+            "[dim]Plan mode is ON. /plan leaves it.[/dim]\n" if in_plan_mode(cli)
+            else "[dim]Plan mode is OFF. /plan turns it on.[/dim]\n"
+        )
         return
 
-    if args == "implement":
-        if not in_plan_mode(cli):
-            console.print("\n[info]Not in plan mode.[/info]\n")
-            return
-        restored = leave_plan_mode(cli)
-        cli._plan_session.reset()
-        console.print(f"\n[success]Plan mode OFF. Permission mode: {restored.value}[/success]")
-        if _plan_file.exists():
-            content = _plan_file.read_text(encoding="utf-8")
-            console.print(f"\n[dim]Current plan ({_plan_file}):[/dim]\n")
-            console.print(Markdown(content) if cli.markdown_mode else content)
-            console.print("\n[dim]Ask the agent to implement the plan above.[/dim]\n")
-        else:
-            console.print("\n[warning]No saved plan file. Describe the plan in your next message.[/warning]\n")
-        return
-
-    if args == "":
-        if in_plan_mode(cli):
-            console.print("\n[bold magenta][plan mode is ON][/bold magenta]")
-            content = cli._plan_controller.show_draft()
-            if content:
-                console.print(f"[dim]Saved plan: {_plan_file}[/dim]\n")
-                console.print(Markdown(content) if cli.markdown_mode else content)
-            else:
-                console.print("[dim]No plan saved yet.[/dim]")
-            console.print("\n[dim]/plan show · /plan implement · /plan clear[/dim]\n")
-            return
-        # Enter plan mode
+    if not in_plan_mode(cli):
         enter_plan_mode(cli)
-        cli._plan_controller.enter()
-        console.print("\n[bold magenta]Plan mode ON[/bold magenta]  [dim](read-only; LLM will plan, not execute)[/dim]")
-        console.print("[dim]Ask what to plan. When done: /plan implement · /plan clear[/dim]\n")
+        console.print(
+            "\n[bold magenta]Plan mode ON[/bold magenta]  "
+            "[dim](the LLM researches and proposes; file writes are denied)[/dim]"
+        )
+        console.print(
+            "[dim]Ask what to plan. /plan again leaves plan mode and restores "
+            f"{cli.current_mode.value}.[/dim]\n"
+        )
         return
 
-    if args == "history":
-        entries = cli._plan_controller.list_history()
-        if not entries:
-            console.print("\n[info]No plan history yet.[/info]\n")
-            return
-        console.print("\n[bold]Plan history[/bold] [dim](most recent first)[/dim]\n")
-        for entry in entries:
-            context_snippet = ""
-            try:
-                text = entry.read_text(encoding="utf-8")
-                import re as _re
-                m = _re.search(r"##\s+Context\s*\n(.*?)(?=\n##|\Z)", text, _re.DOTALL)
-                if m:
-                    snippet = " ".join(m.group(1).split())
-                    if len(snippet) > 160:
-                        snippet = snippet[:159] + "..."
-                    context_snippet = f"  [dim]{snippet}[/dim]"
-            except Exception:
-                pass
-            console.print(f"  [bold]{entry.stem}[/bold]")
-            if context_snippet:
-                console.print(context_snippet)
-        console.print()
-        return
-
-    console.print(f"\n[error]Unknown: /plan {args}[/error]\n[info]Usage: /plan | /plan show | /plan implement | /plan clear | /plan history[/info]\n")
+    restored = leave_plan_mode(cli)
+    console.print(
+        f"\n[bold green]Plan mode OFF.[/bold green] Permission mode: "
+        f"[bold]{restored.value}[/bold] ({_MODE_SUMMARIES[restored]})"
+    )
+    if cli.allow_all_tools:
+        console.print(
+            '[warning]Your "allow all tools during this session" answer is in '
+            "force again: a call that would ask runs without asking. /mode "
+            f"{restored.value} ends it.[/warning]"
+        )
+    console.print()
