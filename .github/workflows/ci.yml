@@ -312,8 +312,53 @@ jobs:
   # suite: that is what only a Mac can check (test_path_policy.py has a
   # case-insensitive-volume test that skips on Linux), and the full suite
   # already runs on Linux and Windows.
+  #
+  # On a PR it runs only when a file in the list below changed: hosted Macs are
+  # scarce, and a job that gets none in 15 minutes is cancelled, which blocks
+  # the merge. A push to main always runs it. Skipped by the job's `if:`, the
+  # required check still counts as passed; a `paths:` filter on the workflow
+  # would leave it pending.
+  macos-paths:
+    name: macOS job needed?
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The PR's merge commit and its first parent, the base branch.
+          fetch-depth: 2
+
+      - name: Look for changes the macOS tests cover
+        id: diff
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only --no-renames HEAD^1 HEAD -- \
+            .github/workflows/ci.yml \
+            pyproject.toml \
+            uv.lock \
+            agentao/capabilities \
+            agentao/sandbox \
+            agentao/security \
+            agentao/tools/shell.py \
+            tests/conftest.py \
+            tests/test_sandbox_policy.py \
+            tests/test_path_policy.py \
+            tests/test_shell_tool_shell_dialect.py \
+            tests/test_shell_output_bound.py)
+          echo "Changed: ${changed:-none}"
+          if [ -n "$changed" ]; then run=true; else run=false; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   macos:
     name: Test · macOS sandbox · Python 3.12
+    needs: macos-paths
+    # `!= 'false'`, so a failed lookup runs the tests instead of skipping them.
+    if: ${{ !cancelled() && needs.macos-paths.outputs.run != 'false' }}
     runs-on: macos-15
 
     steps:
