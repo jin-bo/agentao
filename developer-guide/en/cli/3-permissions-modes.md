@@ -60,7 +60,7 @@ Allowed without asking:
 
 - All read tools
 - `write_file` / `replace` **inside the working directory**
-- `run_shell_command` for the safe-read allowlist (`ls`, `cat`, `grep`, `git status`, `git diff`, `git log`, `pwd`, `which`, `env`, etc.)
+- `run_shell_command` for the safe-read allowlist (`ls`, `cat`, `grep`, `git status`, `git diff`, `git log`, `pwd`, `which`, etc.; `git --no-pager log` too)
 
 Asks before running:
 
