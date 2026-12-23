@@ -84,13 +84,37 @@ def build_task_quality_standards_section() -> str:
     )
 
 
-def build_execution_protocol_section() -> str:
+def build_plan_mode_section() -> str:
+    """The plan-mode instructions, the same for every entry point.
+
+    Open questions go into the proposal, not to ``ask_user``: in ``agentao
+    run`` that call ends the run, and nothing here can tell whether a user is
+    there to answer (docs/design/plan-mode-retirement.md §4.2).
+    """
+    return (
+        "\n\nYou are in plan mode.\n"
+        "Research the task and propose an approach.\n"
+        "Use tools only to inspect and verify information.\n"
+        "List unresolved decisions as open questions in the proposal.\n"
+        "Do not implement changes. Stop when the proposal is ready for review."
+    )
+
+
+def build_execution_protocol_section(plan_mode: bool = False) -> str:
     """Fixed execution sequence + the one list of when to ask the user.
+
+    ``plan_mode`` leaves out the ``todo_write`` step, because plan mode denies
+    that tool.
 
     Questions and approvals are separate lines on purpose: the four approval
     categories live in "Executing actions with care", and Task Completion
     points back here, so there is exactly one place that says when to stop.
     """
+    todo_step, act = ("", 3) if plan_mode else (
+        "3. Use todo_write when a task list helps you control long or complex "
+        "work. Also use it when the user asks for a task list.\n",
+        4,
+    )
     return (
         "\n\n=== Execution Protocol ===\n"
         "For non-trivial work:\n"
@@ -99,11 +123,10 @@ def build_execution_protocol_section() -> str:
         "2. Explore the current state. Before you propose a direction, read "
         "the relevant files, inspect the data, or search prior art. Explore "
         "before you ask, unless a case in \"When to ask the user\" applies.\n"
-        "3. Use todo_write when a task list helps you control long or complex "
-        "work. Also use it when the user asks for a task list.\n"
-        "4. Do one focused change or query. Look at its result before a step "
+        f"{todo_step}"
+        f"{act}. Do one focused change or query. Look at its result before a step "
         "that depends on it. Independent tool calls can run in parallel.\n"
-        "5. Check the result against the user's requirements. Use checks that "
+        f"{act + 1}. Check the result against the user's requirements. Use checks that "
         "can find important errors. Do not repeat a check if you already have "
         "sufficient evidence. Report each important item that you did not "
         "check or are not sure about.\n\n"
@@ -191,8 +214,8 @@ def build_operational_guidelines(plan_mode: bool = False, dialect: str = "posix"
         "## Task Completion\n"
         "- In plan mode, stop when the research and the proposal are complete. "
         "Do not implement, edit, or execute.\n"
-        "- If missing requirements block the plan, ask the user or list the "
-        "open questions, then stop.\n"
+        "- If missing requirements block the plan, list them as open "
+        "questions in the proposal, then stop.\n"
     ) if plan_mode else (
         "## Task Completion\n"
         "- Work autonomously until the task is complete. Stop only for a case "

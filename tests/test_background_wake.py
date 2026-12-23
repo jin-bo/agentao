@@ -22,6 +22,7 @@ import pytest
 from agentao.agents.bg_store import BackgroundTaskStore
 from agentao.cli import input_loop
 from agentao.cli.app import _read_auto_wake
+from agentao.permissions import PermissionMode
 from agentao.cli.input_loop import (
     _BG_WAKE,
     _BG_WAKE_MESSAGE,
@@ -234,7 +235,9 @@ def _cli(store=None, *, auto_wake=True, plan=False, images=None, last=0, streak=
         _bg_auto_wake=auto_wake,
         _bg_last_wake_sequence=last,
         _bg_consecutive_wakes=streak,
-        _plan_session=SimpleNamespace(is_active=plan),
+        permission_engine=SimpleNamespace(
+            active_mode=PermissionMode.PLAN if plan else PermissionMode.WORKSPACE_WRITE,
+        ),
         _staged_images=images or [],
         agent=SimpleNamespace(bg_store=store),
     )
@@ -395,7 +398,7 @@ def test_real_prompt_is_closed_by_the_ticker():
 def _loop_cli(inputs, *, streak=0):
     cli = Mock()
     cli._staged_images = []
-    cli._plan_session.is_active = False
+    cli.permission_engine.active_mode = PermissionMode.WORKSPACE_WRITE
     cli._bg_consecutive_wakes = streak
     cli._get_user_input.side_effect = list(inputs)
     return cli

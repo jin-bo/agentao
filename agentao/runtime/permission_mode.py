@@ -121,8 +121,7 @@ def _set_initial_permission_mode(agent: "Agentao", mode: PermissionMode) -> None
     Used by ``Agentao(permission_mode=)`` and
     ``build_from_environment(permission_mode=)``, once tooling is wired.
     Enforces the construction modes itself rather than trusting callers to
-    pre-filter: ``PLAN`` raises ``ValueError``, since the PLAN preset without
-    a ``PlanSession`` is the state the construction vocabulary excludes.
+    pre-filter: ``PLAN`` raises ``ValueError``.
     """
     mode = _parse_construction_permission_mode(mode)
     engine = agent.permission_engine

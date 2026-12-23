@@ -29,6 +29,7 @@ import pytest
 from tests.support.project_settings import saved_settings, write_settings
 
 from agentao.cli.commands import handle_permission_command, handle_plan_command
+from agentao.cli.plan_mode import enter_plan_mode, in_plan_mode, leave_plan_mode
 from agentao.cli.subcommands import handle_plugins_command
 from agentao.embedding import build_from_environment
 from agentao.permissions import PermissionMode
@@ -163,7 +164,7 @@ def test_startup_uses_the_default_for_unusable_or_missing_modes(tmp_path, printe
     perm = _permission_text(cli, printed)
     assert cli.current_mode is PermissionMode.WORKSPACE_WRITE
     assert cli.agent.permission_engine.active_mode is PermissionMode.WORKSPACE_WRITE
-    assert not cli._plan_session.is_active
+    assert not in_plan_mode(cli)
     assert path.read_bytes() == before
     assert "Mode: workspace-write" in perm
     assert "Source: default" in perm
@@ -179,11 +180,11 @@ def test_plan_clear_restores_and_persists_workspace_write_after_startup_fallback
     cli = _start_cli(tmp_path)
 
     handle_plan_command(cli, "")
-    assert cli._plan_session.is_active
+    assert in_plan_mode(cli)
     assert cli.agent.permission_engine.active_mode is PermissionMode.PLAN
     handle_plan_command(cli, "clear")
 
-    assert not cli._plan_session.is_active
+    assert not in_plan_mode(cli)
     assert cli.current_mode is PermissionMode.WORKSPACE_WRITE
     assert cli.agent.permission_engine.active_mode is PermissionMode.WORKSPACE_WRITE
     assert saved_settings(tmp_path) == {"mode": "workspace-write", "replay": replay}
@@ -211,13 +212,13 @@ def test_in_session_switches_name_their_entry_path(tmp_path, printed):
     events = []
     real_emit = cli.emit
     with patch.object(cli, "emit", side_effect=lambda e: (events.append(e), real_emit(e))):
-        cli._plan_controller.enter(cli.current_mode, cli.allow_all_tools)
+        enter_plan_mode(cli)
     assert [e.data.get("cause") for e in events if e.type.name == "PERMISSION_MODE_CHANGED"] == ["cli-plan"]
     perm = _permission_text(cli, printed)
     assert "Mode: plan" in perm
     assert "Source: /plan (plan mode)" in perm
 
-    cli._plan_controller.exit_plan_mode()
+    leave_plan_mode(cli)
     perm = _permission_text(cli, printed)
     assert "Mode: read-only" in perm
     assert "Source: leaving plan mode" in perm

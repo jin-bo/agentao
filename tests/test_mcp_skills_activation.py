@@ -420,6 +420,7 @@ def _cli():
 
         cli = AgentaoCLI()
     cli.current_mode = PermissionMode.FULL_ACCESS
+    cli.permission_engine.set_mode(PermissionMode.FULL_ACCESS)
     return cli
 
 

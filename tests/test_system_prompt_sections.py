@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from agentao.plan import PlanPhase
+from .support.permissions import put_in_plan_mode
 
 
 def _trusted(root):
@@ -166,7 +166,7 @@ def test_identity_lists_four_domains():
     assert "Current Working Directory:" in prompt
 
     # Plan mode keeps the same identity section
-    agent._plan_session.phase = PlanPhase.ACTIVE
+    put_in_plan_mode(agent)
     plan_prompt = agent._build_system_prompt()
     for kw in ("Research", "Data analysis", "Project orchestration", "Coding"):
         assert kw in plan_prompt, f"Plan-mode prompt missing domain keyword: {kw!r}"
@@ -360,7 +360,7 @@ def test_todo_guidance_agrees_in_all_three_places():
 def test_task_quality_standards_present_in_plan_mode():
     """New stable sections are not suppressed by plan mode."""
     agent = _make_agent()
-    agent._plan_session.phase = PlanPhase.ACTIVE
+    put_in_plan_mode(agent)
     prompt = agent._build_system_prompt()
     for marker in (
         "=== Task Quality Standards ===",

@@ -4,7 +4,7 @@ status: proposal
 
 # Plan 模式：保留权限模式，退役草稿与审批
 
-**状态：** 提案，尚未实施。撰写于 2026-12-23，同日修订：行为变化全部提前到 0.6.1，0.7.0 只删除公开接口的空壳。
+**状态：** PR 1 和 PR 2 已实施，PR 3 和 PR 4 尚未实施。撰写于 2026-12-23，同日修订：行为变化全部提前到 0.6.1，0.7.0 只删除公开接口的空壳。
 **读者：** agentao 维护者；传入 `plan_session=`、自定义 CLI `agent_factory` 或调用 `to_openai_format(plan_mode=)` 的宿主。
 **来源：** 本地评审报告 `agentao-plan-mode-retirement-2026-12-22.zh.md`（不在仓库中）。与报告的差异见 §7。
 **基线：** agentao `main@b69586c7`。下文“现在”指这个版本。
@@ -59,14 +59,14 @@ ACP 的 `sessionUpdate: "plan"` 是 `todo_write` 的进度清单，与本文无�
 
 ```python
 if (
-    self._plan_mode_active()
+    is_plan_mode(self._permission_engine)
     and not declares_read_only(tool)
     and not _allowed_by_mode_preset(engine_detail)
 ):
     return DENY, _synth(PermissionDecision.DENY, "mode-preset:plan")
 ```
 
-`_plan_mode_active` 读取引擎的 `active_mode`。没有引擎时为假；读取抛异常时为真，即限制这次调用，而不中断整轮。
+`is_plan_mode`（`agentao/permissions.py`）读取引擎的 `active_mode`。没有引擎时为假；读取抛异常时为真，即限制这次调用，而不中断整轮。
 
 `declares_read_only` 只认 `is_read_only is True`：漏写 `@property` 的宿主工具返回的是绑定方法（真值），属性抛异常也不能中断整轮，两者都按非只读处理。
 
@@ -91,18 +91,18 @@ if (
 ```python
 @property
 def _plan_mode(self) -> bool:
-    engine = self.permission_engine
-    return engine is not None and engine.active_mode is PermissionMode.PLAN
+    return is_plan_mode(self.permission_engine)
 ```
 
-CLI 只另存一条**退出记录**：进入时的模式和临时授权。它只回答“退出后回到哪里”，从不用来判断是否在规划。
+退出时，CLI 恢复 `cli.current_mode`。规划不会把它改成 `plan`，所以它不能用来判断是否在规划。CLI 只另存一个 `_plan_held_grant`：进入时是否有临时授权，退出后继续有效。
 
-- 进入规划时 `cli.current_mode` 仍是旧模式，所以也不能用它判断。
-- 引擎在 PLAN、但没有退出记录时（例如宿主工厂直接切换），退出回到项目保存的模式。保存值无效或为 `plan` 时回到 `workspace-write`。
-- 引擎已离开 PLAN 时，残留的退出记录无效，下次进入时覆盖。
-- 恢复规则沿用现状：PLAN 永远不是恢复目标；进入前若有临时授权，恢复授权之前的模式，并让授权继续有效。
+- 进入时若有临时授权，先把 `current_mode` 还原为授权之前的模式。否则它仍是 `full-access`，宿主一旦结束规划，确认框就会被跳过。
+- 退出时不读项目保存的模式。同一项目的另一个会话可能保存了更宽的模式，只读会话退出规划后权限反而变宽。
+- 宿主直接把引擎切到 PLAN 时，退出同样回到 `current_mode`，仍有效的临时授权随之结束。
+- `/mode`、`/clear`、`/new` 和 `/sessions resume` 会结束留存的授权，即使宿主已先结束规划。
+- PLAN 永远不是恢复目标。
 
-PR 2 把退出记录从 `PlanSession` 移到 CLI。草稿和审批状态仍留在 `PlanSession`，到 PR 3 删除。所有用 `_plan_session` 判断是否在规划的 CLI 位置一起迁移：
+PR 2 把退出时要恢复的内容从 `PlanSession` 移到 CLI（`agentao/cli/plan_mode.py`）。草稿和审批状态仍留在 `PlanSession`，到 PR 3 删除。所有用 `_plan_session` 判断是否在规划的 CLI 位置一起迁移：
 
 | 位置 | 应保持的行为 |
 |---|---|
@@ -110,8 +110,10 @@ PR 2 把退出记录从 `PlanSession` 移到 CLI。草稿和审批状态仍留�
 | `cli/commands/goal.py` | 规划中拒绝启动目标。提示同上 |
 | `cli/transport.py`（确认框） | §3.2 的条件改读引擎 |
 | `cli/input_loop.py`（输入提示、状态栏、后台唤醒） | 显示 `plan`；规划中不自动唤醒 |
-| `cli/commands/reset.py`（`/new`、`/clear`） | 清除退出记录和临时授权，回到 `workspace-write` |
-| `cli/commands/sessions.py`（`/sessions resume`） | 仍处于 PLAN；结束临时授权，并从退出记录里去掉，退出时不得复活 |
+| `cli/commands/reset.py`（`/new`、`/clear`） | 清除临时授权（包括留存的），回到 `workspace-write` |
+| `cli/commands/sessions.py`（`/sessions resume`） | 仍处于 PLAN；结束临时授权（包括留存的），退出时不得复活 |
+
+两处提示在 PR 3 才改，那时 `/plan` 才能退出规划。在此之前仍提示 `/plan implement` 和 `/plan clear`。
 
 ### 4.2 共用短提示
 
@@ -222,7 +224,7 @@ CHANGELOG 分别列出：MCP 和宿主工具在 PLAN 下的限制（§3.1）、`
 
 - CLI、`run`、ACP 和 SDK 切到 PLAN 后，请求都不含自主执行指令。`run`、ACP 和 SDK 含短提示；CLI 从 PR 3 起也含。
 - PLAN 下的提示词不含 `todo_write` 指令。无引擎时 `_plan_mode` 为假。
-- §4.1 表格中每个位置各有一条测试。另测：规划中 `/sessions resume` 后退出，临时授权不复活；没有退出记录时的退出。
+- §4.1 表格中每个位置各有一条测试。另测：规划中 `/sessions resume` 后退出，临时授权不复活；由宿主而非 `/plan` 切换引擎时的退出。
 
 **PR 3**
 

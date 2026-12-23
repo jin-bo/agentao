@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from rich.markdown import Markdown
 
 from .._globals import console
+from ..plan_mode import enter_plan_mode, in_plan_mode, leave_plan_mode
 
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
@@ -56,24 +57,23 @@ def handle_plan_command(cli: AgentaoCLI, args: str) -> None:
         return
 
     if args == "clear":
-        if not _plan_file.exists() and not cli._plan_session.is_active:
+        if not _plan_file.exists() and not in_plan_mode(cli):
             console.print("\n[info]No plan file to clear.[/info]\n")
             return
-        was_active = cli._plan_session.is_active
-        restored, restore_allow_all = cli._plan_controller.archive_and_clear()
-        if was_active:
-            cli._after_plan_exit(restored, restore_allow_all)
+        cli._plan_controller.archive_and_clear()
+        if in_plan_mode(cli):
+            leave_plan_mode(cli)
             console.print("\n[success]Plan archived and cleared. Plan mode OFF.[/success]\n")
         else:
             console.print("\n[success]Plan archived and cleared.[/success]\n")
         return
 
     if args == "implement":
-        if not cli._plan_session.is_active:
+        if not in_plan_mode(cli):
             console.print("\n[info]Not in plan mode.[/info]\n")
             return
-        restored, restore_allow_all = cli._plan_controller.exit_plan_mode()
-        cli._after_plan_exit(restored, restore_allow_all)
+        restored = leave_plan_mode(cli)
+        cli._plan_session.reset()
         console.print(f"\n[success]Plan mode OFF. Permission mode: {restored.value}[/success]")
         if _plan_file.exists():
             content = _plan_file.read_text(encoding="utf-8")
@@ -85,7 +85,7 @@ def handle_plan_command(cli: AgentaoCLI, args: str) -> None:
         return
 
     if args == "":
-        if cli._plan_session.is_active:
+        if in_plan_mode(cli):
             console.print("\n[bold magenta][plan mode is ON][/bold magenta]")
             content = cli._plan_controller.show_draft()
             if content:
@@ -96,10 +96,8 @@ def handle_plan_command(cli: AgentaoCLI, args: str) -> None:
             console.print("\n[dim]/plan show · /plan implement · /plan clear[/dim]\n")
             return
         # Enter plan mode
-        cli._plan_controller.enter(cli.current_mode, cli.allow_all_tools)
-        cli.allow_all_tools = False
-        cli.readonly_mode = False
-        cli._apply_readonly_mode()
+        enter_plan_mode(cli)
+        cli._plan_controller.enter()
         console.print("\n[bold magenta]Plan mode ON[/bold magenta]  [dim](read-only; LLM will plan, not execute)[/dim]")
         console.print("[dim]Ask what to plan. When done: /plan implement · /plan clear[/dim]\n")
         return

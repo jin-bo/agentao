@@ -26,7 +26,7 @@ from ..permissions import (
     PermissionDecision,
     PermissionDecisionDetail,
     PermissionEngine,
-    PermissionMode,
+    is_plan_mode,
 )
 from ..tools import RegistrableTool, ToolRegistry
 from ..tools.base import SHELL_TOOL_NAME
@@ -814,19 +814,6 @@ class ToolCallPlanner:
         engine = self._permission_engine
         return True if engine is None else bool(getattr(engine, "hardline_enabled", True))
 
-    def _plan_mode_active(self) -> bool:
-        """Whether the engine is in PLAN; ``True`` when it cannot say.
-
-        As in ``ToolRunner.readonly_active``: an engine whose ``active_mode``
-        raises must restrict the call, not end the turn. A read-only tool is
-        still decided by the engine's rules.
-        """
-        try:
-            mode = getattr(self._permission_engine, "active_mode", None)
-        except Exception:
-            return True
-        return mode is PermissionMode.PLAN
-
     def _decide(
         self,
         tool: RegistrableTool,
@@ -875,7 +862,7 @@ class ToolCallPlanner:
         # because the engine sees a name, never ``is_read_only``
         # (docs/design/plan-mode-retirement.md §3.1).
         if (
-            self._plan_mode_active()
+            is_plan_mode(self._permission_engine)
             and not declares_read_only(tool)
             and not _allowed_by_mode_preset(engine_detail)
         ):

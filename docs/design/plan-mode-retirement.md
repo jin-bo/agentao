@@ -4,7 +4,7 @@ status: proposal
 
 # Plan mode: keep the permission mode, retire drafts and approval
 
-**Status:** proposal, not implemented. Written 2026-12-23, revised the same day: every behaviour change moves up to 0.6.1, and 0.7.0 only removes the leftover public interfaces.
+**Status:** PR 1 and PR 2 implemented; PR 3 and PR 4 not. Written 2026-12-23, revised the same day: every behaviour change moves up to 0.6.1, and 0.7.0 only removes the leftover public interfaces.
 **Audience:** agentao maintainers; hosts that pass `plan_session=`, supply a CLI `agent_factory`, or call `to_openai_format(plan_mode=)`.
 **Origin:** the local review report `agentao-plan-mode-retirement-2026-12-22.zh.md` (not in the repository). §7 lists where this design differs from it.
 **Baseline:** agentao `main@b69586c7`. "Today" below means that version.
@@ -59,14 +59,14 @@ The check goes in `agentao/runtime/tool_planning.py::ToolCallPlanner._decide`, a
 
 ```python
 if (
-    self._plan_mode_active()
+    is_plan_mode(self._permission_engine)
     and not declares_read_only(tool)
     and not _allowed_by_mode_preset(engine_detail)
 ):
     return DENY, _synth(PermissionDecision.DENY, "mode-preset:plan")
 ```
 
-`_plan_mode_active` reads the engine's `active_mode`. Without an engine it is false. If the property raises, it is true, so the call is restricted and the turn goes on.
+`is_plan_mode` (`agentao/permissions.py`) reads the engine's `active_mode`. Without an engine it is false. If the property raises, it is true, so the call is restricted and the turn goes on.
 
 `declares_read_only` accepts only `is_read_only is True`. A host tool that forgets `@property` answers a bound method, which is truthy, and a property that raises must not end the turn. Both count as not read-only.
 
@@ -91,18 +91,18 @@ One boolean in `confirm_tool_execution` decides both the menu and the keys. Whil
 ```python
 @property
 def _plan_mode(self) -> bool:
-    engine = self.permission_engine
-    return engine is not None and engine.active_mode is PermissionMode.PLAN
+    return is_plan_mode(self.permission_engine)
 ```
 
-The CLI keeps one more thing, an **exit record**: the mode and the temporary grant in force at entry. It answers only "where to go on exit" and never "is this session planning".
+On exit, the CLI restores `cli.current_mode`. Planning does not change it to `plan`, so it cannot answer "is this session planning". The CLI keeps one more thing, `_plan_held_grant`: whether a temporary grant was in force at entry and goes on after exit.
 
-- `cli.current_mode` still holds the old mode while planning, so it cannot answer that question either.
-- If the engine is in PLAN with no exit record (a host factory switched it directly, for example), exit goes to the project's saved mode. A saved value that is invalid or `plan` gives `workspace-write`.
-- If the engine has already left PLAN, a leftover exit record is void and the next entry overwrites it.
-- The restore rules stay as they are: PLAN is never a mode to return to, and a grant held at entry returns to the mode before the grant, with the grant still in force.
+- Entry with a grant first sets `current_mode` back to the mode before the grant. Otherwise it stays `full-access`, and if a host then ends plan mode, the confirmation prompt is skipped.
+- Exit does not read the project's saved mode. Another session of the same project may have saved a wider one, and a read-only session would come out of plan mode with more access.
+- If a host switched the engine to PLAN directly, exit also goes to `current_mode`, and a grant still in force ends.
+- `/mode`, `/clear`, `/new` and `/sessions resume` end a held grant, also when a host has already ended plan mode.
+- PLAN is never a mode to return to.
 
-PR 2 moves the exit record from `PlanSession` to the CLI. Draft and approval state stays in `PlanSession` until PR 3 removes it. Every CLI site that uses `_plan_session` to ask "is this session planning" moves together:
+PR 2 moves what exit restores from `PlanSession` to the CLI (`agentao/cli/plan_mode.py`). Draft and approval state stays in `PlanSession` until PR 3 removes it. Every CLI site that uses `_plan_session` to ask "is this session planning" moves together:
 
 | Site | Behaviour to keep |
 |---|---|
@@ -110,8 +110,10 @@ PR 2 moves the exit record from `PlanSession` to the CLI. Draft and approval sta
 | `cli/commands/goal.py` | Refuse to start a goal while planning. Same hint |
 | `cli/transport.py` (confirmation prompt) | The condition in §3.2, read from the engine |
 | `cli/input_loop.py` (input prompt, status bar, background wake) | Show `plan`; no automatic wake while planning |
-| `cli/commands/reset.py` (`/new`, `/clear`) | Drop the exit record and any grant; go to `workspace-write` |
-| `cli/commands/sessions.py` (`/sessions resume`) | Stay in PLAN; end the grant and remove it from the exit record, so that leaving plan mode does not revive it |
+| `cli/commands/reset.py` (`/new`, `/clear`) | Drop any grant, held or in force; go to `workspace-write` |
+| `cli/commands/sessions.py` (`/sessions resume`) | Stay in PLAN; end the grant, held or in force, so that leaving plan mode does not revive it |
+
+The two hints change in PR 3, when `/plan` starts to leave plan mode. Until then they name `/plan implement` and `/plan clear`.
 
 ### 4.2 One short prompt
 
@@ -222,7 +224,7 @@ The CHANGELOG lists separately: the restriction on MCP and host tools in PLAN (�
 
 - After a switch to PLAN from the CLI, `run`, ACP and the SDK, the request has no autonomous-work instruction. `run`, ACP and the SDK get the short prompt; the CLI gets it from PR 3 on.
 - The prompt in PLAN has no `todo_write` instruction. Without an engine, `_plan_mode` is false.
-- One test for each site in the §4.1 table. Also: leaving plan mode after a `/sessions resume` does not revive the grant, and exit works without an exit record.
+- One test for each site in the §4.1 table. Also: leaving plan mode after a `/sessions resume` does not revive the grant, and exit works when a host, not `/plan`, switched the engine.
 
 **PR 3**
 

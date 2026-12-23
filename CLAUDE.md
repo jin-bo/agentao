@@ -123,7 +123,7 @@ Use `/mode read-only | workspace-write | full-access` to change modes. To enter 
 - `read-only`: blocks write and shell tools. It allows `activate_skill` and `todo_write`. This mode has **two switches**: the runner flag and the engine mode. `ToolRunner.readonly_active` honours either.
 - `workspace-write`: allows file writes and safe shell, and asks for web. This is the default.
 - `full-access`: allows all tools without a prompt.
-- `plan`: the LLM plans and does not execute.
+- `plan`: the LLM plans and does not execute. **The engine's `active_mode` is the only state** (`permissions.py::is_plan_mode`; CLI: `cli/plan_mode.py::in_plan_mode`). Never ask `PlanSession` or `cli.current_mode` whether a session is planning: `current_mode` stays the mode to go back to. Design: `docs/design/plan-mode-retirement.md`.
 
 **Every switch goes through `runtime/permission_mode.py::apply_permission_mode`.** Hosts call it as `Agentao.set_permission_mode(mode, cause=)`.
 - It moves both switches.

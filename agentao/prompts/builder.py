@@ -48,6 +48,7 @@ from .sections import (
     build_execution_protocol_section,
     build_identity_section,
     build_operational_guidelines,
+    build_plan_mode_section,
     build_reliability_section,
     build_task_quality_standards_section,
     build_untrusted_input_section,
@@ -183,7 +184,9 @@ class SystemPromptBuilder:
         sections["identity"] = build_identity_section(agent.working_directory)
         sections["reliability"] = build_reliability_section()
         sections["task_quality_standards"] = build_task_quality_standards_section()
-        sections["execution_protocol"] = build_execution_protocol_section()
+        sections["execution_protocol"] = build_execution_protocol_section(
+            plan_mode=agent._plan_mode,
+        )
         sections["untrusted_input"] = build_untrusted_input_section()
         sections["operational_guidelines"] = build_operational_guidelines(
             plan_mode=agent._plan_mode,
@@ -274,7 +277,13 @@ class SystemPromptBuilder:
             sections["todos"] = todos_block
 
         if agent._plan_mode:
-            sections["plan_prompt"] = build_plan_prompt(agent._plan_session)
+            # The old prompt demands ``plan_save``, which only the CLI
+            # registers, so it goes only to a ``/plan`` session.
+            sections["plan_prompt"] = (
+                build_plan_prompt(agent._plan_session)
+                if agent._plan_draft_open
+                else build_plan_mode_section()
+            )
 
         return sections
 
@@ -407,7 +416,9 @@ class SystemPromptBuilder:
         for todo in todos:
             icon = icons.get(todo["status"], "○")
             out += f"- {icon} [{todo['status']}] {todo['content']}\n"
-        out += "\nUse todo_write to keep each status accurate."
+        # Plan mode denies ``todo_write``.
+        if not self._agent._plan_mode:
+            out += "\nUse todo_write to keep each status accurate."
         return out
 
 

@@ -265,7 +265,8 @@ def test_reset_tolerates_a_runtime_without_bg_store():
     from agentao.cli.commands.reset import _reset_session
 
     class _Plan:
-        is_active = False
+        def reset(self):
+            pass
 
     class _Agent:
         def clear_history(self):

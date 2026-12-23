@@ -14,6 +14,7 @@ from rich.text import Text
 
 from ...security.terminal_text import sanitize_terminal_text
 from .._globals import console, split_subcommand, unknown_subcommand
+from ..plan_mode import in_plan_mode
 
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
@@ -210,7 +211,7 @@ def _drop_session_grant(cli: AgentaoCLI):
     grant is never saved to the project settings, which are not touched here.
 
     Inside ``/plan`` the grant can be in two places, and both are dropped:
-    held for plan exit (``pre_plan_allow_all``), and live (``allow_all_tools``).
+    held for plan exit (``_plan_held_grant``), and live (``allow_all_tools``).
     The prompt gives no grant during plan, so a live one there is unexpected;
     it is still dropped, and the engine goes back to the PLAN preset.
     """
@@ -218,29 +219,23 @@ def _drop_session_grant(cli: AgentaoCLI):
     from ...runtime.permission_mode import apply_permission_mode
 
     # Only a real ``True`` is a grant: a duck-typed CLI answers any attribute.
-    plan = getattr(cli, "_plan_session", None)
-    plan_active = getattr(plan, "is_active", None) is True
-    held = plan_active and getattr(plan, "pre_plan_allow_all", None) is True
+    held = getattr(cli, "_plan_held_grant", None) is True
     live = getattr(cli, "allow_all_tools", None) is True
     if not (held or live):
         return None
-    before = _mode_before_grant(cli)
-    dropped = None
-    if held:
-        plan.pre_plan_mode = before
-        plan.pre_plan_allow_all = False
-        dropped = before
+    cli._plan_held_grant = False
     if live:
+        before = _mode_before_grant(cli)
         cli.allow_all_tools = False
         cli.current_mode = before
         # Not ``_apply_mode``: that would save the mode. Inside
         # ``/plan`` the engine goes back to the PLAN preset.
-        engine_mode = PermissionMode.PLAN if plan_active else before
+        engine_mode = PermissionMode.PLAN if in_plan_mode(cli) else before
         apply_permission_mode(cli.agent, engine_mode, cause="cli-resume")
         cli.readonly_mode = engine_mode == PermissionMode.READ_ONLY
-        dropped = before
     cli._pre_grant_mode = None
-    return dropped
+    # A held grant already left ``current_mode`` at the mode under it.
+    return cli.current_mode
 
 
 def resume_session(
@@ -469,8 +464,7 @@ def resume_session(
         )
     if dropped_grant_mode is not None:
         # Inside ``/plan`` the mode is still ``plan``; the saved mode applies on exit.
-        in_plan = getattr(getattr(cli, "_plan_session", None), "is_active", False) is True
-        label = "Permission mode after /plan" if in_plan else "Permission mode"
+        label = "Permission mode after /plan" if in_plan_mode(cli) else "Permission mode"
         console.print(
             f"[info]The full-access grant from the previous session ended. "
             f"{label}: {dropped_grant_mode.value}.[/info]"
