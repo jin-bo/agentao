@@ -1,10 +1,11 @@
 ---
-status: proposal
+status: partial
+shipped_in: "0.6.1"
 ---
 
 # Plan mode: keep the permission mode, retire drafts and approval
 
-**Status:** PR 1, PR 2 and PR 3 implemented; PR 4 not. Written 2026-12-23, revised the same day: every behaviour change moves up to 0.6.1, and 0.7.0 only removes the leftover public interfaces.
+**Status:** PR 1, PR 2 and PR 3 shipped in 0.6.1; PR 4 is open, for 0.7.0. Written 2026-12-23, revised the same day: every behaviour change moves up to 0.6.1, and 0.7.0 only removes the leftover public interfaces.
 **Audience:** agentao maintainers; hosts that pass `plan_session=`, supply a CLI `agent_factory`, or call `to_openai_format(plan_mode=)`.
 **Origin:** the local review report `agentao-plan-mode-retirement-2026-12-22.zh.md` (not in the repository). §7 lists where this design differs from it.
 **Baseline:** agentao `main@b69586c7`. "Today" below means that version.

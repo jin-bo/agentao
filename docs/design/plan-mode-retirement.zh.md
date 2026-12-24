@@ -1,10 +1,11 @@
 ---
-status: proposal
+status: partial
+shipped_in: "0.6.1"
 ---
 
 # Plan 模式：保留权限模式，退役草稿与审批
 
-**状态：** PR 1、PR 2 和 PR 3 已实施，PR 4 尚未实施。撰写于 2026-12-23，同日修订：行为变化全部提前到 0.6.1，0.7.0 只删除公开接口的空壳。
+**状态：** PR 1、PR 2 和 PR 3 已随 0.6.1 发布，PR 4 留到 0.7.0，尚未实施。撰写于 2026-12-23，同日修订：行为变化全部提前到 0.6.1，0.7.0 只删除公开接口的空壳。
 **读者：** agentao 维护者；传入 `plan_session=`、自定义 CLI `agent_factory` 或调用 `to_openai_format(plan_mode=)` 的宿主。
 **来源：** 本地评审报告 `agentao-plan-mode-retirement-2026-12-22.zh.md`（不在仓库中）。与报告的差异见 §7。
 **基线：** agentao `main@b69586c7`。下文“现在”指这个版本。
