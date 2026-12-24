@@ -16,9 +16,9 @@ The roadmap measures Path A by public signals: PyPI downloads, GitHub dependents
 | Source | What it says |
 |---|---|
 | Public data, 2026-12-24 | No verified external Python host |
-| Maintainer's report, 2026-12-25 | Enterprise teams use Agentao both embedded in Python and over ACP. At least one project is in regular use as §3 defines it |
+| Maintainer's report, 2026-12-25 | Enterprise teams use Agentao both embedded in Python and over ACP. Both surfaces are in regular use as §3 defines it |
 
-So enterprise use exists, and Python embedding is part of it. The 2027-01-31 checkpoint confirms regular use for each surface.
+So enterprise use exists, and Python embedding is part of it. Each later checkpoint confirms this again.
 
 ## 2. Decision
 
