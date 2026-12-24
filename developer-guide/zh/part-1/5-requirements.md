@@ -131,7 +131,7 @@ pip install 'agentao[full]'        # cli + web + playwright + tokenizer
 - 本指南基于 **v0.6.0**。版本差异会在章节开头标注。
 - **0.6.0 用 Markdown 文件取代 SQLite 长期记忆**：`save_memory` 工具和 `MemoryManager`
   的长期记忆方法都没有了；直接构造的 `Agentao(...)` 不传 `memory_dir=` 就不保存记忆。
-  从 0.5.x 过来，请先读[为 0.5.x 编写的宿主](/zh/part-5/5-memory#为-0-5-x-编写的宿主)。
+  从 0.5.x 过来，请先读 [`docs/migration/0.5.x-to-0.6.x.zh.md`](https://github.com/jin-bo/agentao/blob/main/docs/migration/0.5.x-to-0.6.x.zh.md)。
 - **0.5.0 是一次移除发布**：`agentao.harness`、`agentao.session`、`Agentao(...)` 上的八个
   旧回调参数都没有了；另有两处变更从未告警 —— `agentao.embedding.sessions` 的 `project_root`
   变为必填，`Agentao(...)` 只有前五个参数可以按位置传。从 0.4.x 过来，请先读

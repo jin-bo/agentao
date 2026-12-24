@@ -138,7 +138,7 @@ See [`docs/migration/0.3.x-to-0.4.0.md`](https://github.com/jin-bo/agentao/blob/
 - **0.6.0 replaces SQLite long-term memory with Markdown files**: the `save_memory`
   tool and the long-term methods of `MemoryManager` are gone, and a bare
   `Agentao(...)` persists no memory unless you pass `memory_dir=`. Coming from
-  0.5.x, read [Hosts written for 0.5.x](/en/part-5/5-memory#hosts-written-for-0-5-x) first.
+  0.5.x, read [`docs/migration/0.5.x-to-0.6.x.md`](https://github.com/jin-bo/agentao/blob/main/docs/migration/0.5.x-to-0.6.x.md) first.
 - **0.5.0 is a removal release**: `agentao.harness`, `agentao.session` and the
   eight legacy callback kwargs on `Agentao(...)` are gone, and two changes never
   warned — `project_root` is required on `agentao.embedding.sessions`, and
