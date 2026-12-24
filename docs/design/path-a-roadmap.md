@@ -6,6 +6,7 @@ status: reference
 
 **Status:** Strategic decision record. Locked 2026-04-30, converged across 5 rounds of internal review.
 **Implementation status (2026-06-01):** **P0 fully shipped** (P0.1–P0.10) across releases 0.3.3 → 0.3.4 → 0.4.0; project now at **0.4.9.dev0**. The strategy, metrics, P1/P2 gating, and checkpoint calendar below **remain in force** — only the execution-status snapshots (§11, §12) were stale and are refreshed in §11.1. P1/P2 correctly remain unstarted (demand-gated; first strategic checkpoint M+3 = 2026-07-31).
+**Partly superseded (2026-12-25):** the §7.2 guardrail fired at the 2026-10-31 checkpoint. [path-a-enterprise-review.md](path-a-enterprise-review.md) now sets the adoption metrics, the P1 gate, the guardrail and the checkpoint questions; its §4 lists the rules it replaces. The text below is kept as the historical record.
 **Audience:** Agentao maintainers and strategic reviewers.
 **Related docs:**
 - `docs/design/embedded-host-contract.md` — embedded-contract design rationale

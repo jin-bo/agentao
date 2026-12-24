@@ -6,6 +6,7 @@ status: reference
 
 **Status:** 战略决策记录。锁定 2026-04-30，经过 5 轮内部评审收敛。
 **实现状态（2026-06-01）：** **P0 全数落地**（P0.1–P0.10），跨 0.3.3 → 0.3.4 → 0.4.0 发版；项目当前在 **0.4.9.dev0**。下方的战略、指标、P1/P2 gating、checkpoint 日历**仍然有效** —— 过时的只是执行状态快照（§11、§12），已在 §11.1 刷新。P1/P2 仍未启动是**符合纪律**（demand-gated；首个战略 checkpoint M+3 = 2026-07-31）。
+**部分已被取代（2026-12-25）：** §7.2 护栏在 2026-10-31 检查点触发。采用指标、P1 门槛、护栏和检查点问题改由 [path-a-enterprise-review.zh.md](path-a-enterprise-review.zh.md) 规定，被取代的规则列在其 §4。下文作为历史记录保留。
 **Audience:** Agentao 维护者与战略评审者。
 **Related docs:**
 - `docs/design/embedded-host-contract.md` — 嵌入契约设计依据
