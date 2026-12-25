@@ -10,7 +10,10 @@ those packages; ``tests/test_cli_bare_install.py`` holds that line.
 from __future__ import annotations
 
 import sys
-from typing import Any, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, List, Optional, Sequence
+
+if TYPE_CHECKING:
+    from ..tools.base import RegistrableTool
 
 
 def run_acp_mode(
@@ -19,6 +22,7 @@ def run_acp_mode(
     *,
     load_plugins: bool = True,
     plugin_dirs: Sequence[str] = (),
+    extra_tools_factory: "Optional[Callable[[], Sequence[RegistrableTool]]]" = None,
 ) -> None:
     """Launch Agentao as an ACP stdio JSON-RPC server.
 
@@ -28,6 +32,7 @@ def run_acp_mode(
     ``trusted_roots`` are the ``--trust-project PATH`` grants (design §5.4).
     ``load_plugins=False`` is ``--no-plugins``, and ``plugin_dirs`` are the
     ``--plugin-dir`` directories (``docs/design/acp-plugins.md`` §3.6).
+    ``extra_tools_factory`` is the host's, from :func:`agentao.cli.entrypoint`.
     """
     from agentao.acp.__main__ import main as acp_main
 
@@ -39,6 +44,8 @@ def run_acp_mode(
         kwargs["load_plugins"] = False
     if plugin_dirs:
         kwargs["plugin_dirs"] = tuple(plugin_dirs)
+    if extra_tools_factory is not None:
+        kwargs["extra_tools_factory"] = extra_tools_factory
     acp_main(resume=resume, **kwargs)
 
 
@@ -231,7 +238,10 @@ def _build_parser():
     return parser
 
 
-def dispatch_acp_or_login(parser: Any, args: Any, extras: List[str]) -> bool:
+def dispatch_acp_or_login(
+    parser: Any, args: Any, extras: List[str],
+    *, extra_tools_factory: "Optional[Callable[[], Sequence[RegistrableTool]]]" = None,
+) -> bool:
     """Run ``--login`` or ``--acp`` if requested; ``False`` means neither.
 
     Login comes first: a Terminal Auth client may append ``--login`` to the
@@ -273,6 +283,8 @@ def dispatch_acp_or_login(parser: Any, args: Any, extras: List[str]) -> bool:
         kwargs["load_plugins"] = False
     if plugin_dirs:
         kwargs["plugin_dirs"] = [str(Path(d).resolve()) for d in plugin_dirs]
+    if extra_tools_factory is not None:
+        kwargs["extra_tools_factory"] = extra_tools_factory
     _cli.run_acp_mode(**kwargs)
     return True
 
@@ -298,7 +310,10 @@ def refuse_acp_only_flags(args: Any) -> None:
         sys.exit(2)
 
 
-def run_light(argv: List[str]) -> bool:
+def run_light(
+    argv: List[str],
+    *, extra_tools_factory: "Optional[Callable[[], Sequence[RegistrableTool]]]" = None,
+) -> bool:
     """Handle *argv* if it asks for ``--acp`` / ``--login`` / ``mcp`` / ``memory`` / ``--version``; else ``False``.
 
     Only consulted when one of those tokens is present, so every other
@@ -336,4 +351,6 @@ def run_light(argv: List[str]) -> bool:
     if getattr(args, "show_help", False):
         parser.print_help()
         sys.exit(0)
-    return dispatch_acp_or_login(parser, args, extras)
+    return dispatch_acp_or_login(
+        parser, args, extras, extra_tools_factory=extra_tools_factory,
+    )

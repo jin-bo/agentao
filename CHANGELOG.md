@@ -12,6 +12,7 @@ _Targeting 0.6.2. Add entries under the relevant heading as work lands._
 ### Added
 
 - **`Agentao.get_context_usage()` returns the context usage as data.** Until now a host had to parse the text of `get_conversation_summary()`, or copy its calculation from private methods. The dict has `estimated_tokens`, `token_count_source`, `max_tokens`, `effective_max_tokens`, `usage_percent`, `message_count` and `token_breakdown` (`system`, `messages`, `tail`, `tools`, `total`). The text of `/status` is unchanged.
+- **`agentao.cli.entrypoint(extra_tools_factory=...)` gives the whole command a host's tools.** A host that ships its own `agentao` command could add tools to the interactive CLI only; `-p`, `agentao run` and `--acp` needed a patch of agentao's internals. The factory takes no arguments and is called once for each agent, so return new tool instances each time. A tool with a built-in's name replaces it. Project trust, `.env`, ACP login and plugins work as before.
 
 ### Changed
 

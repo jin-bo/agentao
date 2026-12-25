@@ -6,7 +6,7 @@ import atexit
 import os
 import sys
 from pathlib import Path
-from typing import List, Optional, TYPE_CHECKING
+from typing import Any, Callable, Dict, List, Optional, Sequence, TYPE_CHECKING
 
 from dotenv import load_dotenv
 from rich.panel import Panel
@@ -21,10 +21,14 @@ from ._llm_prompts import _PROVIDER_DEFAULTS, _prompt_llm_settings  # noqa: F401
 if TYPE_CHECKING:
     # Type-only: importing .app at module scope would pull prompt_toolkit and
     # defeat this module's import-lightness.
+    from ..tools.base import RegistrableTool
     from .app import AgentFactory
 
 
-def run_print_mode(prompt: str) -> int:
+def run_print_mode(
+    prompt: str,
+    *, extra_tools_factory: "Optional[Callable[[], Sequence[RegistrableTool]]]" = None,
+) -> int:
     """Non-interactive print mode: thin shim over ``agentao run``.
 
     Equivalent to ``agentao run --format text --prompt <text>``.
@@ -32,13 +36,16 @@ def run_print_mode(prompt: str) -> int:
     exit ``4`` (was ``2`` before 0.4.x; documented in release notes).
     """
     from .run import execute as _run_execute
-    return _run_execute(["--format", "text", "--prompt", prompt])
+    return _run_execute(
+        ["--format", "text", "--prompt", prompt], extra_tools_factory=extra_tools_factory,
+    )
 
 
 def main(
     resume_session: Optional[str] = None,
     *,
     agent_factory: Optional["AgentFactory"] = None,
+    extra_tools_factory: "Optional[Callable[[], Sequence[RegistrableTool]]]" = None,
 ):
     """Main entry point.
 
@@ -48,6 +55,9 @@ def main(
         agent_factory: Optional host-supplied runtime builder forwarded
             verbatim to :class:`~agentao.cli.app.AgentaoCLI`. See that
             class and ``docs/design/cli-host-agent-factory.md``.
+        extra_tools_factory: Optional tools for the agent the CLI builds
+            itself; see :func:`agentao.cli.entrypoint`. Not with
+            ``agent_factory``.
 
     Note for embedders: a factory exception is caught by the broad handler
     below and rendered as a single ``Fatal error:`` line with no traceback,
@@ -97,7 +107,10 @@ def main(
 
     try:
         from .app import AgentaoCLI
-        cli = AgentaoCLI(agent_factory=agent_factory)
+        host: Dict[str, Any] = {}
+        if extra_tools_factory is not None:
+            host["extra_tools_factory"] = extra_tools_factory
+        cli = AgentaoCLI(agent_factory=agent_factory, **host)
         if resume_session is not None:
             from .commands import resume_session as _resume
             # ``at_launch``: no session has started yet, and ``cli.run()``
@@ -202,16 +215,25 @@ def _init_env_note(cwd: Path) -> List[str]:
     ]
 
 
-def entrypoint():
+def entrypoint(
+    *, extra_tools_factory: "Optional[Callable[[], Sequence[RegistrableTool]]]" = None,
+) -> None:
     """Unified entry point: -p for print mode, --resume for session restore,
     --acp --stdio for ACP server mode, skill management, or interactive.
 
     Note: all dispatch calls go through the ``agentao.cli`` package module
     (not local references) so that ``monkeypatch.setattr(cli, ...)`` in
     tests can intercept them.
+
+    ``extra_tools_factory``: see :func:`agentao.cli.entrypoint`.
     """
     import agentao.cli as _cli
     import agentao.cli._globals as _g
+
+    # Only what was given, so a plain start makes the calls it always made.
+    host: Dict[str, Any] = {}
+    if extra_tools_factory is not None:
+        host["extra_tools_factory"] = extra_tools_factory
 
     parser = _build_parser()
     args, extras = parser.parse_known_args()
@@ -226,7 +248,7 @@ def entrypoint():
 
     # ``--login`` / ``--acp`` normally never get here (``agentao.cli.entrypoint``
     # routes them first); this covers callers of this function directly.
-    if dispatch_acp_or_login(parser, args, extras):
+    if dispatch_acp_or_login(parser, args, extras, **host):
         return
     refuse_acp_only_flags(args)
 
@@ -252,7 +274,7 @@ def entrypoint():
             )
             sys.exit(2)
         from .run import _execute_with_args
-        sys.exit(_execute_with_args(args))
+        sys.exit(_execute_with_args(args, **host))
     elif args.subcommand == "plugin":
         _cli.handle_plugin_subcommand(args)
     elif args.subcommand == "skill":
@@ -296,6 +318,6 @@ def entrypoint():
         stdin_text = "" if sys.stdin.isatty() else sys.stdin.read()
         parts = [p for p in [args.prompt.strip(), stdin_text.strip()] if p]
         full_prompt = "\n".join(parts)
-        sys.exit(_cli.run_print_mode(full_prompt))
+        sys.exit(_cli.run_print_mode(full_prompt, **host))
     else:
-        _cli.main(resume_session=args.resume)
+        _cli.main(resume_session=args.resume, **host)

@@ -53,7 +53,10 @@ import traceback
 import uuid
 from pathlib import Path
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import Any, Callable, Dict, IO, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, IO, List, Mapping, Optional, Sequence, Tuple
+
+if TYPE_CHECKING:
+    from agentao.tools.base import RegistrableTool
 
 from .models import (
     AcpConnectionState,
@@ -195,7 +198,11 @@ class AcpServer:
         trusted_roots: Sequence[Any] = (),
         load_plugins: bool = True,
         plugin_dirs: Sequence[Any] = (),
+        extra_tools_factory: "Optional[Callable[[], Sequence[RegistrableTool]]]" = None,
     ) -> None:
+        #: Called once per session the default factory builds, for that
+        #: session's own tool instances (``entrypoint-extra-tools.md``).
+        self.extra_tools_factory = extra_tools_factory
         # Capture the *real* stdout BEFORE any swap so responses keep flowing.
         self._in: IO[str] = stdin if stdin is not None else sys.stdin
         self._out: IO[str] = stdout if stdout is not None else sys.stdout
