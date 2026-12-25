@@ -1,10 +1,11 @@
 ---
-status: proposal
+status: shipped
+shipped_in: "0.6.2"
 ---
 
 # `entrypoint(extra_tools_factory=)`: a host's tools in every mode
 
-**Status:** built 2026-12-25, not released yet; it ships in 0.6.2.
+**Status:** shipped in 0.6.2.
 **Extends:** [cli-host-agent-factory](cli-host-agent-factory.md), whose §8 and Q5 left `agentao run` out until a real host needed it.
 **Chinese version:** [entrypoint-extra-tools.zh.md](entrypoint-extra-tools.zh.md)
 
