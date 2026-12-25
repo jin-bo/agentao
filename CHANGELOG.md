@@ -11,6 +11,8 @@ _Targeting 0.6.2. Add entries under the relevant heading as work lands._
 
 ### Added
 
+- **`Agentao.get_context_usage()` returns the context usage as data.** Until now a host had to parse the text of `get_conversation_summary()`, or copy its calculation from private methods. The dict has `estimated_tokens`, `token_count_source`, `max_tokens`, `effective_max_tokens`, `usage_percent`, `message_count` and `token_breakdown` (`system`, `messages`, `tail`, `tools`, `total`). The text of `/status` is unchanged.
+
 ### Changed
 
 - **The `openai` SDK must be 1.97.2 or later, and not 1.99.0.** The old bound, `openai>=1.0.0`, allowed versions that do not work: 1.0.0 conflicts with `anthropic`, and 1.40.0 fails with a current `httpx` as soon as a client is created. If your project pins an older `openai`, upgrade it first.

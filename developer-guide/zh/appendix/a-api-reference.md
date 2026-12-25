@@ -368,6 +368,24 @@ PermissionEngine(
 
 ## A.5 记忆
 
+### `Agentao.get_context_usage()`（0.6.2）
+
+`agent.get_context_usage() -> dict` 说明上下文窗口用了多少、由哪些部分占用，可用来在界面上画用量条。它不发送请求，也不改变会话。
+
+| 键 | 含义 |
+|---|---|
+| `estimated_tokens` | 来源为 `api` 时，是 API 统计的最近一次请求大小；来源为 `local` 时，只是对消息的估算 |
+| `token_count_source` | `"api"` 或 `"local"`。第一次响应之前和刚压缩之后是 `local` |
+| `max_tokens` | 你配置的窗口 |
+| `effective_max_tokens` | 实际生效的窗口：配置值，或 provider 给出的更小的值 |
+| `usage_percent` | `estimated_tokens` 占 `effective_max_tokens` 的百分比 |
+| `message_count` | 历史中的消息数 |
+| `token_breakdown` | `system`、`messages`、`tail`、`tools` 和 `total`。`tail` 是已激活的技能、待办和规划模式说明，随每次请求发送，不存进历史。当前端点排除的工具不计入 |
+
+**`estimated_tokens` 和 `token_breakdown["total"]` 可以不同。** 分项始终是对下一次请求的本地估算，所以分项用来看比例，用量条请用 `usage_percent`。没有历史时，各分项都是 0。
+
+所有与历史有关的计数都来自同一份消息列表副本。如果在对话进行中从另一个线程调用，请把结果当作快照：agent 不是线程安全的，遇到异常时保留上一次的值即可。
+
 ### `Agentao.clear_memory()`（0.6.0）
 
 `agent.clear_memory() -> MemoryWipeResult` 清空 Markdown 记忆文件，并删除 manager 存储里的会话摘要。永不抛异常，请看 `ok`。字段：`files_cleared`（路径）、`session_summaries_cleared`（布尔）、`not_cleared`（路径，或 `"session summaries"`）。不动会话历史。`agent.memory_files` 是 `MemoryFiles` 对象，长期记忆关闭时为 `None`。见 [5.5](/zh/part-5/5-memory#在宿主里做记忆管理界面)。

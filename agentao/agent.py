@@ -40,6 +40,7 @@ from .prompts import (
     SystemPromptBuilder,
     load_project_instructions,
 )
+from .prompts.builder import measuring_prompt
 from .prompts.helpers import ProjectInstructionsOrigin, existing_project_instruction_files
 from .skills import SkillManager
 from .context_manager import ContextManager
@@ -2201,45 +2202,80 @@ class Agentao:
         return ChatLoopRunner(self).run(user_message, max_iterations, token,
                                         images=images)
 
-    def get_conversation_summary(self) -> str:
-        """Get a summary of the conversation.
+    def get_context_usage(self) -> Dict[str, Any]:
+        """How full the context window is, and what fills it.
 
-        Returns:
-            Conversation summary
+        Keys:
+
+        - ``estimated_tokens``: with ``token_count_source == "api"``, the size
+          of the last request as the API counted it; with ``"local"``, an
+          estimate of the messages alone.
+        - ``token_count_source``: ``"api"`` or ``"local"``.
+        - ``max_tokens``: the window the host configured.
+        - ``effective_max_tokens``: the window in use, never larger.
+        - ``usage_percent``: ``estimated_tokens`` of the effective window.
+        - ``message_count``: messages in history.
+        - ``token_breakdown``: ``system``, ``messages``, ``tail`` (skills,
+          todos and the plan instruction, sent with each request and not in
+          history), ``tools`` and their ``total``. Always a local estimate of
+          the next request, so ``total`` can differ from
+          ``estimated_tokens``. All zero while there is no history.
+
+        Every count of the history is taken from one copy of the list, so a
+        message appended meanwhile cannot make them disagree. Nothing is sent,
+        and nothing about the session changes.
         """
+        messages = list(self.messages)
         availability = self._tool_availability()
         tools_schema = self.tools.to_openai_format(
             key=availability.key,
             excluded=availability.excluded,
         )
-        # Headline count: self.messages only so a fresh session shows 0.
+        # Headline count: the messages only so a fresh session shows 0.
         # When Tier 1 API count is present it already reflects all overhead.
-        stats = self.context_manager.get_usage_stats(self.messages)
+        stats = self.context_manager.get_usage_stats(messages)
         # Breakdown: include system prompt + tools only when there are messages,
-        # so that /new resets all three components to 0.
-        if self.messages:
-            messages_with_system = [
-                {"role": "system", "content": self._build_system_prompt()}
-            ] + self.messages
+        # so that /new resets every component to 0.
+        if messages:
+            with measuring_prompt():
+                system_prompt = self._build_system_prompt()
             # The volatile tail is part of what the next request costs, so it
             # gets its own bucket. Leaving it out would report the
             # skills/todos tokens as having vanished when 0a moved them
             # out of the system prompt — they did not, they moved messages.
             tail_text = self._build_volatile_tail()
-            bd_full = self.context_manager.estimate_tokens_breakdown(
-                messages_with_system, tools=tools_schema,
+            breakdown = self.context_manager.estimate_tokens_breakdown(
+                [{"role": "system", "content": system_prompt}] + messages,
+                tools=tools_schema,
                 tail=({"role": "user", "content": tail_text} if tail_text else None),
             )
         else:
-            bd_full = {
+            breakdown = {
                 "system": 0, "messages": 0, "tail": 0, "tools": 0, "total": 0,
             }
-        stats["token_breakdown"] = bd_full
+        # Named one by one: ``get_usage_stats`` also carries compaction
+        # diagnostics, which are not part of this contract.
+        return {
+            "estimated_tokens": stats["estimated_tokens"],
+            "token_count_source": stats["token_count_source"],
+            "max_tokens": stats["max_tokens"],
+            "effective_max_tokens": stats["effective_max_tokens"],
+            "usage_percent": stats["usage_percent"],
+            "message_count": stats["message_count"],
+            "token_breakdown": breakdown,
+        }
 
-        if not self.messages:
+    def get_conversation_summary(self) -> str:
+        """The session's status as text, for display (``/status``).
+
+        For the token numbers as data, use :meth:`get_context_usage`.
+        """
+        usage = self.get_context_usage()
+
+        if not usage["message_count"]:
             summary = "No conversation history\n"
         else:
-            summary = f"Messages: {len(self.messages)}\n"
+            summary = f"Messages: {usage['message_count']}\n"
 
         summary += f"Model: {self.llm.model}\n"
         summary += (
@@ -2262,15 +2298,15 @@ class Agentao:
             connected = sum(1 for s in statuses if s["status"] == "connected")
             total_tools = sum(s["tools"] for s in statuses)
             summary += f"MCP servers: {connected}/{len(statuses)} connected, {total_tools} tools\n"
-        bd = stats.get("token_breakdown", {})
-        source_label = " (api)" if stats.get("token_count_source") == "api" else ""
+        bd = usage["token_breakdown"]
+        source_label = " (api)" if usage["token_count_source"] == "api" else ""
         summary += (
-            f"Context: ~{stats['estimated_tokens']:,}{source_label} / {stats['max_tokens']:,} tokens "
-            f"({stats['usage_percent']:.1f}%)\n"
-            f"  system: {bd.get('system', 0):,}  "
-            f"messages: {bd.get('messages', 0):,}  "
-            f"tail: {bd.get('tail', 0):,}  "
-            f"tools: {bd.get('tools', 0):,}\n"
+            f"Context: ~{usage['estimated_tokens']:,}{source_label} / {usage['max_tokens']:,} tokens "
+            f"({usage['usage_percent']:.1f}%)\n"
+            f"  system: {bd['system']:,}  "
+            f"messages: {bd['messages']:,}  "
+            f"tail: {bd['tail']:,}  "
+            f"tools: {bd['tools']:,}\n"
             f"Session: {self.llm.total_prompt_tokens:,} prompt{self._cached_usage_note()} / "
             f"{self.llm.total_completion_tokens:,} completion tokens"
         )

@@ -26,6 +26,7 @@ Behavioral contract:
   layout for prompt-cache reuse.
 - ``_memory_files_text`` is written onto the agent when the memory files are
   rendered, so the runner can tell after a tool batch whether they changed.
+  A build that only measures (:func:`measuring_prompt`) leaves it alone.
 
 Per-section token diagnostics are emitted as one ``prompt_sections`` log
 line per system build and one ``volatile_tail_sections`` line per tail
@@ -40,7 +41,9 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import TYPE_CHECKING, Dict
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import TYPE_CHECKING, Dict, Iterator
 
 from ..memory.render import render_stable_block
 from .sections import (
@@ -58,6 +61,25 @@ if TYPE_CHECKING:  # pragma: no cover - import-time only
 
 
 _logger = logging.getLogger("agentao.prompt_diag")
+
+_measuring: ContextVar[bool] = ContextVar("agentao_measuring_prompt", default=False)
+
+
+@contextmanager
+def measuring_prompt() -> Iterator[None]:
+    """Prompts built inside are measured and never sent
+    (``Agentao.get_context_usage``).
+
+    A context variable, not an argument: the build must go through
+    ``Agentao._build_system_prompt``, which hosts override without
+    parameters, and a turn on another thread must not see the setting.
+    """
+    token = _measuring.set(True)
+    try:
+        yield
+    finally:
+        _measuring.reset(token)
+
 
 #: A literal ``</system-reminder>`` anywhere inside the tail's body would close
 #: the wrapper early and drop everything after it into the request as bare
@@ -216,7 +238,11 @@ class SystemPromptBuilder:
         # data inside ``<memory-stable>``. The content is kept on the agent so
         # the runner can tell after a tool batch whether it changed.
         memory_files_text = agent._render_memory_files()
-        agent._memory_files_text = memory_files_text
+        if not _measuring.get():
+            # Only for a prompt the model gets: recorded by a measuring build
+            # during a turn, a memory write would look already shown, and the
+            # runner would not rebuild the prompt.
+            agent._memory_files_text = memory_files_text
         stable_block = render_stable_block(
             memory_files_text, agent.memory_manager.get_cross_session_tail(),
         )

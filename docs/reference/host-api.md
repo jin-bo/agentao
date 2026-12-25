@@ -451,6 +451,14 @@ agentao's self-healing as a failed write. `effective_max_tokens`,
 `observed_limit`, `observed_limit_provenance` and `reported_limit` are additive
 keys on `get_usage_stats()`.
 
+To show usage in a host, call `agent.get_context_usage()` (0.6.2). It returns
+`estimated_tokens`, `token_count_source` (`api` or `local`), `max_tokens`,
+`effective_max_tokens`, `usage_percent`, `message_count` and `token_breakdown`
+(`system`, `messages`, `tail`, `tools`, `total`). The breakdown is always a
+local estimate of the next request, so its `total` can differ from
+`estimated_tokens`. It leaves out the compaction diagnostics that
+`get_usage_stats()` carries.
+
 Both learned limits can only **narrow** — a Models API advertising a larger
 window than the host configured is not a reason to use it, and a provider rejecting at N is evidence
 about N, not permission to exceed the host's ceiling. The observed limit is discarded on a

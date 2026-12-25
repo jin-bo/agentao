@@ -167,7 +167,7 @@ When something feels off, run both:
 ---
 
 ::: info Where this fits
-The context manager is `agent.context_manager`. Embedding hosts can read `cm.get_usage_stats(agent.messages)` to power a host-side "context bar" UI, or call `cm.compact()` directly to force a compaction. The auto-compaction trigger is the same in both paths.
+The context manager is `agent.context_manager`. Embedding hosts can call [`agent.get_context_usage()`](/en/appendix/a-api-reference#agentao-get-context-usage-0-6-2) to power a host-side "context bar" UI, or `agent.compact()` to force a compaction. The auto-compaction trigger is the same in both paths.
 :::
 
 ::: tip Authoritative help
