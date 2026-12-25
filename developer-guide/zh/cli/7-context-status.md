@@ -167,7 +167,7 @@ Compacted history: 54 → 19 messages, ~47,231 → ~12,880 tokens (6.4% of windo
 ---
 
 ::: info 这一章在体系里的位置
-Context manager 是 `agent.context_manager`。嵌入式宿主可以读 `cm.get_usage_stats(agent.messages)` 来驱动宿主侧的"上下文条" UI，或者直接调 `cm.compact()` 强制压缩。两条路径上自动压缩触发逻辑一致。
+Context manager 是 `agent.context_manager`。嵌入式宿主可以调用 [`agent.get_context_usage()`](/zh/appendix/a-api-reference#agentao-get-context-usage-0-6-2) 来驱动宿主侧的"上下文条" UI，或者调用 `agent.compact()` 强制压缩。两条路径上自动压缩触发逻辑一致。
 :::
 
 ::: tip 真相源头

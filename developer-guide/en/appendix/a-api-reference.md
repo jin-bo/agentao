@@ -391,6 +391,24 @@ Subclass and override `decide()` to integrate company IAM — see [7.3](/en/part
 
 ## A.5 Memory
 
+### `Agentao.get_context_usage()` (0.6.2)
+
+`agent.get_context_usage() -> dict` says how full the context window is and what fills it, for a usage bar in your UI. It sends nothing and changes nothing about the session.
+
+| Key | Meaning |
+|---|---|
+| `estimated_tokens` | With source `api`, the size of the last request as the API counted it. With source `local`, an estimate of the messages alone |
+| `token_count_source` | `"api"` or `"local"`. It is `local` before the first response and right after a compaction |
+| `max_tokens` | The window you configured |
+| `effective_max_tokens` | The window in use: the configured one, or a smaller one that the provider stated |
+| `usage_percent` | `estimated_tokens` as a percentage of `effective_max_tokens` |
+| `message_count` | Messages in the history |
+| `token_breakdown` | `system`, `messages`, `tail`, `tools` and `total`. `tail` is the active skills, todos and plan-mode instruction, sent with each request and not stored in the history. Tools that the current endpoint excludes are not counted |
+
+**`estimated_tokens` and `token_breakdown["total"]` can differ.** The breakdown is always a local estimate of the next request, so use it for proportions and `usage_percent` for the bar. With no history, every part of the breakdown is 0.
+
+All the history counts come from one copy of the message list. If you call it from another thread during a turn, take the result as a snapshot: the agent is not thread-safe, so handle an exception by keeping the last value.
+
 ### `Agentao.clear_memory()` (0.6.0)
 
 `agent.clear_memory() -> MemoryWipeResult` empties the Markdown memory files and deletes the session summaries in the manager's store. It never raises; read `ok`. Fields: `files_cleared` (paths), `session_summaries_cleared` (bool), `not_cleared` (paths, or `"session summaries"`). The conversation is not touched. `agent.memory_files` is the `MemoryFiles` object, or `None` when long-term memory is off. See [5.5](/en/part-5/5-memory#memory-management-ui-in-your-host).

@@ -164,7 +164,10 @@ current = agent.get_current_model()  # -> "gpt-5.4"
 # 消息数（不含 system prompt，system prompt 每轮重建）
 len(agent.messages)
 
-# LLM 压缩后的会话摘要（用于调试或持久化）
+# 上下文用量数据：token 数、窗口、占比、分项（0.6.2）
+usage = agent.get_context_usage()   # usage["usage_percent"]、usage["token_breakdown"]
+
+# 会话状态文本，与 /status 显示的一致
 summary = agent.get_conversation_summary()
 
 # 当前工作目录（只读）

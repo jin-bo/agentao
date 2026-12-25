@@ -163,7 +163,10 @@ Uses:
 # Number of messages (excludes system prompt; it's rebuilt each turn)
 len(agent.messages)
 
-# LLM-compressed summary (for debugging or persistence)
+# Context usage as data: tokens, window, percentage, breakdown (0.6.2)
+usage = agent.get_context_usage()   # usage["usage_percent"], usage["token_breakdown"]
+
+# The session status as text, as /status shows it
 summary = agent.get_conversation_summary()
 
 # Working directory (read-only)

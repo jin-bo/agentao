@@ -364,6 +364,13 @@ host 摘要在提交前会被校验（非空、是 `str`、不超过 `ctx.max_su
 自愈读成一次写入失败。`effective_max_tokens`、`observed_limit`、
 `observed_limit_provenance`、`reported_limit` 都是 `get_usage_stats()` 上的**新增**键。
 
+宿主要显示用量时，请调用 `agent.get_context_usage()`（0.6.2）。它返回
+`estimated_tokens`、`token_count_source`（`api` 或 `local`）、`max_tokens`、
+`effective_max_tokens`、`usage_percent`、`message_count` 和 `token_breakdown`
+（`system`、`messages`、`tail`、`tools`、`total`）。分项始终是对下一次请求的本地
+估算，所以它的 `total` 可以与 `estimated_tokens` 不同。`get_usage_stats()` 里的
+压缩诊断信息不在其中。
+
 两个学到的上限都只能**收窄** —— Models API 报出比 host 配置更大的窗口，不构成去用它的理由。
 observed 只能**收窄**：provider 在 N 上拒绝，是关于 N 的证据，不是越过 host 上限的
 许可。切模型或切端点时它会被丢弃（并告警：新模型的窗口尚未验证）；单纯轮换凭据则
