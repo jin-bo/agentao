@@ -1,10 +1,11 @@
 ---
-status: proposal
+status: shipped
+shipped_in: "0.6.2"
 ---
 
 # `entrypoint(extra_tools_factory=)`：在所有模式下加入宿主工具
 
-**状态：** 2026-12-25 已实现，尚未发布；随 0.6.2 发布。
+**状态：** 已随 0.6.2 发布。
 **延伸自：** [cli-host-agent-factory](cli-host-agent-factory.zh.md)。它的 §8 和 Q5 把 `agentao run` 留到有真实宿主需要时再做。
 **英文版：** [entrypoint-extra-tools.md](entrypoint-extra-tools.md)
 

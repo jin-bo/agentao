@@ -52,7 +52,6 @@ When a doc's status changes, update the frontmatter in both twins and move its l
 
 - [plan-mode-retirement](plan-mode-retirement.md) · `partial` 0.6.1 — keep the `plan` permission mode and `/plan`, close two permission holes, and remove drafts and approval; the leftover interfaces go in 0.7.0 (open).
 - [host-fs-policy](host-fs-policy.md) · `proposal` — a path-domain write boundary over the single filesystem chokepoint, shell included.
-- [entrypoint-extra-tools](entrypoint-extra-tools.md) · `proposal` — a host's tools in the interactive CLI, `agentao run` and ACP through `entrypoint()`; built, ships in 0.6.2.
 - [host-dx-primitives](host-dx-primitives.md) · `proposal` — a typed `tool_from_function` adapter for hosts; not approved.
 - [stop-hook-turn-tool-calls](stop-hook-turn-tool-calls.md) · `partial` 0.5.28 — let a Stop hook check "ran" / "passed" claims against the turn's tool calls (#737); the plugin recipe (#749) and ACP hooks (#748) shipped, minted `prompt_id` open.
 - [project-trust-gate](project-trust-gate.md) · `partial` 0.5.27 — untrusted by default: project MCP servers, plugins, ACP servers, skills and `.env` wait for the user's trust in the project directory, recorded on their side; every project setting moves there too; instructions still load (T5 open). Compared with Pi Project Trust in §9.
@@ -70,6 +69,7 @@ When a doc's status changes, update the frontmatter in both twins and move its l
 
 ## Shipped · 已发布 (`shipped`)
 
+- [entrypoint-extra-tools](entrypoint-extra-tools.md) · 0.6.2 — a host's tools in the interactive CLI, `agentao run` and ACP through `entrypoint()`.
 - [compaction-recovery-and-continuity](compaction-recovery-and-continuity.md) · 0.6.0 — context overflow recovery, summary validation and file hints across compactions.
 - [file-based-memory](file-based-memory.md) · 0.6.0 — replaces `save_memory` with Markdown per scope and stores session summaries in project JSONL. Explicit SQLite import covers long-term facts only.
 - [acp-plugins](acp-plugins.md) · 0.5.28 — load whole plugins in ACP sessions under the session's project trust, and give tool hooks the ACP session id (#748); the MCP double start (§5) stays open.
