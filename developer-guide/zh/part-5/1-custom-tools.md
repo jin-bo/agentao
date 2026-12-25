@@ -216,6 +216,26 @@ agent.tools.register(my_tool)
 - `add_tool(tool)` 遇到重名会抛异常，除非显式传 `replace=True`；`remove_tool(name)` 对不存在的名字返回 `False`。
 - `add_tool` / `remove_tool` 用于**两轮之间**。模型可见的 schema 在每次 `chat()` / `arun()` 前快照一次，本轮中途不会改变。
 
+### 给整个 `agentao` 命令加工具（0.6.2）
+
+要让 `agentao` 命令带上你的工具，给 `entrypoint()` 传一个工厂。交互式 CLI、`-p`、`agentao run` 和 `--acp` 都会使用它：
+
+```python
+from agentao.cli import entrypoint
+
+def build_tools():
+    return [MyTool()]          # 每次调用都返回新实例
+
+if __name__ == "__main__":
+    entrypoint(extra_tools_factory=build_tools)
+```
+
+agent 仍由 agentao 创建：项目信任、`.env`、ACP 登录和插件与不传工厂时一样。每个 agent 调用一次工厂，结果就是该 agent 的 `extra_tools=`。
+
+**每次都要返回新实例。** 一个工具实例绑定一个 agent 的目录。一个 ACP 进程服务多个会话，如果共用实例，一个会话里的工具可能读写另一个会话的项目。
+
+工厂抛错时：交互式 CLI 停止启动；`agentao run` 以退出码 `1` 结束；ACP 只有那一个会话失败。
+
 ## 选择工具面
 
 宿主也可以收缩模型可见的工具面：

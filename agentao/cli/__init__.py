@@ -9,11 +9,12 @@ other public names load lazily via PEP 562 ``__getattr__``.
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence
 
 
 if TYPE_CHECKING:
     # Type checkers and IDEs see explicit names; the runtime path uses __getattr__.
+    from ..tools.base import RegistrableTool
     from .app import AgentaoCLI
     from ._globals import console
     from ._light import _build_parser, run_acp_mode
@@ -82,8 +83,16 @@ _MISSING_DEP_MESSAGE = (
 _CLI_EXTRA_PACKAGES: tuple[str, ...] = ("rich", "prompt_toolkit", "readchar", "pygments")
 
 
-def entrypoint() -> None:
+def entrypoint(
+    *, extra_tools_factory: "Optional[Callable[[], Sequence[RegistrableTool]]]" = None,
+) -> None:
     """Console-script entry point with a friendly missing-dep guard.
+
+    ``extra_tools_factory`` lets a host ship the whole command with its own
+    tools (``docs/design/entrypoint-extra-tools.md``). It is called once for
+    each agent that the interactive CLI, ``-p``, ``run`` or ``--acp`` builds,
+    and the result is that agent's ``extra_tools=``. Return new instances each
+    time: a tool instance is bound to one agent's directory.
 
     Pre-flights every [cli] dep before delegating. Wrapping the dispatch
     call alone is not enough: ``entrypoints.run_init_wizard`` has a
@@ -97,11 +106,16 @@ def entrypoint() -> None:
     # extras, and an ACP Registry client runs them from a bare
     # ``uvx agentao@<version>`` (an ACP user logs in to an MCP server from a
     # shell, docs/design/mcp-oauth.md §8.3).
+    # Only what was given, so a plain start makes the calls it always made.
+    host: dict[str, Any] = {}
+    if extra_tools_factory is not None:
+        host["extra_tools_factory"] = extra_tools_factory
+
     argv = sys.argv[1:]
     if any(t in argv for t in ("--acp", "--login", "mcp", "memory", "--version")):
         from ._light import run_light
 
-        if run_light(argv):
+        if run_light(argv, **host):
             return
 
     for name in _CLI_EXTRA_PACKAGES:
@@ -114,7 +128,7 @@ def entrypoint() -> None:
         sys.exit(2)
 
     from .entrypoints import entrypoint as _real_entrypoint
-    _real_entrypoint()
+    _real_entrypoint(**host)
 
 
 def __getattr__(name: str) -> Any:

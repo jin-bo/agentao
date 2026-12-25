@@ -30,7 +30,7 @@ from __future__ import annotations
 import logging
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING
+from typing import Any, Callable, Dict, List, Optional, Sequence, TYPE_CHECKING
 
 from agentao.permissions import PermissionMode
 
@@ -47,6 +47,7 @@ from .transport import ACPTransport
 if TYPE_CHECKING:
     from agentao.agent import Agentao
     from agentao.embedding.llm_config import ResolvedLLMConfig
+    from agentao.tools.base import RegistrableTool
     from .server import AcpServer
 
 logger = logging.getLogger(__name__)
@@ -116,6 +117,7 @@ def default_agent_factory(
     model: Optional[str] = None,
     llm_config: Optional["ResolvedLLMConfig"] = None,
     project_trust: Any = None,
+    extra_tools_factory: Optional[Callable[[], Sequence["RegistrableTool"]]] = None,
 ) -> "Agentao":
     """Default factory — constructs a real :class:`Agentao` runtime bound
     to the session's working directory (Issue 05) and any session-scoped
@@ -153,6 +155,9 @@ def default_agent_factory(
     it alone — no ``.env`` is loaded into the shared process environment and
     no LLM setting is read from it. ``None`` keeps the legacy environment
     discovery, for a caller that invokes this factory directly.
+
+    ``extra_tools_factory`` is the host's, from ``agentao.cli.entrypoint``.
+    Called here, once per session, so no two sessions share a tool instance.
     """
     # Local import avoids pulling openai/tools/llm into the ACP package
     # at import time — handler modules stay lightweight for testing.
@@ -167,6 +172,14 @@ def default_agent_factory(
         overrides["model"] = model
     if project_trust is not None:
         overrides["project_trust"] = project_trust
+    if extra_tools_factory is not None:
+        try:
+            overrides["extra_tools"] = list(extra_tools_factory())
+        except (TypeError, SystemExit) as exc:
+            # The dispatcher answers a bare ``TypeError`` with "Invalid params"
+            # and logs nothing, which blames the client for the host's bug. A
+            # ``SystemExit`` ends in the worker's future: no reply at all.
+            raise RuntimeError(f"extra_tools_factory failed: {exc}") from exc
 
     resolved_llm = llm_config.llm_kwargs() if llm_config is not None else None
     return build_from_environment(
@@ -470,6 +483,8 @@ def handle_session_new(
         factory_kwargs["llm_config"] = llm_config
     if project_trust is not None:
         factory_kwargs["project_trust"] = project_trust
+    if agent_factory is default_agent_factory and server.extra_tools_factory is not None:
+        factory_kwargs["extra_tools_factory"] = server.extra_tools_factory
 
     agent = None
     try:

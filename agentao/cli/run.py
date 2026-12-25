@@ -18,7 +18,7 @@ import stat
 import sys
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from .run_models import (
     PermissionModeName,
@@ -31,6 +31,7 @@ from .run_models import (
 from .run_template import RunTemplateError, render_spec
 
 if TYPE_CHECKING:
+    from ..tools.base import RegistrableTool
     from ..trust import TrustDecision
 
 
@@ -458,7 +459,10 @@ def _emit(result: RunResult, output_format: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def execute(argv: Optional[Sequence[str]] = None) -> int:
+def execute(
+    argv: Optional[Sequence[str]] = None,
+    *, extra_tools_factory: "Optional[Callable[[], Sequence[RegistrableTool]]]" = None,
+) -> int:
     """Top-level entry point — used by the ``-p`` shim and tests."""
     parser = argparse.ArgumentParser(prog="agentao run", add_help=True)
     _attach_run_arguments(parser)
@@ -466,7 +470,7 @@ def execute(argv: Optional[Sequence[str]] = None) -> int:
         args = parser.parse_args(argv)
     except SystemExit as exc:
         return int(exc.code) if isinstance(exc.code, int) else EXIT_INVALID_USAGE
-    return _execute_with_args(args)
+    return _execute_with_args(args, extra_tools_factory=extra_tools_factory)
 
 
 def _spec_engine_rules(spec: RunSpec) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -642,8 +646,11 @@ def _report_withheld(agent: Any, warnings: List[str]) -> None:
     sys.stderr.write(f"agentao run: {message}\n")
 
 
-def _execute_with_args(args: argparse.Namespace) -> int:
-    """Pipeline body — argparse-parsed ``args`` is the only input."""
+def _execute_with_args(
+    args: argparse.Namespace,
+    *, extra_tools_factory: "Optional[Callable[[], Sequence[RegistrableTool]]]" = None,
+) -> int:
+    """Pipeline body. ``extra_tools_factory``: see :func:`agentao.cli.entrypoint`."""
     # ``--format`` may live on either the CLI or the spec. We need a
     # best-effort answer up-front so the early invalid-usage branches
     # can still emit a JSON envelope when JSON mode was requested.
@@ -758,6 +765,7 @@ def _execute_with_args(args: argparse.Namespace) -> int:
     return _run_pipeline(
         spec, output_format=output_format, warnings=warnings,
         trust_project=bool(getattr(args, "trust_project", False)),
+        extra_tools_factory=extra_tools_factory,
     )
 
 
@@ -772,6 +780,7 @@ def _run_pipeline(
     output_format: str,
     warnings: List[str],
     trust_project: bool = False,
+    extra_tools_factory: "Optional[Callable[[], Sequence[RegistrableTool]]]" = None,
 ) -> int:
     """Run *spec* with SIGINT / SIGTERM routed to the run's token throughout.
 
@@ -790,6 +799,7 @@ def _run_pipeline(
         return _run_pipeline_with_token(
             spec, signals=signals, output_format=output_format,
             warnings=warnings, trust_project=trust_project,
+            extra_tools_factory=extra_tools_factory,
         )
     finally:
         _restore_signal_handlers(prev_sigint, prev_sigterm)
@@ -802,6 +812,7 @@ def _run_pipeline_with_token(
     output_format: str,
     warnings: List[str],
     trust_project: bool = False,
+    extra_tools_factory: "Optional[Callable[[], Sequence[RegistrableTool]]]" = None,
 ) -> int:
     token = signals.token
     # Local imports keep ``agentao --help`` snappy and avoid pulling
@@ -881,6 +892,13 @@ def _run_pipeline_with_token(
         # The environment that load produced: the factory reads no ``.env``
         # again, so a ``${VAR}`` cannot resolve twice, differently.
         factory_kwargs["environment"] = dict(os.environ)
+        if extra_tools_factory is not None:
+            try:
+                factory_kwargs["extra_tools"] = list(extra_tools_factory())
+            except SystemExit as exc:
+                # It would pass the handler below: no result document, and the
+                # factory's exit code (maybe ``0``) as the run's.
+                raise RuntimeError(f"extra_tools_factory failed: {exc}") from exc
         agent = build_from_environment(**factory_kwargs)
     except Exception as exc:
         # JSON callers expect a parseable envelope for every failure

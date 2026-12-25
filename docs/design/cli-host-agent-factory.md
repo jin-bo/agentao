@@ -477,6 +477,8 @@ than separately:
    status quo gives embedders a one-line report for their own bug.
 5. **Follow-up for `agentao run`:** only open after a concrete programmatic
    automation host appears; do not fold it into issue #132 by default.
+   A host has appeared, and needs only its tools in every mode:
+   [entrypoint-extra-tools](entrypoint-extra-tools.md).
 6. **Require `isinstance(agent, Agentao)`?** The post-conditions are `hasattr`
    probes, so a `Mock` or `__getattr__` proxy passes them vacuously (§3.1).
    An `isinstance` gate would close that and matches non-goal 6 ("the factory

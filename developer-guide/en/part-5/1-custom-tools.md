@@ -226,6 +226,26 @@ agent.tools.register(my_tool)
 - `add_tool(tool)` raises on a name clash unless you pass `replace=True`; `remove_tool(name)` returns `False` for an absent name.
 - `add_tool` / `remove_tool` are for **between turns**. The model's schema is snapshotted once before each `chat()` / `arun()` call and does not change mid-turn.
 
+### Tools for the whole `agentao` command (0.6.2)
+
+To ship the `agentao` command with your tools, pass a factory to `entrypoint()`. The interactive CLI, `-p`, `agentao run` and `--acp` all use it:
+
+```python
+from agentao.cli import entrypoint
+
+def build_tools():
+    return [MyTool()]          # new instances on every call
+
+if __name__ == "__main__":
+    entrypoint(extra_tools_factory=build_tools)
+```
+
+Agentao still creates the agent: project trust, `.env`, ACP login and plugins work as without the factory. It is called once for each agent, and the result is that agent's `extra_tools=`.
+
+**Return new instances each time.** A tool instance is bound to one agent's directory. One ACP process serves many sessions, so with a shared instance, a tool in one session can read and write in another session's project.
+
+An error in the factory stops the start of the interactive CLI, ends `agentao run` with exit code `1`, and fails that one ACP session.
+
 ## Selecting the tool surface
 
 Hosts can also shrink the tools the model sees:

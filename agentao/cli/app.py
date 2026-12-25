@@ -18,7 +18,7 @@ import os
 import sys
 import uuid as _uuid_mod
 from pathlib import Path
-from typing import Callable, Optional
+from typing import TYPE_CHECKING, Callable, Optional, Sequence
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.formatted_text import ANSI
@@ -36,6 +36,9 @@ from ..embedding.factory import resolve_provider_name
 from ..transport import AgentEvent
 from ._globals import console
 from ._utils import _SlashCompleter
+
+if TYPE_CHECKING:
+    from ..tools.base import RegistrableTool
 
 
 AgentFactory = Callable[..., Agentao]
@@ -328,7 +331,12 @@ def _session_settings(cli) -> tuple:
 class AgentaoCLI:
     """CLI interface for Agentao."""
 
-    def __init__(self, *, agent_factory: Optional[AgentFactory] = None):
+    def __init__(
+        self,
+        *,
+        agent_factory: Optional[AgentFactory] = None,
+        extra_tools_factory: Optional[Callable[[], Sequence["RegistrableTool"]]] = None,
+    ):
         """Initialize CLI.
 
         Args:
@@ -354,7 +362,15 @@ class AgentaoCLI:
 
                 The three kwargs above must not be pre-bound into a
                 ``functools.partial`` — see :func:`_reject_prebound_kwargs`.
+            extra_tools_factory: Optional tools for the agent this CLI builds
+                itself (:func:`agentao.cli.entrypoint`). Unlike
+                ``agent_factory``, it changes nothing else.
         """
+        if agent_factory is not None and extra_tools_factory is not None:
+            raise TypeError(
+                "pass either agent_factory= or extra_tools_factory=, not both: "
+                "an agent_factory passes extra_tools= to the agent it builds"
+            )
         # The project trust decision comes first: it decides whether the
         # project's ``.env`` loads (design §6.3), and everything below reads
         # the environment. A host factory decides for itself and is asked
@@ -442,6 +458,8 @@ class AgentaoCLI:
             # What ``load_env_files`` loaded above: the factory resolves no
             # ``.env`` again, so a ``${VAR}`` cannot resolve twice, differently.
             factory_kwargs["environment"] = dict(os.environ)
+        if extra_tools_factory is not None:
+            factory_kwargs["extra_tools"] = list(extra_tools_factory())
         # A session switch syncs and, when needed, asks again about project
         # trust (``commands/trust.py::confirm_session_switch``), only for a
         # session the CLI's own factory built. What the start loaded (MCP

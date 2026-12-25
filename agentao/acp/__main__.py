@@ -9,7 +9,10 @@ As subsequent issues land, each adds its own ``register(server)`` call below.
 """
 
 import sys
-from typing import Optional, Tuple
+from typing import TYPE_CHECKING, Callable, Optional, Sequence, Tuple
+
+if TYPE_CHECKING:
+    from agentao.tools.base import RegistrableTool
 
 from . import (
     agentao_set_model,
@@ -80,6 +83,7 @@ def main(
     *,
     load_plugins: bool = True,
     plugin_dirs: Tuple[str, ...] = (),
+    extra_tools_factory: "Optional[Callable[[], Sequence[RegistrableTool]]]" = None,
 ) -> None:
     """Start the ACP stdio server.
 
@@ -98,7 +102,8 @@ def main(
 
     ``load_plugins=False`` (``--no-plugins``) and ``plugin_dirs``
     (``--plugin-dir``) set what the default factory's sessions load
-    (``docs/design/acp-plugins.md`` §3.6).
+    (``docs/design/acp-plugins.md`` §3.6). ``extra_tools_factory`` gives each
+    of those sessions its host tools (``docs/design/entrypoint-extra-tools.md``).
     """
     _ensure_acp_utf8_stdio()
     resume_directive = (
@@ -110,6 +115,7 @@ def main(
         trusted_roots=trusted_roots,
         load_plugins=load_plugins,
         plugin_dirs=plugin_dirs,
+        extra_tools_factory=extra_tools_factory,
     )
     initialize.register(server)
     session_new.register(server)

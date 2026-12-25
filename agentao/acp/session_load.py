@@ -355,6 +355,8 @@ def _instantiate_loaded_session(
         project_trust = session_project_trust(server, cwd, agent_factory)
     if project_trust is not None:
         factory_kwargs["project_trust"] = project_trust
+    if agent_factory is default_agent_factory and server.extra_tools_factory is not None:
+        factory_kwargs["extra_tools_factory"] = server.extra_tools_factory
 
     agent = None
     try:

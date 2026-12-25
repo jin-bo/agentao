@@ -310,7 +310,7 @@ ACP 无需对应修改：它已经暴露 `agent_factory`。
 2. **参数命名：** `agent_factory` 与 ACP 一致，优先采用。`runtime_factory` 更直白，但会为同一种模式制造两个名字。（注意本问与 Q1 正交——**参数名**可以与 ACP 一致，**type alias** 不必。）
 3. ~~**是否为 transport 后置条件加 guard？**~~ **已决：加检查**，形式为对 `agent.transport` 与 `agent.tool_runner._transport` 两者做**链式可达性**判定。开启该检查后立刻暴露出 `tests/test_clear_resets_confirm.py` 中 5 个测试——它们 patch `agentao.cli.app.build_from_environment` 并返回裸 `Mock()`；现已改为经 `agent_factory=` 构造真实 runtime。这正是 §1 论证的缩微复现：一个不受支持的接缝，在契约检查存在的那一刻才由「静默通过」变为「响亮失败」。
 4. **`main()` 下的 factory 错误：** `main()` 是否应对 factory 异常特殊处理，输出 traceback 或面向嵌入方的提示（§6）？这么做会改变 `main()` 的错误展示，而 §2 已将其列为范围外——但现状是嵌入方为自己的 bug 只拿到一行报告。
-5. **`agentao run` 后续：** 只在真实编程式自动化宿主出现后开启；默认不并入 issue #132。
+5. **`agentao run` 后续：** 只在真实编程式自动化宿主出现后开启；默认不并入 issue #132。宿主已出现，它只需要在所有模式下加入自己的工具：[entrypoint-extra-tools](entrypoint-extra-tools.zh.md)。
 6. **是否要求 `isinstance(agent, Agentao)`？** 后置条件是 `hasattr` 探测，`Mock` 或 `__getattr__` proxy 会空洞通过（§3.1）。加 `isinstance` 能堵死这点，也契合非目标 6（「factory 返回真实、与 CLI 兼容的 `Agentao` runtime」）——但它会禁掉本接缝正要服务的 proxy / wrapper runtime，并强制每个 test double 都必须是真 runtime。当前**不**强制；属性清单是折中方案。
 7. **`llm_client=` 对子 agent 不安全。** 注入的 client 对主 runtime 有效，但不被子 agent 继承：`AgentToolWrapper` 会从原始 `api_key` / `base_url` / `model` 标量重新解析并构造一个原生 client，于是 `/agent <name> <task>` 绕过宿主的代理、鉴权与埋点；而缺少 `api_key` 属性的鸭子类型 client 会在那里抛错。此为既存问题、非本接缝引入，但它使 `llm_client=` 对 CLI 宿主构成过度承诺。修复需把 client 贯穿到子 agent 构造，属另一次改动。
 
