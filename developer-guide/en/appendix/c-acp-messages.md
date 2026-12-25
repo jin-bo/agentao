@@ -376,7 +376,7 @@ Agentao-specific. Server asks the user a free-form question.
 | `outcome` | `"answered"` \| `"cancelled"` | `"answered"` when the user replied, `"cancelled"` when they dismissed the prompt |
 | `text` | `string` | With `"answered"`: the user's reply as one string |
 
-Any other shape is refused (`extra="forbid"`). A cancelled prompt, an empty `text`, an error response or a malformed result all reach the model as the sentinel `"(user unavailable)"` (constant `ASK_USER_UNAVAILABLE_SENTINEL`), followed by a note that the user did not answer.
+Any other shape is refused (`extra="forbid"`). A cancelled prompt, an empty `text`, an error response or a malformed result all reach the model as the sentinel `"(user unavailable)"` (constant `ASK_USER_UNAVAILABLE_SENTINEL`).
 
 ## C.12 JSON-RPC error codes (quick reference)
 

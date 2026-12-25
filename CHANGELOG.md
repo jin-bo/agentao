@@ -13,8 +13,6 @@ _Targeting 0.6.2. Add entries under the relevant heading as work lands._
 
 ### Changed
 
-- **When `ask_user` gets no answer, the model is told what that means** (related to #754). It used to see only a marker such as `(user unavailable)`, for example when an ACP client does not implement `_agentao.cn/ask_user`. The tool now adds a note after the marker: do not guess the user's choice, do not take an action that depends on the answer, and put the question in the reply if the work cannot continue. A blank answer, which a host callback returns when the user cancels, reaches the model as `(no response)` with the same note. The values that the transports return do not change.
-
 ### Fixed
 
 ## [0.6.1] — 2026-12-23

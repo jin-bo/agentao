@@ -85,7 +85,7 @@ All other roadmap rules stay, and so does its text.
 
 A real blocker that an enterprise project reports goes first.
 
-1. 0.6.2, `ask_user`: when there is no answer, tell the model not to guess and not to take an action that depends on the answer. Skipping the other calls with side effects in the same batch waits for a trace that shows this cause ([#754](https://github.com/jin-bo/agentao/issues/754) does not have one yet).
+1. `ask_user`, not scheduled: skipping the other calls with side effects in the same batch waits for a trace that shows this cause ([#754](https://github.com/jin-bo/agentao/issues/754) does not have one yet).
 2. `check-claims` notices an edit after the last passing test. Add deterministic regression tasks from user reports.
 3. In parallel: the governance demo. Also list the private interfaces that the maintainer's own hosts call, and decide for each one whether to make it public, replace it or leave it. This is maintenance, not evidence of enterprise demand.
 4. Before the 0.7.0 release: add an SDK version matrix to CI, and rehearse the upgrade on guanlan and chahua.

@@ -93,7 +93,7 @@ def ask_user(question: str) -> str:
     return user_text_input_dialog(question) or ""
 ```
 
-Also blocking. Return an empty string on cancel. The model then gets `(no response)` and a note not to guess the answer.
+Also blocking. Return an empty string on cancel so the agent can handle gracefully.
 
 ### 4) `on_max_iterations` — fallback
 
