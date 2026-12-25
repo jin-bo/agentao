@@ -4,6 +4,40 @@ from typing import Callable, List, Optional
 
 from .base import Tool
 
+_NO_CALLBACK_ANSWER = "[ask_user: not available in non-interactive mode]"
+
+# What the transports return when there is no answer. They are documented
+# return values, so they stay as they are; the note is added here, where every
+# transport's answer passes on its way to the model.
+_NO_RESPONSE = "(no response)"
+_UNANSWERED = frozenset({
+    _NO_CALLBACK_ANSWER,         # NullTransport, SdkTransport without a callback
+    "(user unavailable)",        # ACP: cancelled, not supported, or failed
+    _NO_RESPONSE,                # CLI: empty line
+    "(user interrupted)",        # CLI: Ctrl-C or EOF
+    "[interaction_required]",    # agentao run
+})
+
+# Without this, a model reads a bare marker as leave to choose for the user (#754).
+UNANSWERED_NOTE = (
+    "The user did not answer this question. Do not treat a guess as the user's "
+    "choice, and do not take an action that depends on the answer. If you cannot "
+    "continue without the answer, end your turn and put the question in your reply."
+)
+
+
+def _with_unanswered_note(answer: str) -> str:
+    """Add :data:`UNANSWERED_NOTE` when ``answer`` is blank or a marker."""
+    # A host callback can break the ``str`` contract, and a list is unhashable.
+    if not isinstance(answer, str):
+        return answer
+    # Hosts are told to return an empty string when the user cancels.
+    if not answer.strip():
+        answer = _NO_RESPONSE
+    if answer in _UNANSWERED:
+        return f"{answer}\n{UNANSWERED_NOTE}"
+    return answer
+
 
 class AskUserTool(Tool):
     """Tool that allows the LLM to ask the user a clarifying question.
@@ -92,7 +126,7 @@ class AskUserTool(Tool):
             # working instead of raising ``TypeError`` on the new kwargs.
             from ..transport.sdk import invoke_ask_user_callback
 
-            return invoke_ask_user_callback(
+            return _with_unanswered_note(invoke_ask_user_callback(
                 self._callback,
                 question,
                 {
@@ -101,5 +135,5 @@ class AskUserTool(Tool):
                     "multiple": multiple,
                     "allow_custom": allow_custom,
                 },
-            )
-        return "[ask_user: not available in non-interactive mode]"
+            ))
+        return _with_unanswered_note(_NO_CALLBACK_ANSWER)

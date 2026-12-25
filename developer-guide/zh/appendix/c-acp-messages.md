@@ -376,7 +376,7 @@ Agentao 独有，服务器向用户问一个自由文本问题。
 | `outcome` | `"answered"` \| `"cancelled"` | 用户作答为 `"answered"`，关闭提问为 `"cancelled"` |
 | `text` | `string` | `"answered"` 时：用户的回答，一个字符串 |
 
-其他形状一律拒绝（`extra="forbid"`）。取消、`text` 为空、错误响应或格式不对的结果，模型收到的都是哨兵 `"(user unavailable)"`（常量 `ASK_USER_UNAVAILABLE_SENTINEL`）。
+其他形状一律拒绝（`extra="forbid"`）。取消、`text` 为空、错误响应或格式不对的结果，模型收到的都是哨兵 `"(user unavailable)"`（常量 `ASK_USER_UNAVAILABLE_SENTINEL`），后面附一条“用户没有回答”的说明。
 
 ## C.12 JSON-RPC 错误码速查
 
