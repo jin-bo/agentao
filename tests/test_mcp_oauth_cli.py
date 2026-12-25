@@ -245,14 +245,19 @@ class TestListener:
             await ui.open(AUTH_URL)
             reader, writer = await asyncio.open_connection("127.0.0.1", ui.port)
             writer.write(b"GET " + ui.path.encode() + b"?code=" + b"a" * 40000 + b" HTTP/1.1\r\n\r\n")
-            await writer.drain()
-            await reader.read()
+            try:
+                await writer.drain()
+                reply = await reader.read()
+            except ConnectionError:
+                # The listener closes with request bytes still unread, so the
+                # OS may reset the connection instead of ending it cleanly.
+                reply = b""
             writer.close()
             done = ui._result.done()
             await ui.close()
-            return done
+            return reply, done
 
-        assert asyncio.run(go()) is False
+        assert asyncio.run(go()) == (b"", False)
 
 
 # ---------------------------------------------------------------------------
