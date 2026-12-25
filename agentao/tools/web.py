@@ -275,11 +275,14 @@ def _kill_playwright_driver(manager: Any) -> None:
     The driver is a node subprocess; if it is wedged, the context manager's
     ``__aexit__`` waits on it with no deadline of its own and the process is
     left running. The handle lives at
-    ``PlaywrightContextManager._connection._transport._proc`` — note it hangs
+    ``PlaywrightContextManager._connection._transport._proc``, or from
+    Playwright 1.65 at ``._client._transport._proc`` — note it hangs
     off the *context manager*, not off the ``Playwright`` object ``__aenter__``
     returns, which only carries ``_impl_obj`` / ``_loop`` / ``_wrap_handler``.
     Every step is guarded, and a miss degrades to a warning: the alternative
-    (an unbounded wait) is strictly worse.
+    (an unbounded wait) is strictly worse. One known miss: from 1.65,
+    ``_client`` is set only when startup completes, so a driver that wedges
+    *during startup* cannot be reached there.
 
     Deliberately **not** ``kill_process_tree``. That helper documents its own
     precondition — ``start_new_session=True`` makes the child a group leader,
@@ -291,7 +294,7 @@ def _kill_playwright_driver(manager: Any) -> None:
     safe here; a Chromium that outlives its own driver is the residual risk,
     and it is the smaller one.
     """
-    target = getattr(manager, "_connection", None)
+    target = getattr(manager, "_connection", None) or getattr(manager, "_client", None)
     for attribute in ("_transport", "_proc"):
         if target is None:
             break

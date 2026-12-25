@@ -448,14 +448,14 @@ class _FakeCtx:
     """Mirrors `PlaywrightContextManager`: the driver handle hangs off the
     *context manager*, not off the object `__aenter__` returns."""
 
-    def __init__(self, playwright, *, enter=None, exit=None):
+    def __init__(self, playwright, *, enter=None, exit=None, holder="_connection"):
         self._playwright = playwright
         self._enter = enter
         self._exit = exit
         self.driver_proc = _FakeDriverProc()
-        self._connection = SimpleNamespace(
+        setattr(self, holder, SimpleNamespace(
             _transport=SimpleNamespace(_proc=self.driver_proc)
-        )
+        ))
 
     async def __aenter__(self):
         if self._enter is not None:
@@ -468,8 +468,9 @@ class _FakeCtx:
         return False
 
 
-def _install_fake_playwright(monkeypatch, playwright, *, enter=None, exit=None):
-    ctx = _FakeCtx(playwright, enter=enter, exit=exit)
+def _install_fake_playwright(monkeypatch, playwright, *, enter=None, exit=None,
+                             holder="_connection"):
+    ctx = _FakeCtx(playwright, enter=enter, exit=exit, holder=holder)
     module = SimpleNamespace(
         async_playwright=lambda: ctx,
         TimeoutError=type("PlaywrightTimeoutError", (Exception,), {}),
@@ -520,7 +521,9 @@ def test_hanging_driver_startup_is_bounded_and_the_driver_killed(monkeypatch):
     assert ctx.driver_proc.killed is True
 
 
-def test_hanging_driver_teardown_is_bounded_and_the_driver_killed(monkeypatch):
+# ``_client`` holds the driver from Playwright 1.65, ``_connection`` before it.
+@pytest.mark.parametrize("holder", ["_connection", "_client"])
+def test_hanging_driver_teardown_is_bounded_and_the_driver_killed(monkeypatch, holder):
     """Bounding browser.close() alone leaves __aexit__ waiting on the same
     wedged driver — the exact case the budget exists for."""
     monkeypatch.setattr(web_mod, "_BROWSER_CLOSE_TIMEOUT_S", 0.05)
@@ -530,7 +533,7 @@ def test_hanging_driver_teardown_is_bounded_and_the_driver_killed(monkeypatch):
 
     page = _FakePage()
     ctx = _install_fake_playwright(
-        monkeypatch, _FakePlaywright(_FakeBrowser(page)), exit=never_finishes
+        monkeypatch, _FakePlaywright(_FakeBrowser(page)), exit=never_finishes, holder=holder
     )
 
     status, _ = asyncio.run(web_mod._render_with_playwright("https://x.test/"))
@@ -540,19 +543,25 @@ def test_hanging_driver_teardown_is_bounded_and_the_driver_killed(monkeypatch):
     assert ctx.driver_proc.killed is True
 
 
-def test_driver_handle_lives_on_the_context_manager_not_the_playwright_object():
-    """Guards the private-attribute walk against the shape it actually has.
+def test_the_real_driver_can_be_killed_through_the_context_manager():
+    """Guards the private-attribute walk against the installed Playwright.
 
-    `Playwright` (what __aenter__ returns) carries only _impl_obj / _loop /
-    _wrap_handler; the connection belongs to PlaywrightContextManager. A walk
-    starting from the returned object stops at its first hop and silently
-    never kills anything.
+    The fakes above only restate the shape this code expects. A walk that no
+    longer matches the real one never kills anything and only logs a warning,
+    which is what happened when Playwright 1.65 moved the handle.
     """
     async_api = pytest.importorskip("playwright.async_api")
-    from playwright.async_api._context_manager import PlaywrightContextManager
 
-    assert not hasattr(async_api.Playwright, "_connection")
-    assert "_connection" in inspect.getsource(PlaywrightContextManager.__init__)
+    async def scenario():
+        manager = async_api.async_playwright()
+        await manager.__aenter__()
+        web_mod._kill_playwright_driver(manager)
+        # Returns once the driver is gone; a live one would wait forever,
+        # because nothing here asked it to stop.
+        holder = getattr(manager, "_connection", None) or manager._client
+        await asyncio.wait_for(holder._transport._proc.wait(), timeout=10)
+
+    asyncio.run(scenario())
 
 
 def test_render_wrapper_closes_browser_when_navigation_fails(monkeypatch):

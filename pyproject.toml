@@ -26,7 +26,11 @@ dependencies = [
     # Core: minimum needed to construct Agentao() and call chat() against
     # an OpenAI-compatible endpoint. CLI / web-fetch / Chinese tokenization
     # are opt-in extras.
-    "openai>=1.0.0",
+    # The floor is measured, not guessed: before 1.97.2 the SDK drops a bare
+    # ``error`` event inside a Responses stream, so a reply cut off by an error
+    # passes for a complete one. 1.99.0 cannot import its own Responses events.
+    # No upper bound: CI's `sdk-compat` job runs the newest release.
+    "openai>=1.97.2,!=1.99.0",
     # The `anthropic-messages` wire (`{PROVIDER}_API_FORMAT`). Core, like
     # `openai`: a wire protocol is what the runtime speaks, not an add-on. The
     # floor is the release the adapter was verified against, not a guess at an

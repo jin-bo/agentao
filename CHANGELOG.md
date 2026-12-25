@@ -13,7 +13,12 @@ _Targeting 0.6.2. Add entries under the relevant heading as work lands._
 
 ### Changed
 
+- **The `openai` SDK must be 1.97.2 or later, and not 1.99.0.** The old bound, `openai>=1.0.0`, allowed versions that do not work: 1.0.0 conflicts with `anthropic`, and 1.40.0 fails with a current `httpx` as soon as a client is created. If your project pins an older `openai`, upgrade it first.
+
 ### Fixed
+
+- **A Responses reply cut off by an error no longer passes for a complete one with an old `openai` SDK.** Before 1.97.2, the SDK drops a bare `error` event inside the stream. The new lower bound excludes those versions. Chat Completions, the default wire, was not affected.
+- **`web_fetch` can again stop a Playwright driver that hangs on close with Playwright 1.65 or later.** That release moved the process handle, so the driver was left running with only a warning in the log. A driver that hangs while it starts still cannot be stopped there.
 
 ## [0.6.1] — 2026-12-23
 

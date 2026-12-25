@@ -439,6 +439,46 @@ jobs:
         run: uv run --no-sync --python 3.12 python -m pytest tests/ -k mcp -v --tb=short
 
   # ─────────────────────────────────────────────────────────────
+  # Job 1c · Provider SDKs and Playwright at both ends of their range
+  # ─────────────────────────────────────────────────────────────
+  # `openai`, `anthropic` and `playwright` have no upper bound, so a fresh
+  # install gets releases the lockfile never saw. A host that pins an old SDK
+  # gets the floor. Both ends broke unseen: `openai>=1.0.0` could not be
+  # installed at all, and Playwright 1.65 moved the driver handle.
+  #
+  # `floor` repeats the lower bounds in pyproject.toml: change them together.
+  # `latest` can fail on a PR that did not cause it; that is its purpose.
+  sdk-compat:
+    name: Provider SDKs · ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: floor
+            specs: "openai==1.97.2 anthropic==1.6.0"
+          - name: latest
+            specs: "--upgrade-package openai --upgrade-package anthropic --upgrade-package playwright openai anthropic playwright"
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install dependencies
+        run: uv sync --locked --python 3.12 --extra cli --extra web --extra playwright
+
+      - name: Override the locked SDKs
+        run: uv pip install --python 3.12 ${{ matrix.specs }}
+
+      - name: Report the resolved versions
+        run: uv run --no-sync --python 3.12 python -c "import importlib.metadata as m; [print(p, '==', m.version(p)) for p in ('openai', 'anthropic', 'playwright')]"
+
+      - name: Run the test suite
+        run: uv run --no-sync --python 3.12 python -m pytest tests/ -m "not slow and not mypy" -n logical --tb=short
+
+  # ─────────────────────────────────────────────────────────────
   # Job 2 · Build wheel + sdist, verify metadata with twine
   # ─────────────────────────────────────────────────────────────
   build:

@@ -46,7 +46,7 @@ OpenAI 兼容请求在**两处**被装配成一个**封闭的 `kwargs` 字典**�
 
 | 理由 | 细节 |
 |---|---|
-| `.create()` 拒绝未知顶层键 | SDK 签名**没有 `**kwargs`**（`inspect.signature(...)` 无 `VAR_KEYWORD`）。一个扁平未知键——`top_k`、`repetition_penalty`、任意 provider 扩展，或固定下限 `openai>=1.0.0` 上的某个 OpenAI *新*参数——会抛 `TypeError: unexpected keyword argument`，让**每一次**调用崩溃。顶层合并只对装好的 SDK 已类型化的参数有效。 |
+| `.create()` 拒绝未知顶层键 | SDK 签名**没有 `**kwargs`**（`inspect.signature(...)` 无 `VAR_KEYWORD`）。一个扁平未知键——`top_k`、`repetition_penalty`、任意 provider 扩展，或固定下限 `openai>=1.97.2` 上的某个 OpenAI *新*参数——会抛 `TypeError: unexpected keyword argument`，让**每一次**调用崩溃。顶层合并只对装好的 SDK 已类型化的参数有效。 |
 | `extra_body` 是 SDK 官方逃生舱 | `extra_body`（`.create()` 的一个类型化参数，1.x 起就有）被 SDK 合并进 JSON 请求体，**绕过类型化签名**。它对 SDK 已知参数（`reasoning_effort`/`top_p`/`seed`/`response_format` 经 `extra_body` 都能正常打到真实 OpenAI）与任意 provider 专有字段**一视同仁**。 |
 | 无保留键机制 | `extra_body` 被命名空间隔离——它是 `.create()` 的单个参数，而非一堆顶层键——所以**没有**针对 `messages`/`tools` 等的每请求冲突检查，也没有要维护的 `_RESERVED_PARAMS`。（唯一残留的重叠——`extra_body` 内容被 SDK 合进 *body* 后可能遮蔽某个结构性 body 字段——由一个廉价的**构造时**告警处理，§3.3，而非热路径检查。） |
 | 改动更小 | `extra_body` 本就是 `.create(**kwargs)` 的合法键，故它能装在 `kwargs` 字典里穿过两个现有调用点，**零**调用点签名改动（§3.2）。 |
