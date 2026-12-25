@@ -95,7 +95,7 @@ def ask_user(question: str) -> str:
     return user_text_input_dialog(question) or ""
 ```
 
-同样是阻塞调用。用户如果关窗不答，返回空字符串让 Agent 优雅处理。
+同样是阻塞调用。用户如果关窗不答，返回空字符串。模型会收到 `(no response)` 和一条不要猜测答案的说明。
 
 ### 4) `on_max_iterations` — 兜底
 
