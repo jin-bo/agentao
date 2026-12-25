@@ -169,7 +169,7 @@ sequenceDiagram
 The base spec only lets the server **request permission** — it does not let the server ask the user a free-form question. Agentao advertises a private extension method `_agentao.cn/ask_user` under `_meta["_agentao.cn/extensions"]` (ACP's standard extension channel) to do exactly that. Client options:
 
 - Implement it: prompt the user, reply `{"outcome":"answered","text":"..."}` (see [C.11](/en/appendix/c-acp-messages#c-11-agentao-cn-ask-user-⇠-request-extension))
-- Don't implement: the error response resolves to the sentinel `"(user unavailable)"`, and the turn continues. The model is told not to guess the answer and to put the question in its reply if it cannot continue
+- Don't implement: the error response resolves to the sentinel `"(user unavailable)"`, and the turn continues
 
 ## ACP v1 boundaries
 
