@@ -43,6 +43,7 @@ When a doc's status changes, update the frontmatter in both twins and move its l
 ## Orientation · 基础与定位 (`reference`)
 
 - [path-a-roadmap](path-a-roadmap.md) — embed-first strategy, locked 2026-04-30; the anchor other records test against.
+- [path-a-enterprise-review](path-a-enterprise-review.md) — measures Path A by enterprise use instead of public dependents; takes precedence over the roadmap's metrics, P1 gate and guardrail.
 - [embedding-vs-acp](embedding-vs-acp.md) — which integration surface to use: embedding, `agentao run`, ACP server or ACP client.
 - [acp-server-internals](acp-server-internals.md) — contributor notes on the ACP server's internals; public behaviour is in the developer guide.
 - [review-method-rules](review-method-rules.md) — 33 rules for running a design review, each bought by a defect that got through.
