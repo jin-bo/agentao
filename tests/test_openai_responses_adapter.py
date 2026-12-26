@@ -333,6 +333,39 @@ def test_text_streams_through_the_callback_and_is_not_said_twice():
     assert response.model == "gpt-test-2026"
 
 
+@pytest.mark.parametrize("on_item_done", [True, False], ids=["item-done", "terminal"])
+def test_a_delta_for_one_part_does_not_hide_the_next_part(on_item_done):
+    llm = _llm()
+    item = message_item("First.")
+    item["content"].append({"type": "refusal", "refusal": " No."})
+    events = text_events(0, "First", ".")
+    if on_item_done:
+        events[-1]["item"] = item
+    else:
+        events.pop()
+    attach(llm, Wire(stream_of(created(), events, completed([item]))))
+
+    heard = []
+    response = llm.chat_stream(HELLO, on_text_chunk=heard.append)
+    assert heard == ["First", ".", " No."]
+    assert response.choices[0].message.content == "First. No."
+
+
+def test_a_whole_part_before_a_streamed_part_keeps_its_place():
+    llm = _llm()
+    item = message_item("First.")
+    item["content"].extend(message_item(" Second.")["content"])
+    events = text_events(0, "First", ".")
+    events = [e for e in events[:-1] if e["type"] != "response.output_text.delta"]
+    events.extend({**e, "content_index": 1} for e in text_events(0, " Second.")[1:-1])
+    attach(llm, Wire(stream_of(created(), events, completed([item]))))
+
+    heard = []
+    response = llm.chat_stream(HELLO, on_text_chunk=heard.append)
+    assert heard == ["First.", " Second."]
+    assert response.choices[0].message.content == "First. Second."
+
+
 def test_a_function_call_is_assembled_and_ends_the_turn_as_tool_calls():
     llm = _llm()
     attach(llm, Wire(stream_of(
