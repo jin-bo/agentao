@@ -64,6 +64,7 @@ from ._image_parts import (
     unsendable_content_note,
     unsendable_image_note,
 )
+from ._reminder import as_reminder
 from ._retry import (
     RETRYABLE_STATUS_CODES,
     StreamEndedEarlyError,
@@ -371,9 +372,7 @@ def _system_as_user_text(message: Dict[str, Any]) -> List[Dict[str, Any]]:
     blocks = _content_blocks(message.get("content"))
     for block in blocks:
         if block["type"] == "text":
-            block["text"] = (
-                "<system-reminder>\n" + block["text"] + "\n</system-reminder>"
-            )
+            block["text"] = as_reminder(block["text"])
     return blocks
 
 

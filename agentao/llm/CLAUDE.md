@@ -14,6 +14,8 @@ Design: `docs/design/llm-api-adapters.md`.
 - **The Chat Completions adapter stays byte-identical** to a capture made before the extraction (`tests/test_llm_api_extraction_noop.py`, golden file in `tests/data/`).
 - **Never regenerate that golden file from the current build.** `LLMClient.client` and its two latches stay on `LLMClient`.
 
+- **Chat Completions sends `system` only as the first message** (`_with_leading_system_only`). A later one, such as a compaction summary, goes out as `user` in a `<system-reminder>`, because some chat templates (Qwen3.5) return a 400 for it. Both this wire and `anthropic-messages` wrap with `_reminder.py::as_reminder`, which escapes a quoted closing tag. Do not merge it into the system prompt: that changes the cached prefix on each compaction. The Responses wire still sends it in place.
+
 **Signed thinking:**
 - Anthropic blocks ride `anthropic_thinking_blocks`. Responses reasoning rides `openai_reasoning_items`.
 - The runtime attaches them at the two sites that record the model's own output (`chat_loop/_serialize.py::_attach_thinking_blocks`).

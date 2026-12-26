@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from ._cancellable import CancellableStream
 from ._cache_control import apply_cache_control
+from ._reminder import as_reminder
 from ._tool_ids import split_tool_id
 from ._retry import (
     QUOTA_EXHAUSTED_CODES,
@@ -193,6 +194,42 @@ def _with_object_image_urls(messages: List[Dict[str, Any]]) -> List[Dict[str, An
     return messages if out is None else out
 
 
+def _with_leading_system_only(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """``messages`` with every ``system`` message after the first sent as ``user``.
+
+    Compaction writes its boundary, summary and file hint as ``system``
+    messages behind the system prompt, and a host can add one anywhere. Some
+    chat templates refuse that: Qwen3.5's raises "System message must be at the
+    beginning.", a 400 on every later turn (jin-bo/guanlan#293).
+
+    The text goes in a ``<system-reminder>``, as on the ``anthropic-messages``
+    wire. Not merged into the first message: that would change the cached
+    prefix on each compaction, and put summarized tool output in the system
+    prompt. Copy-on-change: **the same list** when nothing changes. History
+    keeps the ``system`` role, by which compaction knows its own messages.
+    """
+    out: Optional[List[Dict[str, Any]]] = None
+    for index, message in enumerate(messages):
+        if index == 0 or message.get("role") != "system":
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            content = as_reminder(content)
+        elif isinstance(content, list):
+            content = [
+                {**part, "text": as_reminder(part["text"])}
+                if isinstance(part, dict)
+                and part.get("type") == "text"
+                and isinstance(part.get("text"), str)
+                else part
+                for part in content
+            ]
+        if out is None:
+            out = list(messages)
+        out[index] = {**message, "role": "user", "content": content}
+    return messages if out is None else out
+
+
 class OpenAICompletionsAdapter:
     """Chat Completions over the official ``openai`` SDK."""
 
@@ -248,6 +285,7 @@ class OpenAICompletionsAdapter:
         """The ``.create(**kwargs)`` dict. See ``LLMClient._build_request_kwargs``."""
         owner = self._owner
         messages = _with_object_image_urls(_with_wire_tool_ids(messages))
+        messages = _with_leading_system_only(messages)
         if cache_boundary is not None and owner.cache_control is not None:
             messages, tools = apply_cache_control(
                 messages, tools, owner.cache_control,
