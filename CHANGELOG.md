@@ -15,6 +15,9 @@ _Targeting 0.6.3. Add entries under the relevant heading as work lands._
 
 ### Fixed
 
+- **A session no longer fails after compaction on a server that accepts a `system` message only at the start.** Compaction leaves its summary in history as `system` messages. On `openai-completions` they went out unchanged, and such a server (for example, one that uses the Qwen3.5 chat template) answered `400 System message must be at the beginning.` on that request and every later one. Now every `system` message after the first goes out as a `user` message in a `<system-reminder>`, as on `anthropic-messages`. This applies to every model on this wire, and to a `system` message a host adds with `add_message`. History is unchanged, so a session that already fails works again (jin-bo/guanlan#293).
+- **A compaction summary that quotes `</system-reminder>` no longer ends its own reminder early on `anthropic-messages`.** The text after the quoted tag read as the user's own words. The tag is now escaped in the request, as in the `Skill loaded` message. `openai-completions` does the same.
+
 ## [0.6.2] — 2026-12-25
 
 ### Added
