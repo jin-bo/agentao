@@ -526,6 +526,7 @@ Details → [developer guide 5.5](../../developer-guide/en/part-5/5-memory.md).
 | `thinking` | `str?` | Thinking depth, as `/thinking` takes it: a level, or `off` to clear one `LLM_EXTRA_BODY` set. Written into the field the wire reads (`agentao/llm/thinking.py`). `--thinking` wins. More than one word, or an `anthropic-messages` effort outside `low\|medium\|high\|xhigh\|max`, exits 2. A YAML bare `off` is accepted. |
 | `replay` | `bool?` | Authoritative; bypasses the factory's disk auto-load when set. |
 | `memory` | `bool?` | Default on. `false` (0.6.1, #800) runs without long-term memory: memory files and session summaries are neither read nor saved. `--no-memory` wins. |
+| `read_paths` | `list[str]?` | `read-only` only (else exit 2). The files and directories that the built-in file tools can read, list and search (0.6.4). Omitted: no limit. `[]`: nothing. `null` or a blank entry exits 2. Decided by real path; relative paths are relative to `cwd`. Also turns long-term memory off. Not a sandbox: MCP tools are not limited. |
 | `output` | `{format: "text"\|"json"}?` | Same effect as `--format`. |
 
 `extra="forbid"` on `RunSpec` — unknown top-level fields fail loudly.

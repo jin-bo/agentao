@@ -732,6 +732,14 @@ def _execute_with_args(
                 output_format,
             )
 
+    # In any other mode a shell command could read past the limit.
+    if spec.read_paths is not None and spec.permission_mode != "read-only":
+        return _emit_invalid_usage(
+            "agentao run: read_paths applies only with permission_mode "
+            "'read-only'.",
+            output_format,
+        )
+
     # Permission rules are validated here, with the rest of the spec
     # checks, because this is the last point before a runtime exists.
     # ``RunPermissionRule.args`` is ``Dict[str, Any]``, so pydantic
@@ -892,6 +900,13 @@ def _run_pipeline_with_token(
         # The environment that load produced: the factory reads no ``.env``
         # again, so a ``${VAR}`` cannot resolve twice, differently.
         factory_kwargs["environment"] = dict(os.environ)
+        if spec.read_paths is not None:
+            from ..capabilities.read_scope import ReadScopedFileSystem
+
+            # Not the default filesystem, so the factory also leaves memory off.
+            factory_kwargs["filesystem"] = ReadScopedFileSystem(
+                cwd / Path(p).expanduser() for p in spec.read_paths
+            )
         if extra_tools_factory is not None:
             try:
                 factory_kwargs["extra_tools"] = list(extra_tools_factory())
