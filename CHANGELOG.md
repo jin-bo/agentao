@@ -11,6 +11,8 @@ _Targeting 0.6.4. Add entries under the relevant heading as work lands._
 
 ### Added
 
+- **`agentao run` can limit what the file tools read.** Set `read_paths` in the run spec, with `permission_mode: read-only`, to the files and directories that `read_file`, `list_directory`, `glob` and `search_file_content` can use. A read outside them is a tool error, and the run continues; listings and searches leave the rest out. `[]` allows no reads. Without the field nothing changes. It does not limit MCP tools. See *Read scope* in the developer guide (CLI, part 12).
+
 ### Changed
 
 ### Fixed

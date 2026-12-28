@@ -466,6 +466,7 @@ prompt 组成规则与约定见 [开发者指南 5.6](../../developer-guide/zh/p
 | `thinking` | `str?` | 思考深度，取值同 `/thinking`：一个级别，或用 `off` 清除 `LLM_EXTRA_BODY` 设的级别。写入线路读取的字段（`agentao/llm/thinking.py`）。`--thinking` 优先。多于一个词，或 `anthropic-messages` 上不在 `low\|medium\|high\|xhigh\|max` 之内的级别，退出 2。YAML 裸写的 `off` 也接受。 |
 | `replay` | `bool?` | 权威；设置后绕过 factory 的磁盘自动加载。 |
 | `memory` | `bool?` | 默认开启。`false`（0.6.1，#800）表示运行不使用长期记忆：不读取也不保存记忆文件和会话摘要。`--no-memory` 优先。 |
+| `read_paths` | `list[str]?` | 仅用于 `read-only`（否则退出码 2）。内置文件工具可以读取、列出和搜索的文件与目录（0.6.4）。不写：不限制。`[]`：全部禁止。`null` 或空白条目退出 2。按真实路径判断；相对路径相对于 `cwd`。同时关闭长期记忆。它不是沙箱：不限制 MCP 工具。 |
 | `output` | `{format: "text"\|"json"}?` | 等效于 `--format`。 |
 
 `RunSpec` 的 `extra="forbid"` —— 顶层未知字段会失败。

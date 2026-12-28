@@ -397,6 +397,7 @@ def run_captured(
     shell: bool = False,
     env: Optional[Dict[str, str]] = None,
     max_output_bytes: Optional[int] = None,
+    exact: bool = False,
 ) -> "subprocess.CompletedProcess[str]":
     """Run ``cmd`` capturing text stdout/stderr, hardened for timeouts.
 
@@ -423,11 +424,18 @@ def run_captured(
     limited only by the host's memory. Callers that want whatever the child
     managed to print must leave it unset.
 
+    ``exact``: for output that holds file names. A CR stays a CR (text mode
+    turns it into an LF), and a byte that is not UTF-8 becomes a surrogate
+    escape, so each name still opens the same file. Not with ``input`` or
+    ``max_output_bytes``.
+
     On timeout the process tree is killed, the pipes drained, and the
     original :class:`subprocess.TimeoutExpired` re-raised. Spawn failures
     (missing binary) propagate as ``FileNotFoundError`` / ``OSError`` from
     :class:`subprocess.Popen`, exactly as ``subprocess.run`` would.
     """
+    if exact and (input is not None or max_output_bytes is not None):
+        raise ValueError("exact cannot be combined with input or max_output_bytes")
     popen_kwargs: Dict[str, Any] = {
         "cwd": cwd,
         # An explicit ``env`` is the caller's decision; otherwise scrub the
@@ -441,8 +449,8 @@ def run_captured(
         "stdin": subprocess.PIPE if input is not None else subprocess.DEVNULL,
         "stdout": subprocess.PIPE,
         "stderr": subprocess.PIPE,
-        "text": True,
-        "errors": "replace",
+        "text": not exact,
+        "errors": None if exact else "replace",
         "shell": shell,
     }
     if sys.platform == "win32":
@@ -468,4 +476,6 @@ def run_captured(
         except Exception:
             pass
         raise
+    if exact:
+        stdout, stderr = (b.decode("utf-8", "surrogateescape") for b in (stdout, stderr))
     return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)

@@ -223,6 +223,10 @@ class RunSpec(BaseModel):
     #: ``False`` turns long-term memory off for the run: no memory files, and
     #: session summaries neither read nor saved. Omitted or ``True``: on.
     memory: Optional[bool] = None
+    #: ``read-only`` runs only: the built-in file tools read, list and search
+    #: these files and directories, and nothing else. Omitted: no limit.
+    #: ``[]``: nothing. Relative paths are relative to ``cwd``.
+    read_paths: Optional[List[str]] = None
     output: Optional[RunOutputOptions] = None
     instructions: Optional[str] = None
     parameters: Optional[List[RunParameter]] = None
@@ -235,6 +239,20 @@ class RunSpec(BaseModel):
         # Lax ``int`` would read YAML ``max_denials: true`` as ``1``.
         if isinstance(value, bool):
             raise ValueError("max_denials must be an integer, not a boolean")
+        return value
+
+    @field_validator("read_paths", mode="before")
+    @classmethod
+    def _read_paths_must_limit(cls, value: Any) -> Any:
+        # Runs only for a field that is present. YAML reads a bare
+        # ``read_paths:`` as null, and "no limit" is not what that asked for.
+        if value is None:
+            raise ValueError("read_paths must be a list; use [] to allow no reads")
+        # A blank entry would resolve to ``cwd`` and allow all of it.
+        if isinstance(value, list) and any(
+            isinstance(p, str) and not p.strip() for p in value
+        ):
+            raise ValueError("read_paths must not contain an empty path")
         return value
 
     @field_validator("thinking", mode="before")

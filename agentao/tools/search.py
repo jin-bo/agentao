@@ -1,5 +1,6 @@
 """Search tools."""
 
+import os
 import shutil
 import subprocess
 import time
@@ -10,6 +11,7 @@ import re
 
 from .base import Tool
 from ..capabilities import FileSystem, LocalFileSystem
+from ..capabilities.read_scope import ReadScopedFileSystem
 # Shared hardened runner (own process group + kill-tree-on-timeout +
 # stdin-detach). Aliased to the historical name so the engine call sites
 # and the test seam (``monkeypatch.setattr(search, "_run_capture", ...)``)
@@ -125,6 +127,44 @@ def _format_grep_output(stdout: str, pattern: str, skip: FrozenSet[str]) -> str:
         lines = [ln for ln in lines if not _any_part_in_skip(ln.split(":", 1)[0], skip)]
     return _format_match_lines(lines, pattern)
 
+
+def _format_scoped_grep_output(
+    stdout: str, pattern: str, skip: FrozenSet[str],
+    directory: Path, scope: ReadScopedFileSystem,
+) -> str:
+    """:func:`_format_grep_output` for a run with ``read_paths``.
+
+    Takes ``exact`` output with a NUL after each path (``git grep -z``,
+    ``rg --null``) and keeps only the matches in files the scope allows, before
+    the count. The usual ``path:lineno`` split would read a file in ``wiki:x/`` as
+    ``wiki``. Neither a path nor a matched line can hold a NUL, so a path runs
+    to the next NUL and a line to the next LF, also when a path holds an LF.
+    """
+    allowed: Dict[str, bool] = {}
+    lines: List[str] = []
+    pos = 0
+    while (end := stdout.find("\0", pos)) != -1:
+        name = stdout[pos:end]
+        stop = stdout.find("\n", end)
+        stop = len(stdout) if stop == -1 else stop
+        record = stdout[end + 1:stop]
+        pos = stop + 1
+        # rg can print a notice line about a binary file, without a NUL. It
+        # is then in front of the next path. Only a path that does not exist
+        # is cut, so a real name with an LF is still judged whole.
+        while "\n" in name and not os.path.lexists(directory / name):
+            name = name.split("\n", 1)[1]
+        if name not in allowed:
+            allowed[name] = (
+                scope.allows(directory / name)
+                and not _any_part_in_skip(name, skip)
+            )
+        if allowed[name]:
+            # git grep separates the line number with a NUL too.
+            lines.append(f"{name}:{record.replace(chr(0), ':', 1)}".removesuffix("\r"))
+    text = _format_match_lines(lines, pattern)
+    # A surrogate escape cannot be encoded for the model or the log.
+    return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
 # ``core.fsmonitor`` in the repo's own ``.git/config`` names a command that
@@ -267,6 +307,11 @@ class SearchTextTool(Tool):
             "required": ["pattern"],
         }
 
+    def _read_scope(self) -> Optional[ReadScopedFileSystem]:
+        """The scope of a run with ``read_paths``, else ``None``."""
+        fs = self._get_fs()
+        return fs if isinstance(fs, ReadScopedFileSystem) else None
+
     def _is_git_repo(self, directory: Path) -> bool:
         """Check if directory is inside a git repository."""
         try:
@@ -310,6 +355,12 @@ class SearchTextTool(Tool):
             # ``--untracked``: also search files not yet ``git add``ed (a file
             # the agent just wrote, #563). Ignored files stay excluded.
             cmd = [*_GIT, "grep", "-n", "--no-color", "--untracked"]
+            scope = self._read_scope()
+            if scope is not None:
+                # ``-I``: the line about a binary file has no NUL after its path.
+                # The other two override the user's or the repo's git config:
+                # a path must be relative to ``directory``.
+                cmd.extend(["-z", "-I", "--no-full-name", "--no-column"])
             if not case_sensitive:
                 cmd.append("-i")
             if regex:
@@ -330,12 +381,16 @@ class SearchTextTool(Tool):
                 clean_pattern = file_pattern.replace("**/", "")
                 cmd.extend(["--", clean_pattern])
 
-            result = _run_capture(cmd, cwd=str(directory), timeout=30)
+            # File names decide what the scope lets through.
+            exact = {"exact": True} if scope is not None else {}
+            result = _run_capture(cmd, cwd=str(directory), timeout=30, **exact)
 
             if result.returncode == 1:
                 return f"No matches found for pattern: {pattern}"
             if result.returncode != 0:
                 return None
+            if scope is not None:
+                return _format_scoped_grep_output(result.stdout, pattern, skip, directory, scope)
             return _format_grep_output(result.stdout, pattern, skip)
         except (subprocess.SubprocessError, FileNotFoundError):
             return None
@@ -368,6 +423,9 @@ class SearchTextTool(Tool):
             # ``.env``) could add ``--pre=<script>`` and run it from this
             # read-only tool, or ``--quiet`` and hide every match.
             cmd = ["rg", "--no-config", "--line-number", "--no-heading", "--color=never"]
+            scope = self._read_scope()
+            if scope is not None:
+                cmd.append("--null")
             if no_ignore_vcs:
                 cmd.append("--no-ignore-vcs")
             if not case_sensitive:
@@ -397,13 +455,17 @@ class SearchTextTool(Tool):
             # `--pre=/tmp/payload.sh` is treated as text, not a flag.
             cmd.extend(["--", pattern, "."])
 
-            result = _run_capture(cmd, cwd=str(directory), timeout=30)
+            # File names decide what the scope lets through.
+            exact = {"exact": True} if scope is not None else {}
+            result = _run_capture(cmd, cwd=str(directory), timeout=30, **exact)
 
             # rg exit codes: 0 = matches, 1 = no matches, 2 = error.
             if result.returncode == 1:
                 return f"No matches found for pattern: {pattern}"
             if result.returncode != 0:
                 return None
+            if scope is not None:
+                return _format_scoped_grep_output(result.stdout, pattern, skip, directory, scope)
             return _format_grep_output(result.stdout, pattern, skip)
         except (subprocess.SubprocessError, FileNotFoundError):
             return None
@@ -434,11 +496,14 @@ class SearchTextTool(Tool):
             # intent-aligned file set wins end-to-end on most repos. Gate on
             # ``LocalFileSystem`` so an injected virtual / remote FS doesn't
             # get bypassed by the on-disk git repo at ``path`` returning
-            # unrelated results. Skip git grep when ``.gitignore`` ignores
-            # ``path`` itself (a data directory inside a checkout): git grep
-            # would read none of it and answer "no matches" (#563).
+            # unrelated results. A read scope is the local disk too, and both
+            # engines filter their output with it. Skip git grep when
+            # ``.gitignore`` ignores ``path`` itself (a data directory inside
+            # a checkout): git grep would read none of it and answer "no
+            # matches" (#563).
             ignored = False
-            if isinstance(fs, LocalFileSystem) and self._is_git_repo(path):
+            on_disk = isinstance(fs, (LocalFileSystem, ReadScopedFileSystem))
+            if on_disk and self._is_git_repo(path):
                 ignored = self._is_git_ignored(path)
                 if not ignored:
                     result = self._git_grep(path, pattern, file_pattern, case_sensitive, regex, skip)
@@ -447,9 +512,9 @@ class SearchTextTool(Tool):
 
             # Fall through to ripgrep for non-git trees, ignored directories,
             # and as a rescue when ``git grep`` errored. Same
-            # ``LocalFileSystem`` gate as git grep: a virtual / Docker /
+            # ``on_disk`` gate as git grep: a virtual / Docker /
             # remote FS would have rg search the wrong tree.
-            if isinstance(fs, LocalFileSystem) and _find_executable("rg") is not None:
+            if on_disk and _find_executable("rg") is not None:
                 result = self._ripgrep(
                     path, pattern, file_pattern, case_sensitive, regex, skip,
                     no_ignore_vcs=ignored,
