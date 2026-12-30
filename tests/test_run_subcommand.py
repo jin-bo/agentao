@@ -1725,6 +1725,107 @@ def test_a_plugin_load_that_raises_ends_the_run(monkeypatch, stub_pipeline, caps
     assert fired == []  # no SessionStart
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="os.kill(SIGTERM) terminates on Windows")
+@pytest.mark.parametrize("step", ["plugin load", "skill activation"])
+def test_a_signal_during_a_setup_step_stops_before_the_next_one(
+    monkeypatch, stub_pipeline, capsys, step,
+):
+    captured, _ = stub_pipeline
+    _no_stdin(monkeypatch)
+    import agentao.embedding as embedding
+    from agentao.cli import run
+
+    activated: List[str] = []
+
+    def _activate(name, task_description=""):
+        activated.append(name)
+        _deliver("SIGTERM")
+        return "ok"
+
+    stub_factory = embedding.build_from_environment
+
+    def _factory(**kwargs):
+        agent = stub_factory(**kwargs)
+        agent.skill_manager.list_available_skills = lambda: ["s"]
+        agent.skill_manager.activate_skill = _activate
+        return agent
+
+    monkeypatch.setattr("agentao.embedding.build_from_environment", _factory)
+    if step == "plugin load":
+        monkeypatch.setattr(
+            "agentao.cli.subcommands._load_and_register_plugins",
+            lambda agent: _deliver("SIGTERM"),
+        )
+    fired = _record_session_start(monkeypatch)
+
+    rc = run._execute_with_args(
+        _build_args(prompt="hi", output_format="json", skills=["s"]),
+    )
+
+    assert rc == run.EXIT_TERMINATED
+    assert json.loads(capsys.readouterr().out)["error"]["type"] == "interrupted"
+    assert activated == ([] if step == "plugin load" else ["s"])
+    assert fired == []
+    assert captured.get("closed") is True
+    assert "chat_prompt" not in captured
+
+
+def test_a_permission_rule_the_engine_refuses_is_an_invalid_spec(
+    monkeypatch, tmp_path, stub_pipeline, capsys,
+):
+    """The backstop behind the pre-flight check of the same rules."""
+    captured, _ = stub_pipeline
+    import agentao.embedding as embedding
+    from agentao.cancellation import CancellationToken
+    from agentao.cli import run
+    from agentao.cli.run_models import RunSpec
+    from agentao.permissions import PermissionEngine
+
+    stub_factory = embedding.build_from_environment
+
+    def _factory(**kwargs):
+        agent = stub_factory(**kwargs)
+        agent.permission_engine = PermissionEngine(project_root=tmp_path, rules=[])
+        return agent
+
+    monkeypatch.setattr("agentao.embedding.build_from_environment", _factory)
+    spec = RunSpec.model_validate({
+        "prompt": "hi",
+        "permissions": {"deny": [{"tool": "run_shell_command", "args": {"command": 1}}]},
+    })
+
+    rc = run._run_pipeline_with_token(
+        spec, signals=run._RunSignals(CancellationToken()),
+        output_format="json", warnings=[],
+    )
+
+    assert rc == run.EXIT_INVALID_USAGE
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["type"] == "invalid_spec"
+    assert error["message"].startswith("invalid permissions rule: ")
+    assert captured.get("closed") is True
+
+
+def test_tool_calls_counts_completed_tools_but_not_cancelled_ones(
+    monkeypatch, stub_pipeline, capsys,
+):
+    _, StubAgent = stub_pipeline
+    _no_stdin(monkeypatch)
+    from agentao.cli import run
+    from agentao.transport import AgentEvent, EventType
+
+    def _chat(self, prompt, **kwargs):
+        for status in ("ok", "error", "cancelled"):
+            self.transport.emit(AgentEvent(EventType.TOOL_START, {}))
+            self.transport.emit(AgentEvent(EventType.TOOL_COMPLETE, {"status": status}))
+        return "done"
+
+    monkeypatch.setattr(StubAgent, "chat", _chat)
+
+    assert run._execute_with_args(_build_args(prompt="hi", output_format="json")) == 0
+    assert json.loads(capsys.readouterr().out)["tool_calls"] == 2
+
+
 def test_a_plugin_load_that_raises_is_reported_on_stderr_in_text_mode(
     monkeypatch, stub_pipeline, capsys,
 ):
