@@ -1117,17 +1117,19 @@ def delete_session(session_id: str, project_root: Path) -> bool:
     return bool(targets)
 
 
+def _all_session_files(project_root: Path) -> List[Path]:
+    """What :func:`delete_all_sessions` deletes, files :func:`list_sessions` skips included."""
+    return list(_session_dir(project_root).glob("*.json"))
+
+
 def delete_all_sessions(project_root: Path) -> int:
-    """Delete all saved sessions.
+    """Delete all saved sessions, unreadable session files included.
 
     Returns:
-        Number of sessions deleted.
+        Number of files deleted.
     """
-    session_dir = _session_dir(project_root)
-    if not session_dir.exists():
-        return 0
     count = 0
-    for path in session_dir.glob("*.json"):
+    for path in _all_session_files(project_root):
         path.unlink()
         count += 1
     return count

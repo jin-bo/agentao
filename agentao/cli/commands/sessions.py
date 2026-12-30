@@ -120,6 +120,7 @@ def handle_sessions_command(cli: AgentaoCLI, args: str) -> None:
     """Handle /sessions command."""
     from ...embedding.sessions import (
         AmbiguousSessionId,
+        _all_session_files,
         delete_all_sessions,
         delete_session,
         format_session_time_local,
@@ -165,15 +166,16 @@ def handle_sessions_command(cli: AgentaoCLI, args: str) -> None:
 
     elif sub == "delete":
         if sub_arg == "all":
-            sessions = list_sessions(project_root=project_root)
-            if not sessions:
+            # Not ``list_sessions``: it skips unreadable files, which are deleted too.
+            files = _all_session_files(project_root)
+            if not files:
                 console.print("\n[warning]No saved sessions to delete.[/warning]\n")
                 return
-            console.print(f"\n[warning]Delete all {len(sessions)} session(s)? Press 1 to confirm, any other key to cancel.[/warning]")
+            console.print(f"\n[warning]Delete all {len(files)} saved session file(s)? Press 1 to confirm, any other key to cancel.[/warning]")
             key = readchar.readkey()
             if key == "1":
                 count = delete_all_sessions(project_root=project_root)
-                console.print(f"\n[success]Deleted {count} session(s).[/success]\n")
+                console.print(f"\n[success]Deleted {count} session file(s).[/success]\n")
             else:
                 console.print("\n[info]Cancelled.[/info]\n")
             return

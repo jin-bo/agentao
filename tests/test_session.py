@@ -442,6 +442,33 @@ def test_delete_removes_the_other_files_when_one_cannot_be_deleted(tmp_path, mon
     assert stuck.exists() and not other.exists()
 
 
+@pytest.mark.parametrize("good, bad", [(1, 1), (0, 1), (2, 0)])
+@pytest.mark.parametrize("key, deleted", [("1", True), ("n", False)])
+def test_sessions_delete_all_asks_about_every_file_it_deletes(
+    tmp_path, monkeypatch, good, bad, key, deleted,
+):
+    import io
+    from types import SimpleNamespace
+
+    from rich.console import Console
+
+    from agentao.cli._globals import custom_theme
+    from agentao.cli.commands import sessions as command
+
+    files = [_write(tmp_path, f"2026010{i}_000001", f"{i}-id") for i in range(good + bad)]
+    for path in files[good:]:
+        path.write_bytes(b"\xff\xfe\x80")  # not in the session list, but deleted too
+    out = io.StringIO()
+    monkeypatch.setattr(command, "console", Console(file=out, width=200, theme=custom_theme))
+    monkeypatch.setattr(command.readchar, "readkey", lambda: key)
+    cli = SimpleNamespace(agent=SimpleNamespace(working_directory=tmp_path))
+    command.handle_sessions_command(cli, "delete all")
+    n = good + bad
+    assert f"Delete all {n} saved session file(s)?" in out.getvalue()
+    assert (f"Deleted {n} session file(s)." in out.getvalue()) is deleted
+    assert [p.exists() for p in files] == [not deleted] * n
+
+
 def test_load_nonexistent_raises_file_not_found():
     with pytest.raises(FileNotFoundError):
         load_session()
