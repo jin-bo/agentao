@@ -474,6 +474,36 @@ def test_load_nonexistent_raises_file_not_found():
         load_session()
 
 
+def _write_named(root, stem, sid):
+    path = _write(root, stem, sid)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["messages"] = [{"role": "user", "content": stem}]
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def _loaded(session_id):
+    return load_session(session_id=session_id)[0][0]["content"]
+
+
+def test_load_by_a_full_stem_wins_over_a_longer_name(tmp_path):
+    # Two saves in one clock tick: the second file gets the suffix ``_1``.
+    # ``/sessions resume`` loads by stem, and got the other session's messages.
+    _write_named(tmp_path, "20260101_000001", _A1)
+    _write_named(tmp_path, "20260101_000001_1", _A2)
+    assert _loaded("20260101_000001") == "20260101_000001"
+    assert _loaded("20260101_000001_1") == "20260101_000001_1"
+
+
+def test_load_by_a_full_id_wins_over_a_longer_id(tmp_path):
+    # A host picks its own ids, so one can be the start of another.
+    _write_named(tmp_path, "20260101_000001", "chat-1")
+    _write_named(tmp_path, "20260102_000001", "chat-1")
+    _write_named(tmp_path, "20260103_000001", "chat-10")
+    assert _loaded("chat-1") == "20260102_000001"   # the newest save of that id
+    assert _loaded("chat-10") == "20260103_000001"
+    assert _loaded("chat") == "20260103_000001"     # a prefix still takes the newest
+
+
 def test_load_with_bad_id_raises_file_not_found():
     save_session(_MESSAGES, _MODEL, [])
     with pytest.raises(FileNotFoundError):

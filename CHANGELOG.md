@@ -19,6 +19,7 @@ _Targeting 0.6.5. Add entries under the relevant heading as work lands._
 
 - **`/sessions delete <id>` no longer deletes more than one session.** A short prefix such as `a` deleted every session whose id starts with it, and a timestamp prefix deleted any one of the files it matched. Now a prefix that matches more than one session deletes nothing, and the command lists the matching ids. A session id, or a prefix of one, still deletes all of that session's saved files. A timestamp deletes only the files it matches.
 - **One session file that is not UTF-8 no longer breaks the session list.** `/sessions list`, `/sessions resume`, `/sessions clone <id>` and `/export <id>` failed with `UnicodeDecodeError`. The file is now skipped, like other unreadable files.
+- **Resuming a session no longer loads another session's messages.** When two sessions were saved in the same clock tick (seen on Windows), the second file name is the first one plus `_1`. Loading the first then loaded the second, and the next save replaced the first session's file with the wrong conversation. A complete file name now wins over a longer one. The same goes for ids: `load_session("chat-1")` no longer loads `chat-10`.
 - **`/sessions delete all` asks about every file it deletes.** The question counted only the sessions in the list, but unreadable files were deleted too. When only unreadable files were left, the command said that there was nothing to delete. The question and the result now count the same files.
 
 ## [0.6.4] — 2026-12-28

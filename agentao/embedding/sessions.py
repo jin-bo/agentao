@@ -826,7 +826,9 @@ def _resolve_session_file(
     """Resolve a session selector to the on-disk session file.
 
     ``session_id`` may be a persisted UUID (or prefix), a timestamp prefix,
-    or ``None`` for the latest session. Latest-wins ordering and the
+    or ``None`` for the latest session. A complete UUID or file stem wins
+    over a prefix, or a file whose name got the ``_1`` suffix would be loaded
+    in place of the one asked for. Latest-wins ordering and the
     UUID-then-timestamp fallback live here so both :func:`load_session` and
     :func:`load_session_record` share one resolution policy.
 
@@ -842,6 +844,7 @@ def _resolve_session_file(
         raise FileNotFoundError("No saved sessions found")
 
     if session_id:
+        uuid_exact = []
         uuid_matches = []
         for path in sessions:
             try:
@@ -850,7 +853,9 @@ def _resolve_session_file(
                 if not isinstance(data, dict):
                     continue
                 persisted = data.get("session_id") or ""
-                if isinstance(persisted, str) and persisted.startswith(session_id):
+                if persisted == session_id:
+                    uuid_exact.append(path)
+                elif isinstance(persisted, str) and persisted.startswith(session_id):
                     uuid_matches.append(path)
             except (OSError, ValueError):
                 # One unreadable neighbour must never stop the scan — it is
@@ -858,8 +863,12 @@ def _resolve_session_file(
                 # the shapes that parse and then fail on ``.get`` /
                 # ``.startswith``, which this clause does not catch.
                 continue
+        # ``sessions`` is sorted, so the last match is the newest.
+        exact = uuid_exact or [s for s in sessions if s.stem == session_id]
+        if exact:
+            return exact[-1]
         if uuid_matches:
-            return sorted(uuid_matches)[-1]
+            return uuid_matches[-1]
         ts_matches = [s for s in sessions if s.stem.startswith(session_id)]
         if not ts_matches:
             raise FileNotFoundError(f"Session '{session_id}' not found")
