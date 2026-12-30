@@ -13,11 +13,11 @@ _Targeting 0.6.5. Add entries under the relevant heading as work lands._
 
 ### Changed
 
-- **`delete_session()` raises `AmbiguousSessionId` when a prefix matches more than one session.** It is a `ValueError`, exported from `agentao.embedding`. A host that passes full ids sees no change. An empty id now deletes nothing and returns `False`. When a file cannot be removed, it tries the session's other files and then raises the `OSError`; for a UUID it used to ignore the error.
+- **`delete_session()` raises `AmbiguousSessionId` when the id matches more than one session.** It is a `ValueError`, exported from `agentao.embedding`. A host that passes full ids sees no change, unless one session's id is also the file name of another session. An empty id now deletes nothing and returns `False`. When a file cannot be removed, it tries the session's other files and then raises the `OSError`; for a UUID it used to ignore the error.
 
 ### Fixed
 
-- **`/sessions delete <id>` no longer deletes more than one session.** A short prefix such as `a` deleted every session whose id starts with it, and a timestamp prefix deleted any one of the files it matched. Now a prefix that matches more than one session deletes nothing, and the command lists the matching ids. A prefix that matches one session still deletes all of its saved files.
+- **`/sessions delete <id>` no longer deletes more than one session.** A short prefix such as `a` deleted every session whose id starts with it, and a timestamp prefix deleted any one of the files it matched. Now a prefix that matches more than one session deletes nothing, and the command lists the matching ids. A session id, or a prefix of one, still deletes all of that session's saved files. A timestamp deletes only the files it matches.
 - **One session file that is not UTF-8 no longer breaks the session list.** `/sessions list`, `/sessions resume`, `/sessions clone <id>` and `/export <id>` failed with `UnicodeDecodeError`. The file is now skipped, like other unreadable files.
 
 ## [0.6.4] — 2026-12-28

@@ -342,6 +342,35 @@ def test_delete_by_a_full_stem_wins_over_a_longer_name(tmp_path):
     assert not first.exists() and second.exists()
 
 
+@pytest.mark.parametrize("given", ["20260101_000001", "2026"])
+def test_delete_refuses_a_name_that_is_one_sessions_id_and_anothers_file(tmp_path, given):
+    # A host picks its own ids, so an id can look like a file name.
+    by_file = _write(tmp_path, "20260101_000001", "alpha")
+    by_id = _write(tmp_path, "19990101_000001", "20260101_000001")
+    with pytest.raises(session_module.AmbiguousSessionId) as exc:
+        delete_session(given)
+    assert by_file.exists() and by_id.exists()
+    # The message gives a name that works for each of them.
+    assert "alpha" in str(exc.value) and by_id.stem in str(exc.value)
+    assert delete_session("alpha") is True
+    assert not by_file.exists() and by_id.exists()
+
+
+def test_delete_refuses_an_id_that_equals_the_name_of_a_file_without_an_id(tmp_path):
+    files = [_write(tmp_path, "20260101_000001", None),
+             _write(tmp_path, "19990101_000001", "20260101_000001")]
+    with pytest.raises(session_module.AmbiguousSessionId):
+        delete_session("20260101_000001")
+    assert all(p.exists() for p in files)
+
+
+def test_delete_by_a_timestamp_leaves_the_sessions_other_files(tmp_path):
+    named = _write(tmp_path, "20260101_000001", _A1)
+    other = _write(tmp_path, "20260202_000001", _A1)
+    assert delete_session("202601") is True
+    assert not named.exists() and other.exists()
+
+
 @pytest.mark.parametrize("name", ["", "?", "*", "[2]"])
 def test_delete_treats_the_id_as_text_not_as_a_pattern(tmp_path, name):
     path = _write(tmp_path, "20260101_000001", _A1)
