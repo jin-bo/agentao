@@ -1040,7 +1040,8 @@ def list_sessions(project_root: Path) -> List[Dict[str, Any]]:
                 "path": str(path),
                 "first_user_msg": first_user_msg,
             })
-        except (IOError, json.JSONDecodeError, AttributeError, TypeError):
+        except (OSError, ValueError, AttributeError, TypeError):
+            # ``ValueError`` covers ``JSONDecodeError`` and a file that is not UTF-8.
             # ``AttributeError`` / ``TypeError``: a session file that parses
             # into the right *shape* but the wrong *types* one level down (a
             # message that is a string, say). Skipping one unreadable file has
@@ -1049,37 +1050,71 @@ def list_sessions(project_root: Path) -> List[Dict[str, Any]]:
     return result
 
 
+class AmbiguousSessionId(ValueError):
+    """:func:`delete_session` refused: the id names more than one session. The text is user-facing."""
+
+
 def delete_session(session_id: str, project_root: Path) -> bool:
-    """Delete a session by UUID or timestamp prefix.
+    """Delete the one session ``session_id`` names.
+
+    A UUID, or a prefix that only one session has, deletes every file saved
+    under that UUID. A timestamp (the file stem, or a prefix of it) deletes
+    only the files it matches. A complete UUID or stem wins over a prefix.
 
     Returns:
-        True if deleted, False if not found.
+        True if deleted, False if not found. An empty ``session_id`` names
+        nothing.
+
+    Raises:
+        AmbiguousSessionId: If ``session_id`` matches more than one session.
+            Nothing is deleted.
+        OSError: If a matching file cannot be deleted. The other matching
+            files are deleted first.
     """
     session_dir = _session_dir(project_root)
-    if not session_dir.exists():
+    if not session_id or not session_dir.exists():
         return False
 
-    uuid_deleted = 0
-    for path in list(session_dir.glob("*.json")):
+    # Keyed by the session a file belongs to, not by the text that matched: a
+    # host picks its own ids, so one session's id can be another's file name.
+    # The first item keeps an id and the stem of a file without an id apart.
+    exact: Dict[Tuple[str, str], List[Path]] = {}
+    prefixed: Dict[Tuple[str, str], List[Path]] = {}
+    for path in sorted(session_dir.glob("*.json")):
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json_parse.load(f)
-            if not isinstance(data, dict):
-                continue
-            persisted = data.get("session_id") or ""
-            if isinstance(persisted, str) and persisted.startswith(session_id):
-                path.unlink()
-                uuid_deleted += 1
         except (OSError, ValueError):
-            continue
-    if uuid_deleted:
-        return True
+            data = None  # still deletable by its file name
+        persisted = data.get("session_id") if isinstance(data, dict) else None
+        sid = persisted if isinstance(persisted, str) else ""
+        owner = ("id", sid) if sid else ("file", path.stem)
+        if session_id in (sid, path.stem):
+            exact.setdefault(owner, []).append(path)
+        elif sid.startswith(session_id) or path.stem.startswith(session_id):
+            prefixed.setdefault(owner, []).append(path)
 
-    matches = list(session_dir.glob(f"{session_id}*.json"))
-    if not matches:
-        return False
-    matches[0].unlink()
-    return True
+    matches = exact or prefixed
+    if len(matches) > 1:
+        names = ", ".join(
+            f"{name} (file {paths[-1].stem})" if kind == "id" else f"file {name}"
+            for (kind, name), paths in matches.items()
+        )
+        raise AmbiguousSessionId(
+            f"'{session_id}' matches {len(matches)} sessions: {names}. "
+            "Use an id or a file name that only one of them has."
+        )
+    targets = next(iter(matches.values()), [])
+
+    failed: Optional[OSError] = None
+    for path in targets:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            failed = failed or exc
+    if failed is not None:
+        raise failed
+    return bool(targets)
 
 
 def delete_all_sessions(project_root: Path) -> int:
