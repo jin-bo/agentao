@@ -119,6 +119,7 @@ def _clone_session(cli: AgentaoCLI, prefix: str) -> None:
 def handle_sessions_command(cli: AgentaoCLI, args: str) -> None:
     """Handle /sessions command."""
     from ...embedding.sessions import (
+        AmbiguousSessionId,
         delete_all_sessions,
         delete_session,
         format_session_time_local,
@@ -179,7 +180,16 @@ def handle_sessions_command(cli: AgentaoCLI, args: str) -> None:
         if not sub_arg:
             console.print("\n[error]Usage: /sessions delete <session-id>  or  /sessions delete all[/error]\n")
             return
-        if delete_session(sub_arg, project_root=project_root):
+        try:
+            deleted = delete_session(sub_arg, project_root=project_root)
+        except (AmbiguousSessionId, OSError) as exc:
+            # The ids come from the session files, which are untrusted text.
+            what = "Not deleted" if isinstance(exc, AmbiguousSessionId) else "Not fully deleted"
+            console.print()
+            console.print(Text(sanitize_terminal_text(f"{what}: {exc}"), style="error"))
+            console.print()
+            return
+        if deleted:
             console.print(f"\n[success]Session '{sub_arg}' deleted.[/success]\n")
         else:
             console.print(f"\n[warning]Session '{sub_arg}' not found.[/warning]\n")

@@ -1040,7 +1040,8 @@ def list_sessions(project_root: Path) -> List[Dict[str, Any]]:
                 "path": str(path),
                 "first_user_msg": first_user_msg,
             })
-        except (IOError, json.JSONDecodeError, AttributeError, TypeError):
+        except (OSError, ValueError, AttributeError, TypeError):
+            # ``ValueError`` covers ``JSONDecodeError`` and a file that is not UTF-8.
             # ``AttributeError`` / ``TypeError``: a session file that parses
             # into the right *shape* but the wrong *types* one level down (a
             # message that is a string, say). Skipping one unreadable file has
@@ -1049,37 +1050,67 @@ def list_sessions(project_root: Path) -> List[Dict[str, Any]]:
     return result
 
 
+class AmbiguousSessionId(ValueError):
+    """:func:`delete_session` refused: the prefix names more than one session. The text is user-facing."""
+
+
 def delete_session(session_id: str, project_root: Path) -> bool:
-    """Delete a session by UUID or timestamp prefix.
+    """Delete the one session ``session_id`` names.
+
+    A UUID, or a prefix that only one session has, deletes every file saved
+    under that UUID. A timestamp (the file stem) names one file, and deletes
+    only that file. A complete UUID or stem always wins over a prefix.
 
     Returns:
-        True if deleted, False if not found.
+        True if deleted, False if not found. An empty ``session_id`` names
+        nothing.
+
+    Raises:
+        AmbiguousSessionId: If a prefix matches more than one session.
+            Nothing is deleted.
+        OSError: If a matching file cannot be deleted. The other matching
+            files are deleted first.
     """
     session_dir = _session_dir(project_root)
-    if not session_dir.exists():
+    if not session_id or not session_dir.exists():
         return False
 
-    uuid_deleted = 0
-    for path in list(session_dir.glob("*.json")):
+    exact: List[Path] = []
+    matches: Dict[str, List[Path]] = {}
+    for path in sorted(session_dir.glob("*.json")):
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json_parse.load(f)
-            if not isinstance(data, dict):
-                continue
-            persisted = data.get("session_id") or ""
-            if isinstance(persisted, str) and persisted.startswith(session_id):
-                path.unlink()
-                uuid_deleted += 1
         except (OSError, ValueError):
-            continue
-    if uuid_deleted:
-        return True
+            data = None  # still deletable by its file name
+        persisted = data.get("session_id") if isinstance(data, dict) else None
+        sid = persisted if isinstance(persisted, str) else ""
+        if session_id in (sid, path.stem):
+            exact.append(path)
+        elif sid.startswith(session_id):
+            matches.setdefault(sid, []).append(path)
+        elif path.stem.startswith(session_id):
+            matches[path.stem] = [path]
 
-    matches = list(session_dir.glob(f"{session_id}*.json"))
-    if not matches:
-        return False
-    matches[0].unlink()
-    return True
+    if exact:
+        targets = exact
+    else:
+        if len(matches) > 1:
+            raise AmbiguousSessionId(
+                f"'{session_id}' matches {len(matches)} sessions "
+                f"({', '.join(matches)}). Use a longer prefix."
+            )
+        targets = next(iter(matches.values()), [])
+
+    failed: Optional[OSError] = None
+    for path in targets:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            failed = failed or exc
+    if failed is not None:
+        raise failed
+    return bool(targets)
 
 
 def delete_all_sessions(project_root: Path) -> int:
