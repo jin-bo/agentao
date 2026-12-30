@@ -119,6 +119,8 @@ def _clone_session(cli: AgentaoCLI, prefix: str) -> None:
 def handle_sessions_command(cli: AgentaoCLI, args: str) -> None:
     """Handle /sessions command."""
     from ...embedding.sessions import (
+        AmbiguousSessionId,
+        _all_session_files,
         delete_all_sessions,
         delete_session,
         format_session_time_local,
@@ -164,22 +166,32 @@ def handle_sessions_command(cli: AgentaoCLI, args: str) -> None:
 
     elif sub == "delete":
         if sub_arg == "all":
-            sessions = list_sessions(project_root=project_root)
-            if not sessions:
+            # Not ``list_sessions``: it skips unreadable files, which are deleted too.
+            files = _all_session_files(project_root)
+            if not files:
                 console.print("\n[warning]No saved sessions to delete.[/warning]\n")
                 return
-            console.print(f"\n[warning]Delete all {len(sessions)} session(s)? Press 1 to confirm, any other key to cancel.[/warning]")
+            console.print(f"\n[warning]Delete all {len(files)} saved session file(s)? Press 1 to confirm, any other key to cancel.[/warning]")
             key = readchar.readkey()
             if key == "1":
                 count = delete_all_sessions(project_root=project_root)
-                console.print(f"\n[success]Deleted {count} session(s).[/success]\n")
+                console.print(f"\n[success]Deleted {count} session file(s).[/success]\n")
             else:
                 console.print("\n[info]Cancelled.[/info]\n")
             return
         if not sub_arg:
             console.print("\n[error]Usage: /sessions delete <session-id>  or  /sessions delete all[/error]\n")
             return
-        if delete_session(sub_arg, project_root=project_root):
+        try:
+            deleted = delete_session(sub_arg, project_root=project_root)
+        except (AmbiguousSessionId, OSError) as exc:
+            # The ids come from the session files, which are untrusted text.
+            what = "Not deleted" if isinstance(exc, AmbiguousSessionId) else "Not fully deleted"
+            console.print()
+            console.print(Text(sanitize_terminal_text(f"{what}: {exc}"), style="error"))
+            console.print()
+            return
+        if deleted:
             console.print(f"\n[success]Session '{sub_arg}' deleted.[/success]\n")
         else:
             console.print(f"\n[warning]Session '{sub_arg}' not found.[/warning]\n")

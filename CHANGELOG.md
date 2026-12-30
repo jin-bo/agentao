@@ -7,15 +7,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-_Targeting 0.6.4. Add entries under the relevant heading as work lands._
+_Targeting 0.6.5. Add entries under the relevant heading as work lands._
 
 ### Added
 
 ### Changed
 
+- **`delete_session()` raises `AmbiguousSessionId` when the id matches more than one session.** It is a `ValueError`, exported from `agentao.embedding`. A host that passes full ids sees no change, unless one session's id is also the file name of another session. An empty id now deletes nothing and returns `False`. When a file cannot be removed, it tries the session's other files and then raises the `OSError`; for a UUID it used to ignore the error.
+
 ### Fixed
 
 - The OpenAI Responses adapter now keeps text and refusals supplied only in a finished message, without repeating text when a server splits or renumbers streamed parts.
+- **`/sessions delete <id>` no longer deletes more than one session.** A short prefix such as `a` deleted every session whose id starts with it, and a timestamp prefix deleted any one of the files it matched. Now a prefix that matches more than one session deletes nothing, and the command lists the matching ids. A session id, or a prefix of one, still deletes all of that session's saved files. A timestamp deletes only the files it matches.
+- **One session file that is not UTF-8 no longer breaks the session list.** `/sessions list`, `/sessions resume`, `/sessions clone <id>` and `/export <id>` failed with `UnicodeDecodeError`. The file is now skipped, like other unreadable files.
+- **Resuming a session no longer loads another session's messages.** When two sessions were saved in the same clock tick (seen on Windows), the second file name is the first one plus `_1`. Loading the first then loaded the second, and the next save replaced the first session's file with the wrong conversation. A complete file name now wins over a longer one. The same goes for ids: `load_session("chat-1")` no longer loads `chat-10`.
+- **`/sessions delete all` asks about every file it deletes.** The question counted only the sessions in the list, but unreadable files were deleted too. When only unreadable files were left, the command said that there was nothing to delete. The question and the result now count the same files.
+- **`agentao run` closes the agent when the result cannot be written.** When stdout was closed (for example, a pipe whose reader had exited), the run ended without `agent.close()`, so MCP connections, the replay file and `agentao.log` stayed open. This matters most to a host that runs the command in its own process. The same applies when `chat()` ends with a `KeyboardInterrupt`. The exception still reaches the caller.
+
+## [0.6.4] — 2026-12-28
+
+### Added
+
+- **`agentao run` can limit what the file tools read.** Set `read_paths` in the run spec, with `permission_mode: read-only`, to the files and directories that `read_file`, `list_directory`, `glob` and `search_file_content` can use. A read outside them is a tool error, and the run continues; listings and searches leave the rest out. `[]` allows no reads. Without the field nothing changes. It does not limit MCP tools. See *Read scope* in the developer guide (CLI, part 12).
 
 ## [0.6.3] — 2026-12-26
 

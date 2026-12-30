@@ -14,6 +14,7 @@ import datetime
 import json
 import os
 import time
+from pathlib import Path
 
 import pytest
 
@@ -294,9 +295,213 @@ def test_delete_removes_all_checkpoints_with_same_uuid(tmp_path):
     assert list_sessions() == []
 
 
+_A1 = "aaaaaaaa-1111-4000-8000-000000000001"
+_A2 = "aaaaaaaa-2222-4000-8000-000000000002"
+
+
+def _write(root, stem, sid):
+    session_dir = root / ".agentao" / "sessions"
+    session_dir.mkdir(parents=True, exist_ok=True)
+    path = session_dir / f"{stem}.json"
+    path.write_text(json.dumps({"session_id": sid, "messages": _MESSAGES}), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("prefix", ["a", "aaaaaaaa", "2026"])
+def test_delete_refuses_a_prefix_of_two_sessions(tmp_path, prefix):
+    files = [_write(tmp_path, "20260101_000001", _A1), _write(tmp_path, "20260102_000001", _A2)]
+    with pytest.raises(session_module.AmbiguousSessionId) as exc:
+        delete_session(prefix)
+    assert all(p.exists() for p in files)
+    # The ids must tell the candidates apart: both share their first 8 characters.
+    expected = [p.stem for p in files] if prefix == "2026" else [_A1, _A2]
+    assert all(i in str(exc.value) for i in expected)
+
+
+def test_delete_refuses_a_prefix_of_one_uuid_and_another_sessions_timestamp(tmp_path):
+    files = [_write(tmp_path, "20260101_000001", _A1),
+             _write(tmp_path, "19990101_000001", "2026aaaa-1111-4000-8000-000000000001")]
+    with pytest.raises(session_module.AmbiguousSessionId):
+        delete_session("2026")
+    assert all(p.exists() for p in files)
+
+
+def test_delete_by_a_unique_prefix_removes_every_checkpoint_and_no_other(tmp_path):
+    gone = [_write(tmp_path, "20260101_000001", _A1), _write(tmp_path, "20260102_000001", _A1)]
+    kept = _write(tmp_path, "20260103_000001", _A2)
+    assert delete_session("aaaaaaaa-1") is True
+    assert not any(p.exists() for p in gone)
+    assert kept.exists()
+
+
+def test_delete_by_a_full_stem_wins_over_a_longer_name(tmp_path):
+    # ``_1`` is the suffix a save gets when its timestamp is taken.
+    first = _write(tmp_path, "20260101_000001", _A1)
+    second = _write(tmp_path, "20260101_000001_1", _A2)
+    assert delete_session("20260101_000001") is True
+    assert not first.exists() and second.exists()
+
+
+@pytest.mark.parametrize("given", ["20260101_000001", "2026"])
+def test_delete_refuses_a_name_that_is_one_sessions_id_and_anothers_file(tmp_path, given):
+    # A host picks its own ids, so an id can look like a file name.
+    by_file = _write(tmp_path, "20260101_000001", "alpha")
+    by_id = _write(tmp_path, "19990101_000001", "20260101_000001")
+    with pytest.raises(session_module.AmbiguousSessionId) as exc:
+        delete_session(given)
+    assert by_file.exists() and by_id.exists()
+    # The message gives a name that works for each of them.
+    assert "alpha" in str(exc.value) and by_id.stem in str(exc.value)
+    assert delete_session("alpha") is True
+    assert not by_file.exists() and by_id.exists()
+
+
+def test_delete_refuses_an_id_that_equals_the_name_of_a_file_without_an_id(tmp_path):
+    files = [_write(tmp_path, "20260101_000001", None),
+             _write(tmp_path, "19990101_000001", "20260101_000001")]
+    with pytest.raises(session_module.AmbiguousSessionId):
+        delete_session("20260101_000001")
+    assert all(p.exists() for p in files)
+
+
+def test_delete_by_a_timestamp_leaves_the_sessions_other_files(tmp_path):
+    named = _write(tmp_path, "20260101_000001", _A1)
+    other = _write(tmp_path, "20260202_000001", _A1)
+    assert delete_session("202601") is True
+    assert not named.exists() and other.exists()
+
+
+@pytest.mark.parametrize("name", ["", "?", "*", "[2]"])
+def test_delete_treats_the_id_as_text_not_as_a_pattern(tmp_path, name):
+    path = _write(tmp_path, "20260101_000001", _A1)
+    assert delete_session(name) is False
+    assert path.exists()
+
+
+def test_a_file_that_is_not_utf8_is_skipped_and_can_be_deleted_by_name(tmp_path):
+    good = _write(tmp_path, "20260101_000001", _A1)
+    bad = good.with_name("20260102_000001.json")
+    bad.write_bytes(b"\xff\xfe\x80")
+    assert [s["session_id"] for s in list_sessions()] == [_A1]
+    with pytest.raises(ValueError):
+        load_session(session_id=bad.stem)
+    assert delete_session(bad.stem) is True
+    assert good.exists() and not bad.exists()
+
+
+def test_sessions_delete_command_reports_an_ambiguous_prefix(tmp_path, monkeypatch):
+    import io
+    from types import SimpleNamespace
+
+    from rich.console import Console
+
+    from agentao.cli._globals import custom_theme
+    from agentao.cli.commands import sessions as command
+
+    files = [_write(tmp_path, "20260101_000001", _A1), _write(tmp_path, "20260102_000001", _A2)]
+    out = io.StringIO()
+    monkeypatch.setattr(command, "console", Console(file=out, width=200, theme=custom_theme))
+    cli = SimpleNamespace(agent=SimpleNamespace(working_directory=tmp_path))
+    command.handle_sessions_command(cli, "delete aaaaaaaa")
+    assert "Not deleted" in out.getvalue() and _A2 in out.getvalue()
+    assert all(p.exists() for p in files)
+
+
+def test_sessions_delete_command_strips_control_characters_from_ids(tmp_path, monkeypatch):
+    import io
+    from types import SimpleNamespace
+
+    from rich.console import Console
+
+    from agentao.cli._globals import custom_theme
+    from agentao.cli.commands import sessions as command
+
+    _write(tmp_path, "20260101_000001", "aa\x1b]0;owned\x07-1")
+    _write(tmp_path, "20260102_000001", "aa-2")
+    out = io.StringIO()
+    monkeypatch.setattr(command, "console", Console(file=out, width=200, theme=custom_theme))
+    cli = SimpleNamespace(agent=SimpleNamespace(working_directory=tmp_path))
+    command.handle_sessions_command(cli, "delete aa")
+    assert "Not deleted" in out.getvalue()
+    assert "\x1b" not in out.getvalue()
+
+
+def test_delete_removes_the_other_files_when_one_cannot_be_deleted(tmp_path, monkeypatch):
+    stuck = _write(tmp_path, "20260101_000001", _A1)
+    other = _write(tmp_path, "20260102_000001", _A1)
+    real_unlink = Path.unlink
+
+    def unlink(self, *args, **kwargs):
+        if self.name == stuck.name:
+            raise PermissionError("locked")
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    with pytest.raises(PermissionError):
+        delete_session(_A1)
+    assert stuck.exists() and not other.exists()
+
+
+@pytest.mark.parametrize("good, bad", [(1, 1), (0, 1), (2, 0)])
+@pytest.mark.parametrize("key, deleted", [("1", True), ("n", False)])
+def test_sessions_delete_all_asks_about_every_file_it_deletes(
+    tmp_path, monkeypatch, good, bad, key, deleted,
+):
+    import io
+    from types import SimpleNamespace
+
+    from rich.console import Console
+
+    from agentao.cli._globals import custom_theme
+    from agentao.cli.commands import sessions as command
+
+    files = [_write(tmp_path, f"2026010{i}_000001", f"{i}-id") for i in range(good + bad)]
+    for path in files[good:]:
+        path.write_bytes(b"\xff\xfe\x80")  # not in the session list, but deleted too
+    out = io.StringIO()
+    monkeypatch.setattr(command, "console", Console(file=out, width=200, theme=custom_theme))
+    monkeypatch.setattr(command.readchar, "readkey", lambda: key)
+    cli = SimpleNamespace(agent=SimpleNamespace(working_directory=tmp_path))
+    command.handle_sessions_command(cli, "delete all")
+    n = good + bad
+    assert f"Delete all {n} saved session file(s)?" in out.getvalue()
+    assert (f"Deleted {n} session file(s)." in out.getvalue()) is deleted
+    assert [p.exists() for p in files] == [not deleted] * n
+
+
 def test_load_nonexistent_raises_file_not_found():
     with pytest.raises(FileNotFoundError):
         load_session()
+
+
+def _write_named(root, stem, sid):
+    path = _write(root, stem, sid)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["messages"] = [{"role": "user", "content": stem}]
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def _loaded(session_id):
+    return load_session(session_id=session_id)[0][0]["content"]
+
+
+def test_load_by_a_full_stem_wins_over_a_longer_name(tmp_path):
+    # Two saves in one clock tick: the second file gets the suffix ``_1``.
+    # ``/sessions resume`` loads by stem, and got the other session's messages.
+    _write_named(tmp_path, "20260101_000001", _A1)
+    _write_named(tmp_path, "20260101_000001_1", _A2)
+    assert _loaded("20260101_000001") == "20260101_000001"
+    assert _loaded("20260101_000001_1") == "20260101_000001_1"
+
+
+def test_load_by_a_full_id_wins_over_a_longer_id(tmp_path):
+    # A host picks its own ids, so one can be the start of another.
+    _write_named(tmp_path, "20260101_000001", "chat-1")
+    _write_named(tmp_path, "20260102_000001", "chat-1")
+    _write_named(tmp_path, "20260103_000001", "chat-10")
+    assert _loaded("chat-1") == "20260102_000001"   # the newest save of that id
+    assert _loaded("chat-10") == "20260103_000001"
+    assert _loaded("chat") == "20260103_000001"     # a prefix still takes the newest
 
 
 def test_load_with_bad_id_raises_file_not_found():

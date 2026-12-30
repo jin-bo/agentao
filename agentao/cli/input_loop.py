@@ -464,57 +464,12 @@ def run_loop(cli: "AgentaoCLI") -> None:
                 cli._flush_acp_inbox()
                 continue
 
-            # Attach any images staged via /image to this turn only. Strip
-            # the display-only ``_label`` so chat() sees the documented
-            # {data, mimeType} shape. They are cleared only after a
-            # successful turn (below), so a failed chat() leaves them
-            # staged for retry rather than silently dropping them.
-            images = None
-            if cli._staged_images:
-                images = [
-                    {
-                        "data": img["data"],
-                        "mimeType": img["mimeType"],
-                        "_source": img.get("_source") or img.get("_label", "image"),
-                    }
-                    for img in cli._staged_images
-                ]
-
-            # Process with agent
-            console.rule("[bold green]Assistant[/bold green]", style="green")
-            cli.current_status = console.status("[bold yellow]Thinking…", spinner="dots")
-            cli.current_status.start()
-            try:
-                response = cli.agent.chat(user_input, images=images)
-                # Turn succeeded — consume the staged images.
-                cli._staged_images = []
-                cli.last_response = response
-                try:
-                    stats = cli.agent.context_manager.get_usage_stats(cli.agent.messages)
-                    cli._cached_ctx_pct = stats.get("usage_percent", 0.0)
-                except Exception:
-                    pass
-            except Exception:
-                cli._streaming_started = False
-                raise
-            finally:
-                end_thinking(cli, restart_status=False)
-                if cli.current_status:
-                    cli.current_status.stop()
-                cli.current_status = None
-                # A failed or interrupted turn still has the prompt in history.
-                checkpoint_session(cli)
-
-            if cli._streaming_started:
-                import sys
-                sys.stdout.write("\n")
-                sys.stdout.flush()
-                cli._streaming_started = False
-            else:
-                console.print()
-                _print_final_response(cli, response)
-
-            cli._flush_acp_inbox()
+            # Images staged via /image go with this turn only. A failed
+            # chat() leaves them staged for a retry.
+            _run_agent_turn(
+                cli, user_input, images=_staged_images_payload(cli),
+                consume_images=True,
+            )
 
         except KeyboardInterrupt:
             end_thinking(cli, restart_status=False)
@@ -725,16 +680,12 @@ def _print_final_response(cli: "AgentaoCLI", response) -> None:
 
 
 def _staged_images_payload(cli: "AgentaoCLI"):
-    """Build the ``/image``-staged payload for the first goal turn — WITHOUT
-    clearing it.
+    """The ``/image``-staged images as ``chat()`` takes them — WITHOUT clearing them.
 
-    Mirrors ``run_loop``'s consume-on-success contract: staged images are
-    cleared only *after* a turn returns, so an interrupted/failed first goal
-    turn leaves them staged for ``/goal resume`` to resend (rather than losing
-    a multimodal goal's image context). The caller clears ``cli._staged_images``
-    once the first turn has returned successfully. Returning the payload here
-    also stops the images from silently leaking onto the next *normal* turn
-    after the goal ends.
+    Who clears them, and when, differs. A typed message consumes them once
+    ``chat()`` returns (``_run_agent_turn(consume_images=True)``). ``/goal``
+    clears them only after a first turn that was not interrupted, so
+    ``/goal resume`` can send them again.
     """
     staged = getattr(cli, "_staged_images", None)
     if not staged:
@@ -749,18 +700,25 @@ def _staged_images_payload(cli: "AgentaoCLI"):
     ]
 
 
-def _run_agent_turn(cli: "AgentaoCLI", message: str, images=None) -> str:
-    """Drive one agent turn with the same rendering as the main loop.
+def _run_agent_turn(
+    cli: "AgentaoCLI", message: str, images=None, *, consume_images: bool = False,
+) -> str:
+    """Drive one agent turn: spinner, answer, session save, ACP inbox, notices.
 
-    Mirrors ``run_loop``'s spinner / streaming / markdown handling — including
-    the ``_streaming_started`` reset on error and the post-turn ACP-inbox flush,
-    both of which the first extraction had dropped.
+    The one path for typed messages, background wakes and ``/goal`` turns.
+
+    ``consume_images`` clears the staged images as soon as ``chat()`` returns,
+    an interrupted turn included, so an error while the answer is printed
+    cannot send them again. ``/goal`` leaves it off: it keeps them after an
+    interrupt, for ``/goal resume``.
     """
     console.rule("[bold green]Assistant[/bold green]", style="green")
     cli.current_status = console.status("[bold yellow]Thinking…", spinner="dots")
     cli.current_status.start()
     try:
         response = cli.agent.chat(message, images=images)
+        if consume_images:
+            cli._staged_images = []
         cli.last_response = response
         try:
             stats = cli.agent.context_manager.get_usage_stats(cli.agent.messages)
@@ -775,10 +733,10 @@ def _run_agent_turn(cli: "AgentaoCLI", message: str, images=None) -> str:
         if cli.current_status:
             cli.current_status.stop()
         cli.current_status = None
+        # A failed or interrupted turn still has the prompt in history.
         checkpoint_session(cli)
 
     if cli._streaming_started:
-        import sys
         sys.stdout.write("\n")
         sys.stdout.flush()
         cli._streaming_started = False
@@ -969,7 +927,7 @@ def run_goal_continuation(cli: "AgentaoCLI", goal, *, _run_turn=None) -> None:
         run_turn = _run_turn
     else:
         # The first turn carries any /image-staged images; they are cleared only
-        # AFTER it returns successfully (mirroring run_loop) so an interrupted /
+        # AFTER it returns successfully (unlike run_loop) so an interrupted /
         # failed first turn leaves them staged for /goal resume. Later turns
         # carry no images.
         _pending_images = _staged_images_payload(cli)

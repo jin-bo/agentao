@@ -732,6 +732,14 @@ def _execute_with_args(
                 output_format,
             )
 
+    # In any other mode a shell command could read past the limit.
+    if spec.read_paths is not None and spec.permission_mode != "read-only":
+        return _emit_invalid_usage(
+            "agentao run: read_paths applies only with permission_mode "
+            "'read-only'.",
+            output_format,
+        )
+
     # Permission rules are validated here, with the rest of the spec
     # checks, because this is the last point before a runtime exists.
     # ``RunPermissionRule.args`` is ``Dict[str, Any]``, so pydantic
@@ -892,6 +900,13 @@ def _run_pipeline_with_token(
         # The environment that load produced: the factory reads no ``.env``
         # again, so a ``${VAR}`` cannot resolve twice, differently.
         factory_kwargs["environment"] = dict(os.environ)
+        if spec.read_paths is not None:
+            from ..capabilities.read_scope import ReadScopedFileSystem
+
+            # Not the default filesystem, so the factory also leaves memory off.
+            factory_kwargs["filesystem"] = ReadScopedFileSystem(
+                cwd / Path(p).expanduser() for p in spec.read_paths
+            )
         if extra_tools_factory is not None:
             try:
                 factory_kwargs["extra_tools"] = list(extra_tools_factory())
@@ -1102,174 +1117,180 @@ def _run_pipeline_with_token(
     if ended is not None:
         return ended
 
-    def _on_event(event: Any) -> None:
-        if not isinstance(event, PermissionDecisionEvent):
-            return
-        if event.outcome == "deny":
-            transport.record_rejection({
-                "type": "permission_denied",
-                "tool_name": event.tool_name,
-                "tool_call_id": event.tool_call_id,
-                "matched_rule": event.matched_rule,
-                "message": event.reason or "denied",
-            })
-            token.cancel(f"permission_denied: {event.tool_name}")
-        elif event.outcome == "prompt":
-            transport.queue_ask(
-                event.tool_name, event.tool_call_id, event.matched_rule,
-            )
-
-    agent.add_host_event_observer(_on_event)
-
-    pre_usage = _usage_totals(agent.llm)
-
-    tool_calls_count = 0
-    captured_turn_id: Optional[str] = None
-    incomplete_reason: Optional[str] = None
-    finish_reason_missing = False
-
-    def _on_transport_event(event: Any) -> None:
-        nonlocal tool_calls_count, captured_turn_id, incomplete_reason
-        nonlocal finish_reason_missing
-        ev_type = getattr(event, "type", None)
-        # A hook notice computed mid-turn — ``UserPromptSubmit``,
-        # ``PostToolUse*``, ``SessionStart(source="compact")`` — has no other
-        # way out on this surface: the dispatch sites are a chat loop, a tool
-        # worker and the compaction coordinator, none of which owns an output.
-        # ``warnings`` is the channel the two lifecycle dispatches already use
-        # and is already serialized, so the notice lands in the same document
-        # as the result it belongs to.
-        if ev_type == EventType.PLUGIN_HOOK_FIRED:
-            for _notice in (getattr(event, "data", None) or {}).get(
-                "user_notices"
-            ) or []:
-                if isinstance(_notice, str) and _notice:
-                    warnings.append(_notice)
-            return
-        # ``run_turn`` clears ``agent._current_turn_id`` in its finally
-        # block, so by the time we serialize RunResult the field is
-        # always None. Snapshot it on TURN_BEGIN so the JSON envelope
-        # can correlate the run with replay / host events.
-        if ev_type == EventType.TURN_BEGIN and captured_turn_id is None:
-            captured_turn_id = getattr(agent, "_current_turn_id", None)
-            return
-        # The runtime reports a turn that produced no complete answer; the
-        # classifier below turns that into a non-zero exit so a pipeline
-        # can't read "the model said nothing" as success.
-        if ev_type == EventType.TURN_END:
-            _turn_data = getattr(event, "data", None) or {}
-            incomplete_reason = _turn_data.get("incomplete_reason")
-            # Reported on the envelope, never fed to ``_classify_outcome``:
-            # exiting non-zero on this would fail every run against a provider
-            # that never sends finish_reason. See RunResult.
-            finish_reason_missing = bool(
-                _turn_data.get("finish_reason_missing", False)
-            )
-            return
-        # ToolExecutor fires TOOL_START *before* the deny check, so
-        # counting that event would over-report denied / user-cancelled
-        # tools. TOOL_COMPLETE always fires last, with status set to
-        # "ok" / "error" / "cancelled" — count the executed paths only
-        # so the JSON ``tool_calls`` metric reflects real work.
-        if ev_type != EventType.TOOL_COMPLETE:
-            return
-        data = getattr(event, "data", None) or {}
-        if data.get("status") == "cancelled":
-            return
-        tool_calls_count += 1
-
-    transport_unsubscribe = transport.subscribe(_on_transport_event)
-
-    final_text = ""
-    runtime_error: Optional[BaseException] = None
-    turn_token = _TokenSnapshot(False, "")
+    # From here the agent is closed however the run ends, also when the result
+    # cannot be written (a closed stdout pipe) or ``chat()`` is interrupted by
+    # something other than an ``Exception``.
     try:
-        # A signal during the build or SessionStart has already cancelled the
-        # run. Do not start a turn for it: the turn would still fire
-        # UserPromptSubmit and record TURN_BEGIN before its first token check.
-        if not token.is_cancelled:
-            final_text = agent.chat(
-                spec.prompt or "",
-                max_iterations=max_iterations,
-                cancellation_token=token,
-            )
-    except Exception as exc:
-        runtime_error = exc
+        def _on_event(event: Any) -> None:
+            if not isinstance(event, PermissionDecisionEvent):
+                return
+            if event.outcome == "deny":
+                transport.record_rejection({
+                    "type": "permission_denied",
+                    "tool_name": event.tool_name,
+                    "tool_call_id": event.tool_call_id,
+                    "matched_rule": event.matched_rule,
+                    "message": event.reason or "denied",
+                })
+                token.cancel(f"permission_denied: {event.tool_name}")
+            elif event.outcome == "prompt":
+                transport.queue_ask(
+                    event.tool_name, event.tool_call_id, event.matched_rule,
+                )
+
+        agent.add_host_event_observer(_on_event)
+
+        pre_usage = _usage_totals(agent.llm)
+
+        tool_calls_count = 0
+        captured_turn_id: Optional[str] = None
+        incomplete_reason: Optional[str] = None
+        finish_reason_missing = False
+
+        def _on_transport_event(event: Any) -> None:
+            nonlocal tool_calls_count, captured_turn_id, incomplete_reason
+            nonlocal finish_reason_missing
+            ev_type = getattr(event, "type", None)
+            # A hook notice computed mid-turn — ``UserPromptSubmit``,
+            # ``PostToolUse*``, ``SessionStart(source="compact")`` — has no other
+            # way out on this surface: the dispatch sites are a chat loop, a tool
+            # worker and the compaction coordinator, none of which owns an output.
+            # ``warnings`` is the channel the two lifecycle dispatches already use
+            # and is already serialized, so the notice lands in the same document
+            # as the result it belongs to.
+            if ev_type == EventType.PLUGIN_HOOK_FIRED:
+                for _notice in (getattr(event, "data", None) or {}).get(
+                    "user_notices"
+                ) or []:
+                    if isinstance(_notice, str) and _notice:
+                        warnings.append(_notice)
+                return
+            # ``run_turn`` clears ``agent._current_turn_id`` in its finally
+            # block, so by the time we serialize RunResult the field is
+            # always None. Snapshot it on TURN_BEGIN so the JSON envelope
+            # can correlate the run with replay / host events.
+            if ev_type == EventType.TURN_BEGIN and captured_turn_id is None:
+                captured_turn_id = getattr(agent, "_current_turn_id", None)
+                return
+            # The runtime reports a turn that produced no complete answer; the
+            # classifier below turns that into a non-zero exit so a pipeline
+            # can't read "the model said nothing" as success.
+            if ev_type == EventType.TURN_END:
+                _turn_data = getattr(event, "data", None) or {}
+                incomplete_reason = _turn_data.get("incomplete_reason")
+                # Reported on the envelope, never fed to ``_classify_outcome``:
+                # exiting non-zero on this would fail every run against a provider
+                # that never sends finish_reason. See RunResult.
+                finish_reason_missing = bool(
+                    _turn_data.get("finish_reason_missing", False)
+                )
+                return
+            # ToolExecutor fires TOOL_START *before* the deny check, so
+            # counting that event would over-report denied / user-cancelled
+            # tools. TOOL_COMPLETE always fires last, with status set to
+            # "ok" / "error" / "cancelled" — count the executed paths only
+            # so the JSON ``tool_calls`` metric reflects real work.
+            if ev_type != EventType.TOOL_COMPLETE:
+                return
+            data = getattr(event, "data", None) or {}
+            if data.get("status") == "cancelled":
+                return
+            tool_calls_count += 1
+
+        transport_unsubscribe = transport.subscribe(_on_transport_event)
+
+        final_text = ""
+        runtime_error: Optional[BaseException] = None
+        turn_token = _TokenSnapshot(False, "")
+        try:
+            # A signal during the build or SessionStart has already cancelled the
+            # run. Do not start a turn for it: the turn would still fire
+            # UserPromptSubmit and record TURN_BEGIN before its first token check.
+            if not token.is_cancelled:
+                final_text = agent.chat(
+                    spec.prompt or "",
+                    max_iterations=max_iterations,
+                    cancellation_token=token,
+                )
+        except Exception as exc:
+            runtime_error = exc
+        finally:
+            # Snapshot the token as soon as the turn ends, before any cleanup. A
+            # signal that lands after the turn (the cleanup, the SessionEnd hook,
+            # the write) must not turn a finished run into an interrupted one.
+            turn_token = _TokenSnapshot(token.is_cancelled, token.reason)
+            signals.turn_done = True
+            agent.remove_host_event_observer(_on_event)
+            transport_unsubscribe()
+
+        if replay_path is None and agent.replay_manager is not None:
+            recorder = agent.replay_manager.recorder
+            if recorder is not None:
+                replay_path = str(recorder.path)
+
+        error, exit_code, status = _classify_outcome(
+            transport=transport,
+            token=turn_token,
+            runtime_error=runtime_error,
+            max_iterations=max_iterations,
+            incomplete_reason=incomplete_reason,
+            final_text=final_text,
+        )
+
+        from ..llm.thinking import sent_thinking
+
+        post_usage = _usage_totals(agent.llm)
+        delta = {key: max(0, value - pre_usage[key]) for key, value in post_usage.items()}
+        usage = RunUsage(
+            total_tokens=delta["prompt_tokens"] + delta["completion_tokens"],
+            **delta,
+        )
+
+        result = RunResult(
+            status=status,
+            session_id=agent._session_id or "",
+            # Prefer the snapshot taken on TURN_BEGIN — ``run_turn`` clears
+            # ``agent._current_turn_id`` in its finally block, so reading it
+            # here would always serialize ``null``.
+            turn_id=captured_turn_id or agent._current_turn_id,
+            cwd=str(cwd),
+            model=agent.llm.model,
+            final_text=final_text if status == "ok" else None,
+            error=error,
+            replay_path=replay_path,
+            usage=usage,
+            tool_calls=tool_calls_count,
+            finish_reason_missing=finish_reason_missing,
+            thinking=sent_thinking(agent.llm),
+            denials=[RunDenial(**d) for d in transport.denials],
+            warnings=warnings,
+            withheld=_withheld(agent),
+        )
+
+        # SessionEnd runs BEFORE the emit, not after it. The old order made a
+        # `SessionEnd` hook's exit-2 stderr — which the reference routes to the
+        # user — reach a headless user through no path at all: observers are
+        # detached well above, and `_emit` writes the run's entire output. Moving
+        # the dispatch up and carrying its notices on `warnings`, which is already
+        # serialized, is the whole route.
+        # ``other`` is upstream's own value for "none of the named causes", and a
+        # non-interactive run genuinely ends with none of them — `prompt_input_exit`
+        # means leaving an interactive prompt, which this surface has none of. Passed
+        # explicitly so the value reads as a decision rather than a default.
+        for notice in dispatch_plugin_session_end(
+            agent, agent._session_id or "", reason="other",
+        ):
+            result.warnings.append(notice)
+
+        _emit(result, output_format)
+        signals.result_code = exit_code
+        return exit_code
     finally:
-        # Snapshot the token as soon as the turn ends, before any cleanup. A
-        # signal that lands after the turn (the cleanup, the SessionEnd hook,
-        # the write) must not turn a finished run into an interrupted one.
-        turn_token = _TokenSnapshot(token.is_cancelled, token.reason)
-        signals.turn_done = True
-        agent.remove_host_event_observer(_on_event)
-        transport_unsubscribe()
-
-    if replay_path is None and agent.replay_manager is not None:
-        recorder = agent.replay_manager.recorder
-        if recorder is not None:
-            replay_path = str(recorder.path)
-
-    error, exit_code, status = _classify_outcome(
-        transport=transport,
-        token=turn_token,
-        runtime_error=runtime_error,
-        max_iterations=max_iterations,
-        incomplete_reason=incomplete_reason,
-        final_text=final_text,
-    )
-
-    from ..llm.thinking import sent_thinking
-
-    post_usage = _usage_totals(agent.llm)
-    delta = {key: max(0, value - pre_usage[key]) for key, value in post_usage.items()}
-    usage = RunUsage(
-        total_tokens=delta["prompt_tokens"] + delta["completion_tokens"],
-        **delta,
-    )
-
-    result = RunResult(
-        status=status,
-        session_id=agent._session_id or "",
-        # Prefer the snapshot taken on TURN_BEGIN — ``run_turn`` clears
-        # ``agent._current_turn_id`` in its finally block, so reading it
-        # here would always serialize ``null``.
-        turn_id=captured_turn_id or agent._current_turn_id,
-        cwd=str(cwd),
-        model=agent.llm.model,
-        final_text=final_text if status == "ok" else None,
-        error=error,
-        replay_path=replay_path,
-        usage=usage,
-        tool_calls=tool_calls_count,
-        finish_reason_missing=finish_reason_missing,
-        thinking=sent_thinking(agent.llm),
-        denials=[RunDenial(**d) for d in transport.denials],
-        warnings=warnings,
-        withheld=_withheld(agent),
-    )
-
-    # SessionEnd runs BEFORE the emit, not after it. The old order made a
-    # `SessionEnd` hook's exit-2 stderr — which the reference routes to the
-    # user — reach a headless user through no path at all: observers are
-    # detached well above, and `_emit` writes the run's entire output. Moving
-    # the dispatch up and carrying its notices on `warnings`, which is already
-    # serialized, is the whole route.
-    # ``other`` is upstream's own value for "none of the named causes", and a
-    # non-interactive run genuinely ends with none of them — `prompt_input_exit`
-    # means leaving an interactive prompt, which this surface has none of. Passed
-    # explicitly so the value reads as a decision rather than a default.
-    for notice in dispatch_plugin_session_end(
-        agent, agent._session_id or "", reason="other",
-    ):
-        result.warnings.append(notice)
-
-    _emit(result, output_format)
-    signals.result_code = exit_code
-    try:
-        agent.close()
-    except Exception:
-        pass
-    return exit_code
+        # A close that fails must not replace the run's exit code or error.
+        try:
+            agent.close()
+        except Exception:
+            pass
 
 
 def _classify_outcome(

@@ -91,6 +91,8 @@ thinking: string               # 思考深度（0.5.15）：minimal | low | medi
                                # | high、模型接受的其他档位，或 "off"
 replay: boolean                # 这次 run 启用 ReplayManager
 memory: boolean                # 默认 true；false 表示不用长期记忆（0.6.1）
+read_paths: [string]           # 仅 read-only 模式：文件工具可读的范围（0.6.4）；
+                               # 不写 = 不限制，[] = 全部禁止
 output:
   format: text | json
 ```
@@ -118,6 +120,26 @@ CLI flag 只在用户**显式**提供时才覆盖 spec 值，argparse 默认值�
 如果批处理步骤不能依赖之前的运行，请传 `--no-memory`，或在 spec 里写 `memory: false`（0.6.1）。flag 优先于 spec。这时运行既不读取也不保存记忆文件和会话摘要，prompt 里不提它们，也没有规则允许写入它们。
 
 它只关闭记忆。其他用户级配置（skill、插件、`mcp.json`、`permissions.json`、`~/.env`）仍然生效。它也不是沙箱：权限规则允许的 shell 命令仍能访问这些文件。`agentao -p` 没有这个 flag，请用 `agentao run --no-memory --prompt "..."`。
+
+#### 读取范围（`read_paths`）
+
+`read_paths` 限制内置文件工具（`read_file`、`list_directory`、`glob`、`search_file_content`）可以读取的范围，对主 agent 和子代理都生效（0.6.4）。适用于提问者只能看到磁盘上一部分内容的场景：
+
+```yaml
+permission_mode: read-only
+read_paths:
+  - wiki                       # 相对于 cwd
+  - raw
+  - ~/.agentao/skills/my-skill # skill 的参考文件由 read_file 读取
+```
+
+- 不写这个字段表示不限制。`[]` 表示全部禁止。空的 `read_paths:`（YAML null）或空白条目以退出码 `2` 失败。
+- 必须配合 `permission_mode: read-only`；其他模式以退出码 `2` 失败，因为 shell 命令可以绕过限制。
+- 按真实路径判断。指向范围外的符号链接会被拒绝。条目自身是符号链接时，放行它的目标。
+- 读取范围外的文件是工具错误，模型可以继续。列目录和搜索会略去范围外的内容，匹配数也不计入。搜索仍使用 `git grep` 或 `rg`。
+- 长期记忆会关闭，写了 `memory: true` 也一样。超出上下文容量的工具结果仍保存在 `.agentao/tool-outputs/`，但只有列出该目录，模型才能读回。其他运行的结果也保存在那里。
+
+它不是沙箱。它不限制 Agentao 自身加载的内容（`AGENTAO.md`、skill、配置），也不限制 MCP 工具：在设置了 `"trust": true` 的服务器上，声明自己只读的工具仍会执行。
 
 #### 交互策略（`interaction_policy`、`--interaction-policy`）
 

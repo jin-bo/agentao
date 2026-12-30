@@ -25,6 +25,7 @@ command, say — catch it; hosts that construct a session must not.
 from .factory import build_from_environment
 from .permission_loader import PermissionConfigError, load_permission_rules
 from .sessions import (
+    AmbiguousSessionId,
     delete_all_sessions,
     delete_session,
     format_session_time_local,
@@ -42,6 +43,7 @@ __all__ = [
     "load_session",
     "list_sessions",
     "delete_session",
+    "AmbiguousSessionId",
     "delete_all_sessions",
     "strip_system_reminders",
     "format_session_time_local",

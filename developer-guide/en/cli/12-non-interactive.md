@@ -91,6 +91,8 @@ thinking: string               # thinking depth (0.5.15): minimal | low | medium
                                # | high, another level the model takes, or "off"
 replay: boolean                # enable ReplayManager for this run
 memory: boolean                # default true; false = no long-term memory (0.6.1)
+read_paths: [string]           # read-only mode only: what the file tools can read
+                               # (0.6.4); omitted = no limit, [] = nothing
 output:
   format: text | json
 ```
@@ -118,6 +120,26 @@ A run uses [long-term memory](./6-memory) as an interactive session does. The me
 For a batch step that must not depend on earlier runs, pass `--no-memory` or set `memory: false` in the spec (0.6.1). The flag wins over the spec. The run then neither reads nor saves memory files or session summaries, the prompt does not mention them, and no rule allows a write to them.
 
 This turns off memory only. Your other user-level configuration (skills, plugins, `mcp.json`, `permissions.json`, `~/.env`) still applies. It is not a sandbox either: a shell command that the permission rules allow can still reach the files. `agentao -p` has no such flag; use `agentao run --no-memory --prompt "..."`.
+
+#### Read scope (`read_paths`)
+
+`read_paths` limits what the built-in file tools (`read_file`, `list_directory`, `glob`, `search_file_content`) can read, in the main agent and in sub-agents (0.6.4). Use it when the person who asks may see only a part of the disk:
+
+```yaml
+permission_mode: read-only
+read_paths:
+  - wiki                       # relative to cwd
+  - raw
+  - ~/.agentao/skills/my-skill # a skill's reference files are read with read_file
+```
+
+- Leave the field out for no limit. `[]` allows no reads. An empty `read_paths:` (YAML null) or a blank entry exits `2`.
+- It needs `permission_mode: read-only`; any other mode exits `2`, because a shell command could read past the limit.
+- The real path decides. A symlink that points outside the list is refused. An entry that is itself a symlink allows its target.
+- A read outside the list is a tool error, and the model can continue. Listings and searches leave out what is outside, also from the match count. Search still uses `git grep` or `rg`.
+- Long-term memory is off, also with `memory: true`. A tool result too large for the context is still saved under `.agentao/tool-outputs/`, but the model can read it back only if you list that directory. Other runs save their results there too.
+
+It is not a sandbox. It does not limit what Agentao itself loads (`AGENTAO.md`, skills, configuration), nor MCP tools: a tool that declares itself read-only, on a server with `"trust": true`, still runs.
 
 #### Interaction policy (`interaction_policy`, `--interaction-policy`)
 

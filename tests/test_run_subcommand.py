@@ -1623,6 +1623,70 @@ def test_an_exception_during_setup_after_a_signal_reports_the_interruption(
     assert json.loads(capsys.readouterr().out)["error"]["type"] == "interrupted"
 
 
+def test_a_result_that_cannot_be_written_still_closes_the_agent(
+    monkeypatch, stub_pipeline,
+):
+    """A closed stdout pipe after a finished turn left the agent open."""
+    captured, _ = stub_pipeline
+    _no_stdin(monkeypatch)
+    from agentao.cli import run
+
+    class _ClosedPipe(io.StringIO):
+        def write(self, text):
+            raise BrokenPipeError("reader is gone")
+
+    monkeypatch.setattr(sys, "stdout", _ClosedPipe())
+
+    with pytest.raises(BrokenPipeError):
+        run._execute_with_args(_build_args(prompt="hi", output_format="json"))
+
+    assert captured["chat_prompt"] == "hi"  # the turn ran; only the write failed
+    assert captured.get("closed") is True
+
+
+def test_a_turn_ended_by_keyboard_interrupt_still_closes_the_agent(
+    monkeypatch, stub_pipeline,
+):
+    captured, StubAgent = stub_pipeline
+    _no_stdin(monkeypatch)
+    from agentao.cli import run
+
+    def _chat(self, prompt, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(StubAgent, "chat", _chat)
+
+    with pytest.raises(KeyboardInterrupt):
+        run._execute_with_args(_build_args(prompt="hi", output_format="json"))
+
+    assert captured.get("closed") is True
+
+
+@pytest.mark.parametrize("write_fails", [False, True])
+def test_a_close_that_fails_does_not_hide_how_the_run_ended(
+    monkeypatch, stub_pipeline, write_fails,
+):
+    _, StubAgent = stub_pipeline
+    _no_stdin(monkeypatch)
+    from agentao.cli import run
+
+    def _close(self):
+        raise RuntimeError("close broke")
+
+    monkeypatch.setattr(StubAgent, "close", _close)
+    args = _build_args(prompt="hi", output_format="json")
+    if not write_fails:
+        assert run._execute_with_args(args) == run.EXIT_OK
+        return
+
+    def _emit(result, output_format):
+        raise BrokenPipeError("reader is gone")
+
+    monkeypatch.setattr(run, "_emit", _emit)
+    with pytest.raises(BrokenPipeError):
+        run._execute_with_args(args)
+
+
 def _plugin_load_breaks(monkeypatch, message="plugin loader broke", before=None):
     def _load(agent):
         if before is not None:
