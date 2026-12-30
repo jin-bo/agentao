@@ -681,6 +681,7 @@ class OpenAIResponsesAdapter:
         # A message can mix streamed parts and parts supplied only in full.
         # Each completed part fills its own gap, even within the same item.
         seen_text: set[tuple[int, int]] = set()
+        delivered: dict[int, list[str]] = {}
 
         def add_text(index: int, part_index: int, text: Any, *, delta: bool = False) -> None:
             if not isinstance(text, str) or not text:
@@ -689,10 +690,21 @@ class OpenAIResponsesAdapter:
             if not delta and key in seen_text:
                 return
             seen_text.add(key)
+            delivered.setdefault(index, []).append(text)
             acc.content_parts.append(text)
             if on_text_chunk:
                 on_text_chunk(text)
                 acc.progress_made = True
+
+        def close_message(index: int, item: Any) -> None:
+            parts = [getattr(part, "text", None) or getattr(part, "refusal", None)
+                     for part in getattr(item, "content", None) or []]
+            # Some servers renumber or split the same text in the finished item.
+            whole = "".join(t for t in parts if isinstance(t, str))
+            if index in delivered and whole == "".join(delivered[index]):
+                return
+            for part_index, text in enumerate(parts):
+                add_text(index, part_index, text)
 
         # Reasoning items by id, as the item events stated them.
         reasoning: Dict[str, Dict[str, Any]] = {}
@@ -710,6 +722,8 @@ class OpenAIResponsesAdapter:
                     # A refusal is the model's visible answer, not a failure.
                     add_text(event.output_index, event.content_index or 0, event.delta, delta=True)
                 elif kind in ("response.output_text.done", "response.refusal.done"):
+                    if not isinstance(getattr(event, "output_index", None), int):
+                        continue
                     text = event.text if kind == "response.output_text.done" else event.refusal
                     add_text(event.output_index, event.content_index or 0, text)
                 elif kind in (
@@ -737,7 +751,7 @@ class OpenAIResponsesAdapter:
                     if _is_function_call(event.item):
                         unfinished.pop(_output_index(event), None)
                     self._note_reasoning(reasoning, event.item)
-                    self._close_item(acc, event.output_index, event.item, add_text)
+                    self._close_item(acc, event.output_index, event.item, close_message)
                 elif kind in ("response.completed", "response.incomplete"):
                     # A call still open at completion may hold cut-off
                     # arguments; the terminal output restating it does not
@@ -760,7 +774,7 @@ class OpenAIResponsesAdapter:
                     # The terminal response names the model too, and some
                     # servers name it only here; it wins over ``created``.
                     acc.note_model(getattr(event.response, "model", None))
-                    self._finish(acc, event.response, add_text)
+                    self._finish(acc, event.response, close_message)
                 elif kind == "response.failed":
                     response = event.response
                     self._record_usage(acc, response)
@@ -832,7 +846,7 @@ class OpenAIResponsesAdapter:
         acc: _StreamAccumulator,
         index: int,
         item: Any,
-        add_text: Callable[[int, int, Any], None],
+        close_message: Callable[[int, Any], None],
     ) -> None:
         """Take what a *finished* item states over what the deltas built.
 
@@ -849,15 +863,13 @@ class OpenAIResponsesAdapter:
             if isinstance(item.arguments, str) and item.arguments:
                 call["arguments"] = item.arguments
         elif kind == "message":
-            for part_index, part in enumerate(getattr(item, "content", None) or []):
-                text = getattr(part, "text", None) or getattr(part, "refusal", None)
-                add_text(index, part_index, text)
+            close_message(index, item)
 
     def _finish(
         self,
         acc: _StreamAccumulator,
         response: Any,
-        add_text: Callable[[int, int, Any], None],
+        close_message: Callable[[int, Any], None],
     ) -> None:
         self._record_usage(acc, response)
         # Anything the item events did not deliver is in the terminal output.
@@ -866,7 +878,7 @@ class OpenAIResponsesAdapter:
         # (``ResponsesProtocolError``), so this fills only a gateway that
         # sends no item events for a call at all.
         for index, item in enumerate(getattr(response, "output", None) or []):
-            self._close_item(acc, index, item, add_text)
+            self._close_item(acc, index, item, close_message)
         details = getattr(response, "incomplete_details", None)
         reason = getattr(details, "reason", None)
         if getattr(response, "status", None) == "incomplete":

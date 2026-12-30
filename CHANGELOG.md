@@ -15,6 +15,8 @@ _Targeting 0.6.4. Add entries under the relevant heading as work lands._
 
 ### Fixed
 
+- The OpenAI Responses adapter now keeps text and refusals supplied only in a finished message, without repeating text when a server splits or renumbers streamed parts.
+
 ## [0.6.3] — 2026-12-26
 
 ### Fixed

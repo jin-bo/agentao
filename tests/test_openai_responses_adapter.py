@@ -351,6 +351,45 @@ def test_a_delta_for_one_part_does_not_hide_the_next_part(on_item_done):
     assert response.choices[0].message.content == "First. No."
 
 
+def test_the_finished_message_renumbers_the_only_streamed_part():
+    llm = _llm()
+    events = text_events(0, "Hello")
+    for event in events:
+        if "content_index" in event:
+            event["content_index"] = 1
+    attach(llm, Wire(stream_of(created(), events, completed([message_item("Hello")]))))
+
+    heard = []
+    response = llm.chat_stream(HELLO, on_text_chunk=heard.append)
+    assert heard == ["Hello"]
+    assert response.choices[0].message.content == "Hello"
+
+
+def test_the_finished_message_splits_text_already_streamed_as_one_part():
+    llm = _llm()
+    events = text_events(0, "First.", " Second.")
+    item = message_item("First.")
+    item["content"].extend(message_item(" Second.")["content"])
+    events[-1]["item"] = item
+    attach(llm, Wire(stream_of(created(), events, completed([item]))))
+
+    heard = []
+    response = llm.chat_stream(HELLO, on_text_chunk=heard.append)
+    assert heard == ["First.", " Second."]
+    assert response.choices[0].message.content == "First. Second."
+
+
+def test_text_done_without_an_output_index_leaves_the_text_to_the_finished_item():
+    llm = _llm()
+    done = next(e for e in text_events(0, "Hello") if e["type"] == "response.output_text.done")
+    attach(llm, Wire(stream_without("output_index", created(), done, completed([message_item("Hello")]))))
+
+    heard = []
+    response = llm.chat_stream(HELLO, on_text_chunk=heard.append)
+    assert heard == ["Hello"]
+    assert response.choices[0].message.content == "Hello"
+
+
 def test_a_whole_part_before_a_streamed_part_keeps_its_place():
     llm = _llm()
     item = message_item("First.")
