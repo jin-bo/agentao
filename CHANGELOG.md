@@ -21,6 +21,7 @@ _Targeting 0.6.5. Add entries under the relevant heading as work lands._
 - **One session file that is not UTF-8 no longer breaks the session list.** `/sessions list`, `/sessions resume`, `/sessions clone <id>` and `/export <id>` failed with `UnicodeDecodeError`. The file is now skipped, like other unreadable files.
 - **Resuming a session no longer loads another session's messages.** When two sessions were saved in the same clock tick (seen on Windows), the second file name is the first one plus `_1`. Loading the first then loaded the second, and the next save replaced the first session's file with the wrong conversation. A complete file name now wins over a longer one. The same goes for ids: `load_session("chat-1")` no longer loads `chat-10`.
 - **`/sessions delete all` asks about every file it deletes.** The question counted only the sessions in the list, but unreadable files were deleted too. When only unreadable files were left, the command said that there was nothing to delete. The question and the result now count the same files.
+- **`agentao run` closes the agent when the result cannot be written.** When stdout was closed (for example, a pipe whose reader had exited), the run ended without `agent.close()`, so MCP connections, the replay file and `agentao.log` stayed open. This matters most to a host that runs the command in its own process. The same applies when `chat()` ends with a `KeyboardInterrupt`. The exception still reaches the caller.
 
 ## [0.6.4] — 2026-12-28
 
