@@ -83,7 +83,15 @@ _DIFF_TOOLS: frozenset[str] = frozenset({"replace", "write_file"})
 _PROGRESS_DELAY    = 0.5   # seconds before first elapsed update
 _PROGRESS_INTERVAL = 0.3   # seconds between updates
 
-_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[mKHJABCDEF]")
+# Whole escape sequences: a string (OSC, DCS, …: a title, a clipboard write)
+# up to its terminator, a CSI sequence, and the short ones such as ``ESC c``.
+# Removed before ``sanitize_terminal_text``, which takes only the ``ESC`` and
+# would leave ``]0;title`` in the text.
+_ANSI_RE = re.compile(
+    r"\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)"
+    r"|\x1b\[[0-?]*[ -/]*[@-~]"
+    r"|\x1b[ -/]*[0-~]"
+)
 
 # The label a sub-agent's tool row arrives with, ``[name n/max] tool``
 # (``AgentToolWrapper._make_forwarder``). Anchored on both ends: a tool name
@@ -352,7 +360,7 @@ class _OutputBuffer:
     def render(self) -> tuple[str, int]:
         """Return (visible_text, hidden_line_count) with tail-biased truncation.
 
-        - ANSI codes stripped for clean display
+        - Escape sequences and other control characters removed
         - Trailing blank lines removed
         - Last _MAX_DISPLAY_LINES lines kept; earlier lines folded
         - visible_text capped at _MAX_DISPLAY_CHARS chars
@@ -361,7 +369,7 @@ class _OutputBuffer:
         if self._current:
             all_lines.append(self._current)
         # Strip ANSI, consolidate warnings, then drop trailing blank lines
-        clean = [_strip_ansi(ln) for ln in all_lines]
+        clean = [sanitize_terminal_text(_strip_ansi(ln)) for ln in all_lines]
         clean = _consolidate_warnings(clean)
         while clean and not clean[-1].strip():
             clean.pop()

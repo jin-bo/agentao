@@ -8,8 +8,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from rich.text import Text
+
 from ...permissions import PermissionMode
-from .._globals import console
+from .._globals import console, plain_text
 from ..plan_mode import enter_plan_mode, in_plan_mode, leave_plan_mode
 
 if TYPE_CHECKING:
@@ -34,7 +36,9 @@ def handle_todos_command(cli: AgentaoCLI, args: str = "") -> None:
         status = todo["status"]
         icon = _icons.get(status, "○")
         color = _colors.get(status, "white")
-        console.print(f"  [{color}]{icon}[/{color}] {todo['content']} [dim]{status}[/dim]")
+        console.print(Text.assemble(
+            "  ", (icon, color), " ", plain_text(todo["content"]), " ", (str(status), "dim"),
+        ))
     console.print()
 
 

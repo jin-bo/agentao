@@ -4,7 +4,10 @@ import logging
 from pathlib import Path
 
 from rich.console import Console
+from rich.text import Text
 from rich.theme import Theme
+
+from ..security.terminal_text import sanitize_terminal_text
 
 # Custom theme for the CLI
 custom_theme = Theme({
@@ -16,6 +19,25 @@ custom_theme = Theme({
 
 console = Console(theme=custom_theme)
 logger = logging.getLogger("agentao.cli")
+
+
+def inert(value: object) -> str:
+    """Text from outside agentao, safe to send to the terminal.
+
+    Drops control characters, and replaces half of a surrogate pair (an emoji
+    cut in two), which the terminal cannot encode. Rich markup is still live
+    in the result: print it through :func:`plain_text`, or escape it.
+    """
+    return sanitize_terminal_text(str(value)).encode("utf-8", "replace").decode("utf-8")
+
+
+def plain_text(value: object, style: str = "") -> Text:
+    """*value* to print as it is: no terminal control, no Rich markup.
+
+    For text that agentao did not write, error messages included. In an
+    f-string, ``[/x]`` in such text raises ``MarkupError`` instead of printing.
+    """
+    return Text(inert(value), style=style)
 
 # Plugin inline dirs set from --plugin-dir in entrypoint(), consumed by
 # AgentaoCLI and run_print_mode to wire plugins into sessions.

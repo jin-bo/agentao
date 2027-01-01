@@ -18,10 +18,11 @@ from rich.markdown import Markdown
 from rich.markup import escape as markup_escape
 
 from ..capabilities.process import build_child_env, kill_process_tree
-from ._globals import console, split_subcommand
+from ._globals import console, inert, plain_text, split_subcommand
+from .plain_stream import PlainStream
 from .plan_mode import in_plan_mode
 from .session import checkpoint_session
-from .transport import end_thinking
+from .transport import close_stream, end_thinking
 
 if TYPE_CHECKING:
     from .app import AgentaoCLI
@@ -442,6 +443,9 @@ def run_loop(cli: "AgentaoCLI") -> None:
 
             if input_text.startswith('/'):
                 parts = input_text[1:].split(maxsplit=1)
+                if not parts:
+                    console.print("\nType a command after the slash, or [cyan]/help[/cyan] for the list.\n")
+                    continue
                 command = parts[0].lower()
                 args = parts[1] if len(parts) > 1 else ""
 
@@ -451,7 +455,7 @@ def run_loop(cli: "AgentaoCLI") -> None:
 
                 handler = commands.get(command)
                 if handler is None:
-                    console.print(f"\n[error]Unknown command: /{command}[/error]")
+                    console.print(plain_text(f"\nUnknown command: /{command}", "error"))
                     console.print("Type [cyan]/help[/cyan] for available commands.\n")
                     continue
 
@@ -486,7 +490,7 @@ def run_loop(cli: "AgentaoCLI") -> None:
             cause = e.__cause__
             if cause:
                 error_msg += f"\n  Caused by: {type(cause).__name__}: {cause}"
-            console.print(f"\n[error]Error: {error_msg}[/error]")
+            console.print(plain_text(f"\nError: {error_msg}", "error"))
             console.print("[dim]See agentao.log for full traceback.[/dim]\n")
             cli.agent.llm.logger.error(f"Unhandled error in chat loop:\n{traceback.format_exc()}")
             continue
@@ -663,10 +667,11 @@ def _print_final_response(cli: "AgentaoCLI", response) -> None:
     Markdown mode renders only this text (the stream is not shown live), so
     for a Ctrl+C it first renders what the model had said before the
     interrupt — ``runtime/turn.py`` keeps that text in history, and without
-    this the user would never see it. Plain mode already streamed it.
+    this the user would never see it. Plain mode already streamed it, and
+    passes only what is not on screen yet.
     """
     if not cli.markdown_mode:
-        console.print(response)
+        console.print(plain_text(response))
         return
     if _was_interrupted(response):
         from ..runtime.turn import interrupted_partial
@@ -675,8 +680,8 @@ def _print_final_response(cli: "AgentaoCLI", response) -> None:
         last = messages[-1] if isinstance(messages, list) and messages else None
         partial = interrupted_partial(last.get("content")) if isinstance(last, dict) else None
         if partial:
-            console.print(Markdown(partial))
-    console.print(Markdown(response))
+            console.print(Markdown(inert(partial)))
+    console.print(Markdown(inert(response)))
 
 
 def _staged_images_payload(cli: "AgentaoCLI"):
@@ -716,6 +721,7 @@ def _run_agent_turn(
     ``chat()`` or at an ACP request after it.
     """
     console.rule("[bold green]Assistant[/bold green]", style="green")
+    cli._plain_stream = PlainStream()
     cli.current_status = console.status("[bold yellow]Thinking…", spinner="dots")
     cli.current_status.start()
     try:
@@ -728,10 +734,8 @@ def _run_agent_turn(
             cli._cached_ctx_pct = stats.get("usage_percent", 0.0)
         except Exception:
             pass
-    except Exception:
-        cli._streaming_started = False
-        raise
     finally:
+        close_stream(cli, restart_status=False)
         end_thinking(cli, restart_status=False)
         if cli.current_status:
             cli.current_status.stop()
@@ -739,13 +743,10 @@ def _run_agent_turn(
         # A failed or interrupted turn still has the prompt in history.
         checkpoint_session(cli)
 
-    if cli._streaming_started:
-        sys.stdout.write("\n")
-        sys.stdout.flush()
-        cli._streaming_started = False
-    else:
+    unseen = response if cli.markdown_mode else cli._plain_stream.rest_of(response)
+    if unseen:
         console.print()
-        _print_final_response(cli, response)
+        _print_final_response(cli, unseen)
 
     interrupted = cli._flush_acp_inbox()
     _report_memory_problems(cli)

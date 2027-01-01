@@ -35,6 +35,7 @@ from ..embedding import build_from_environment
 from ..embedding.factory import resolve_provider_name
 from ..transport import AgentEvent
 from ._globals import console
+from .plain_stream import PlainStream
 from ._utils import _SlashCompleter
 
 if TYPE_CHECKING:
@@ -428,7 +429,7 @@ class AgentaoCLI:
         self._pre_grant_mode = None
         self.readonly_mode = False
         self._cached_ctx_pct: float = 0.0
-        self._streaming_started: bool = False
+        self._plain_stream = PlainStream()
         # A stretch of streamed reasoning is open (``cli/transport.py``).
         self._thinking_open: bool = False
         # Markdown mode: this LLM call's text, rendered if a tool call follows.

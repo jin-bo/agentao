@@ -23,7 +23,7 @@ from ...llm.thinking import (
     set_thinking,
     writable_extra_body,
 )
-from .._globals import console
+from .._globals import console, plain_text
 
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
@@ -184,7 +184,7 @@ def handle_model_command(cli: AgentaoCLI, args: str) -> None:
             with console.status("[dim]Fetching available models…[/dim]"):
                 available = cli.agent.list_available_models()
         except RuntimeError as e:
-            console.print(f"[error]Failed to list models: {e}[/error]\n")
+            console.print(plain_text(f"Failed to list models: {e}\n", "error"))
             return
 
         console.print("[info]Available Models:[/info]\n")

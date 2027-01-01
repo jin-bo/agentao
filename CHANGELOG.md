@@ -20,6 +20,9 @@ _Targeting 0.6.5. Add entries under the relevant heading as work lands._
 
 ### Fixed
 
+- **An error message that contains `[/…]` no longer ends the CLI.** Rich read it as markup, so the error handler itself raised. Typing `/[/x]` was enough. `/` alone now prints a hint.
+- **Shell output, answers and ACP server text can no longer control the terminal.** Shell output kept `ESC c` (reset) and OSC sequences (title, clipboard). With Markdown off, model text was printed as it came. `/acp status` and `/acp logs` printed a server's stderr the same way.
+- **With Markdown off, the end of a turn is shown correctly.** An interrupt notice, or an answer that a Stop hook rewrote, was not shown once any text had streamed. Hook notices and tool headers now start on their own line, and the spinner comes back while a tool runs.
 - **An ACP approval no longer grants more than it says.** When a server offered only `allow_always`, `1` printed "Approved (once)" and sent the permanent grant. When no option matched, the CLI sent an id that the server had never offered.
 - **An answer to an old ACP request no longer reaches a restarted server.** The new process numbers its requests from the start again, so the old answer could approve a different request.
 - **`Esc` works in the single-key menus on macOS and Linux.** The CLI waited for another character after `Esc` and then lost both keys. This affected tool confirmations, ACP approvals, the iteration-limit menu, and the `/goal`, `/replay`, `/sessions delete all` and `/crystallize` questions.

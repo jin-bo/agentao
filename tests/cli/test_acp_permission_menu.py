@@ -256,7 +256,7 @@ def test_ctrl_c_between_goal_turns_pauses_the_goal(mgr, screen, monkeypatch, tmp
         monkeypatch.setattr(input_loop, name, lambda *a, **k: None)
     request(mgr, [ONCE])
     press(monkeypatch, KeyboardInterrupt)
-    cli = MagicMock(_acp_manager=mgr, markdown_mode=False, _streaming_started=False,
+    cli = MagicMock(_acp_manager=mgr, markdown_mode=False,
                     _staged_images=[{"data": "x", "mimeType": "image/png"}])
     cli.agent.working_directory = tmp_path
     cli._flush_acp_inbox = lambda: acp_inbox.flush_acp_inbox(cli)
@@ -358,3 +358,43 @@ def test_an_answer_does_not_reach_a_restarted_server(mgr):
     assert handle.state is ServerState.WAITING_FOR_USER
     assert mgr.answer_permission("srv", new.request_id, "a1") is True
     assert sent(mgr) == [selected("a1")]
+
+
+# ── /acp status and /acp logs ────────────────────────────────────────────────
+
+
+def test_status_and_logs_print_server_text_as_it_is(mgr, screen, monkeypatch):
+    bad = "x [/y] \x1b]52;c;AA\x07 \ud83d"
+    i = request(mgr, [ONCE])
+    i.prompt = bad + "\nsecond line"
+    handle = MagicMock()
+    handle.get_stderr_tail.return_value = [bad]
+    handle.info.last_error = bad
+    handle.info.last_activity = None
+    mgr._handles["srv"] = handle
+    monkeypatch.setattr(acp, "_ensure_acp_manager", lambda cli: mgr)
+    monkeypatch.setattr(mgr, "get_status", lambda: [])
+    monkeypatch.setattr(mgr, "get_server_logs", lambda name, n: [bad])
+    acp._acp_status(None, "srv")
+    acp._acp_logs(None, "srv")
+    out = screen.getvalue()
+    assert f"[{i.request_id}] permission: x [/y]" in out
+    assert out.count("[/y]") == 4
+    assert "\x1b" not in out and "\x07" not in out
+
+
+def test_logs_drop_whole_color_codes(mgr, screen, monkeypatch):
+    """Removing only the ``ESC`` would leave ``[31m`` in every colored line."""
+    line = "\x1b[1;31mERROR\x1b[0m boom"
+    handle = MagicMock()
+    handle.get_stderr_tail.return_value = [line]
+    handle.info.last_error = None
+    handle.info.last_activity = None
+    mgr._handles["srv"] = handle
+    monkeypatch.setattr(acp, "_ensure_acp_manager", lambda cli: mgr)
+    monkeypatch.setattr(mgr, "get_status", lambda: [])
+    monkeypatch.setattr(mgr, "get_server_logs", lambda name, n: [line])
+    acp._acp_status(None, "srv")
+    acp._acp_logs(None, "srv")
+    out = screen.getvalue()
+    assert out.count("  ERROR boom") == 2 and "31m" not in out
