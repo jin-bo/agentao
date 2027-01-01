@@ -15,11 +15,14 @@ _Targeting 0.6.5. Add entries under the relevant heading as work lands._
 
 ### Changed
 
+- **Full access from a tool confirmation needs a second key.** After `2`, the CLI says what the grant covers and how to end it. `y` grants it, `Esc` rejects the call, and any other key goes back to the menu.
+- **The confirmation for `replace` shows a diff** of all lines in place of `old_text` and `new_text`.
 - **The ACP permission menu lists only the options the server offered.** Each line starts with what the option does, and the request is shown in full. `Esc` and `Ctrl+C` never choose a permanent option; without a one-time rejection, `Esc` cancels the request.
 - **`delete_session()` raises `AmbiguousSessionId` when the id matches more than one session.** It is a `ValueError`, exported from `agentao.embedding`. A host that passes full ids sees no change, unless one session's id is also the file name of another session. An empty id now deletes nothing and returns `False`. When a file cannot be removed, it tries the session's other files and then raises the `OSError`; for a UUID it used to ignore the error.
 
 ### Fixed
 
+- **A diff no longer takes a changed line for a file header.** Deleting `-- old` or adding `++ new` was drawn as a header and left out of `+N −M`.
 - **An error message that contains `[/…]` no longer ends the CLI.** Rich read it as markup, so the error handler itself raised. Typing `/[/x]` was enough. `/` alone now prints a hint.
 - **Shell output, answers and ACP server text can no longer control the terminal.** Shell output kept `ESC c` (reset) and OSC sequences (title, clipboard). With Markdown off, model text was printed as it came. `/acp status` and `/acp logs` printed a server's stderr the same way.
 - **With Markdown off, the end of a turn is shown correctly.** An interrupt notice, or an answer that a Stop hook rewrote, was not shown once any text had streamed. Hook notices and tool headers now start on their own line, and the spinner comes back while a tool runs.

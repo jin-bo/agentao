@@ -198,7 +198,7 @@ def _press_2(cli) -> None:
     """Press "2" through the real prompt in ``cli/transport.py``."""
     from agentao.cli.transport import confirm_tool_execution
 
-    with patch("agentao.cli.transport.read_key", return_value="2"):
+    with patch("agentao.cli.transport.read_key", side_effect=["2", "y"]):
         assert confirm_tool_execution(cli, "write_file", "d", {"file_path": "x"}) is True
 
 

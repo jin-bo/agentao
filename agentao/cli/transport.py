@@ -238,6 +238,56 @@ def emit_event(cli: AgentaoCLI, event: AgentEvent) -> None:
         pass  # never let a UI error crash the runtime
 
 
+def _print_proposed_replace(tool_name: str, tool_args: dict) -> tuple[str, ...]:
+    """Show a ``replace`` call as a diff. Return the arguments the diff covers.
+
+    A sub-agent's call arrives as ``[name] replace``.
+    """
+    from .display import _render_proposed_replace
+
+    old, new = tool_args.get("old_text"), tool_args.get("new_text")
+    if tool_name.split(" ")[-1] != "replace" or not (isinstance(old, str) and isinstance(new, str)):
+        return ()
+    # A proposal: the tool also matches text that differs in whitespace or in
+    # Unicode form, so the result can differ from these lines.
+    where = "all matches" if tool_args.get("replace_all") else "first match"
+    console.print(f"  • Proposed replacement ({where}):")
+    if not _render_proposed_replace(console, old, new):
+        return ()
+    return ("old_text", "new_text")
+
+
+def _print_confirmation_menu(offer_session_grant: bool) -> None:
+    console.print("\n[bold]Choose an option:[/bold]")
+    if offer_session_grant:
+        console.print(" [green]1[/green]. Yes")
+        console.print(" [green]2[/green]. Yes, allow all tools during this session")
+        console.print(" [red]3[/red]. No")
+        console.print("\n[dim]Press 1, 2, or 3 (single key, no Enter needed) · Esc to cancel[/dim]", end=" ")
+    else:
+        console.print(" [green]1[/green]. Yes, this call only")
+        console.print(" [red]3[/red]. No")
+        console.print("\n[dim]Press 1 or 3 (single key, no Enter needed) · Esc to cancel[/dim]", end=" ")
+
+
+def _confirm_session_grant(cli: AgentaoCLI) -> str:
+    """Say what "2" grants and how it ends; return the next key."""
+    from ..permissions import PermissionMode
+
+    # ``/mode`` alone only shows the mode, so name the one to go back to.
+    before = getattr(cli, "_pre_grant_mode", None) or cli.current_mode
+    if before not in (PermissionMode.READ_ONLY, PermissionMode.WORKSPACE_WRITE):
+        before = PermissionMode.WORKSPACE_WRITE
+    console.print("\n\n[bold yellow]Give full access for this session?[/bold yellow]")
+    console.print("Tools that normally ask will run without asking. Mandatory checks still apply.")
+    console.print(f"End it with /mode {before.value}.")
+    console.print(
+        "\n [green]y[/green]  Allow this call and grant it    "
+        "[red]Esc[/red]  Reject this call    [dim]other keys  Back[/dim]", end=" ",
+    )
+    return read_key()
+
+
 def confirm_tool_execution(cli: AgentaoCLI, tool_name: str, tool_description: str, tool_args: dict) -> bool:
     """Prompt user to confirm tool execution with menu options."""
     from ..permissions import PermissionMode
@@ -278,19 +328,12 @@ def confirm_tool_execution(cli: AgentaoCLI, tool_name: str, tool_description: st
         # ``_display``. Arguments are printed in full rather than shortened:
         # a truncated rendering would reintroduce the same defect from the
         # other side (bytes executed that were never displayed).
+        shown_as_diff = _print_proposed_replace(tool_name, tool_args)
         for key, value in tool_args.items():
-            console.print(f"  • {_display(key)}: {_display(value)}")
+            if key not in shown_as_diff:
+                console.print(f"  • {_display(key)}: {_display(value)}")
 
-        console.print("\n[bold]Choose an option:[/bold]")
-        if offer_session_grant:
-            console.print(" [green]1[/green]. Yes")
-            console.print(" [green]2[/green]. Yes, allow all tools during this session")
-            console.print(" [red]3[/red]. No")
-            console.print("\n[dim]Press 1, 2, or 3 (single key, no Enter needed) · Esc to cancel[/dim]", end=" ")
-        else:
-            console.print(" [green]1[/green]. Yes, this call only")
-            console.print(" [red]3[/red]. No")
-            console.print("\n[dim]Press 1 or 3 (single key, no Enter needed) · Esc to cancel[/dim]", end=" ")
+        _print_confirmation_menu(offer_session_grant)
 
         while True:
             try:
@@ -300,6 +343,16 @@ def confirm_tool_execution(cli: AgentaoCLI, tool_name: str, tool_description: st
                     console.print("\n[green]✓ Executing tool[/green]")
                     return True
                 elif key == "2" and offer_session_grant:
+                    answer = _confirm_session_grant(cli)
+                    if answer == ESC:
+                        console.print("\n[red]✗ Cancelled[/red]")
+                        return False
+                    if answer not in ("y", "Y"):
+                        # Not a rejection: the model would be told of a
+                        # decision that the user did not make.
+                        console.print()
+                        _print_confirmation_menu(offer_session_grant)
+                        continue
                     from ..permissions import PermissionMode
                     from ..runtime.permission_mode import apply_permission_mode
                     if getattr(cli, "_pre_grant_mode", None) is None:
