@@ -225,11 +225,26 @@ def dispatch_plugin_session_end(
     return fire_session_end(agent, session_id, reason=reason)
 
 
+def refresh_ctx_pct(cli: AgentaoCLI) -> None:
+    """Set the toolbar's context usage; ``None`` when it cannot be estimated.
+
+    Called where the history or the window changes, not by the toolbar, which
+    is drawn every second.
+    """
+    try:
+        stats = cli.agent.context_manager.get_usage_stats(cli.agent.messages)
+        cli._cached_ctx_pct = float(stats["usage_percent"])
+    except Exception:
+        cli._cached_ctx_pct = None
+
+
 def _dispatch_session_start_hooks(cli: AgentaoCLI, *, source: str = "startup") -> None:
     for notice in dispatch_plugin_session_start(
         cli.agent, cli.current_session_id, source=source,
     ):
         print_hook_notice(notice)
+    # After the hooks: their context is part of the history now.
+    refresh_ctx_pct(cli)
 
 
 def _dispatch_session_end_hooks(cli: AgentaoCLI, *, reason: str = "other") -> None:

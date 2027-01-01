@@ -14,7 +14,7 @@ from rich.markup import escape
 
 from ...permissions import PermissionMode
 from .._globals import console, split_subcommand
-from ..plan_mode import in_plan_mode
+from ..plan_mode import active_mode, in_plan_mode, mode_to_restore
 
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
@@ -57,7 +57,12 @@ def handle_mode_command(cli: AgentaoCLI, args: str) -> None:
     valid = {m.value: m for m in PermissionMode if m != PermissionMode.PLAN}
 
     if args == "":
-        console.print(f"\n[info]Permission mode:[/info] {cli.current_mode.value}\n")
+        mode = active_mode(cli)
+        back = (
+            f"  [dim](/plan leaves it and restores {mode_to_restore(cli).value})[/dim]"
+            if mode is PermissionMode.PLAN else ""
+        )
+        console.print(f"\n[info]Permission mode:[/info] {mode.value}{back}\n")
         return
 
     if args not in valid:

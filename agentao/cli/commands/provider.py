@@ -24,6 +24,7 @@ from ...llm.thinking import (
     writable_extra_body,
 )
 from .._globals import console, plain_text
+from ..session import refresh_ctx_pct
 
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
@@ -98,6 +99,7 @@ def handle_provider_command(cli: AgentaoCLI, args: str) -> None:
             api_format=target_format,
         )
         cli.current_provider = args
+        refresh_ctx_pct(cli)
 
         current_model = cli.agent.get_current_model()
         console.print(f"\n[success]Switched to provider: {args}[/success]")
@@ -216,6 +218,7 @@ def handle_model_command(cli: AgentaoCLI, args: str) -> None:
 
     else:
         result = cli.agent.set_model(args)
+        refresh_ctx_pct(cli)
         console.print(f"\n[success]{result}[/success]\n")
 
 
