@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-import readchar
 from rich.markup import escape as markup_escape
 
 from ..security.terminal_text import sanitize_terminal_text
 from ..transport import AgentEvent, EventType
 from ..transport import confirmation as _confirmation
 from ._globals import console
+from ._keys import ESC, read_key
 from .plan_mode import in_plan_mode
 
 if TYPE_CHECKING:
@@ -284,7 +284,7 @@ def confirm_tool_execution(cli: AgentaoCLI, tool_name: str, tool_description: st
 
         while True:
             try:
-                key = readchar.readkey()
+                key = read_key()
 
                 if key == "1":
                     console.print("\n[green]✓ Executing tool[/green]")
@@ -311,13 +311,7 @@ def confirm_tool_execution(cli: AgentaoCLI, tool_name: str, tool_description: st
                     cli.readonly_mode = False
                     console.print("\n[green]✓ Executing tool (full-access mode enabled for this session)[/green]")
                     return True
-                elif key == "3":
-                    console.print("\n[red]✗ Cancelled[/red]")
-                    return False
-                elif key == readchar.key.ESC:
-                    console.print("\n[red]✗ Cancelled[/red]")
-                    return False
-                elif key == readchar.key.CTRL_C:
+                elif key in ("3", ESC):
                     console.print("\n[red]✗ Cancelled[/red]")
                     return False
                 else:
@@ -415,11 +409,11 @@ def on_max_iterations(cli: AgentaoCLI, max_iterations: int, pending_tools: list)
 
         while True:
             try:
-                key = readchar.readkey()
+                key = read_key()
                 if key == "1":
                     console.print("\n[green]✓ 继续执行[/green]")
                     return {"action": "continue"}
-                elif key == "2" or key in (readchar.key.ESC, readchar.key.CTRL_C):
+                elif key in ("2", ESC):
                     console.print("\n[red]✗ 停止[/red]")
                     return {"action": "stop"}
                 elif key == "3":

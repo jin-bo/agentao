@@ -11,12 +11,20 @@ _Targeting 0.6.5. Add entries under the relevant heading as work lands._
 
 ### Added
 
+- **`ACPManager.answer_permission(name, request_id, option_id)`** answers an ACP permission request with exactly the option given, or with `cancelled` when `option_id` is `None`. It never falls back: an id that does not name exactly one offered option raises `ValueError`, and nothing is sent. `approve_interaction()` and `reject_interaction()` keep their fallback, and their docstrings now describe it.
+
 ### Changed
 
+- **The ACP permission menu lists only the options the server offered.** Each line starts with what the option does, and the request is shown in full. `Esc` and `Ctrl+C` never choose a permanent option; without a one-time rejection, `Esc` cancels the request.
 - **`delete_session()` raises `AmbiguousSessionId` when the id matches more than one session.** It is a `ValueError`, exported from `agentao.embedding`. A host that passes full ids sees no change, unless one session's id is also the file name of another session. An empty id now deletes nothing and returns `False`. When a file cannot be removed, it tries the session's other files and then raises the `OSError`; for a UUID it used to ignore the error.
 
 ### Fixed
 
+- **An ACP approval no longer grants more than it says.** When a server offered only `allow_always`, `1` printed "Approved (once)" and sent the permanent grant. When no option matched, the CLI sent an id that the server had never offered.
+- **An answer to an old ACP request no longer reaches a restarted server.** The new process numbers its requests from the start again, so the old answer could approve a different request.
+- **`Esc` works in the single-key menus on macOS and Linux.** The CLI waited for another character after `Esc` and then lost both keys. This affected tool confirmations, ACP approvals, the iteration-limit menu, and the `/goal`, `/replay`, `/sessions delete all` and `/crystallize` questions.
+- **On Windows, a key typed before a single-key menu appears no longer answers it.** A `1` typed while the agent was running could approve the next tool call.
+- **An ACP input request is shown as plain text.** A question that contained `[/x]` raised an error and could not be answered, and markup could hide text.
 - **`/sessions delete <id>` no longer deletes more than one session.** A short prefix such as `a` deleted every session whose id starts with it, and a timestamp prefix deleted any one of the files it matched. Now a prefix that matches more than one session deletes nothing, and the command lists the matching ids. A session id, or a prefix of one, still deletes all of that session's saved files. A timestamp deletes only the files it matches.
 - **One session file that is not UTF-8 no longer breaks the session list.** `/sessions list`, `/sessions resume`, `/sessions clone <id>` and `/export <id>` failed with `UnicodeDecodeError`. The file is now skipped, like other unreadable files.
 - **Resuming a session no longer loads another session's messages.** When two sessions were saved in the same clock tick (seen on Windows), the second file name is the first one plus `_1`. Loading the first then loaded the second, and the next save replaced the first session's file with the wrong conversation. A complete file name now wins over a longer one. The same goes for ids: `load_session("chat-1")` no longer loads `chat-10`.

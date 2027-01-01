@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-import readchar
 from rich.text import Text
 
 from ...security.terminal_text import sanitize_terminal_text
 from .._globals import console, split_subcommand, unknown_subcommand
+from .._keys import read_key
 from ..plan_mode import in_plan_mode
 
 if TYPE_CHECKING:
@@ -172,7 +172,7 @@ def handle_sessions_command(cli: AgentaoCLI, args: str) -> None:
                 console.print("\n[warning]No saved sessions to delete.[/warning]\n")
                 return
             console.print(f"\n[warning]Delete all {len(files)} saved session file(s)? Press 1 to confirm, any other key to cancel.[/warning]")
-            key = readchar.readkey()
+            key = read_key()
             if key == "1":
                 count = delete_all_sessions(project_root=project_root)
                 console.print(f"\n[success]Deleted {count} session file(s).[/success]\n")

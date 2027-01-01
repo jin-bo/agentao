@@ -711,6 +711,9 @@ def _run_agent_turn(
     an interrupted turn included, so an error while the answer is printed
     cannot send them again. ``/goal`` leaves it off: it keeps them after an
     interrupt, for ``/goal resume``.
+
+    Returns the interrupt sentinel when the user pressed Ctrl+C, during
+    ``chat()`` or at an ACP request after it.
     """
     console.rule("[bold green]Assistant[/bold green]", style="green")
     cli.current_status = console.status("[bold yellow]Thinking…", spinner="dots")
@@ -744,9 +747,16 @@ def _run_agent_turn(
         console.print()
         _print_final_response(cli, response)
 
-    cli._flush_acp_inbox()
+    interrupted = cli._flush_acp_inbox()
     _report_memory_problems(cli)
     _report_tool_exclusions(cli)
+    if interrupted is True:
+        # Ctrl+C at an ACP request: a goal pauses, a background wake stops.
+        # Returned, not raised: the turn itself is over, so its caller still
+        # has to count it, and its images must not be sent again.
+        if images and not _was_interrupted(response):
+            cli._staged_images = []
+        return _INTERRUPT_SENTINEL
     return response
 
 
@@ -1031,7 +1041,8 @@ def run_goal_continuation(cli: "AgentaoCLI", goal, *, _run_turn=None) -> None:
         else:
             cli.agent.remove_tool("update_goal")
 
-    if interrupted:
+    # An interrupted turn may have completed or blocked the goal: say that.
+    if interrupted and goal.status is GoalStatus.PAUSED:
         console.print(
             "\n[warning]Goal paused. Resume with /goal resume.[/warning]\n"
         )

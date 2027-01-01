@@ -527,6 +527,7 @@ In unattended environments (CI / workers / cron / queue consumers), this same ob
 | `send_prompt(name, text, timeout=?, interactive=True, cwd=?, mcp_servers=?, interaction_policy=?)` | `-> dict` (the `session/prompt` result) | Turn on a long-lived session. Fail-fast: raises `SERVER_BUSY` if a turn is active (public) |
 | `prompt_once(name, prompt, cwd=?, mcp_servers=?, timeout=?, interactive=False, stop_process=True)` | `-> PromptResult` | Fail-fast one-shot, cleans up (public) |
 | `send_prompt_nonblocking` / `finish_prompt_nonblocking` / `cancel_prompt_nonblocking` | | Lower-level async variants (**internal / unstable** — not part of the embedding contract) |
+| `answer_permission(name, request_id, option_id)` | `-> bool` | Answer a pending permission request with one option it offered, or with `cancelled` when `option_id` is `None`. Raises `ValueError` for an id that does not name exactly one offered option; returns `False` when the request is no longer pending, or when its server process was stopped or restarted |
 | `stop_all()` | | Shut down all subprocesses |
 | `get_status()` | `-> list[ServerStatus]` | Typed headless snapshot (Week 1 frozen + Week 2 additive fields) |
 | `readiness(name)` | `-> Literal["ready","busy","failed","not_ready"]` | Typed classification of state × active-turn (Week 2) |

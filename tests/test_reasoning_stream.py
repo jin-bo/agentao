@@ -480,7 +480,7 @@ def test_a_confirmation_prompt_closes_the_stretch(cli, screen, monkeypatch):
     from agentao.cli import transport
 
     transport.emit_event(cli, _event(EventType.THINKING, text="weigh it"))
-    monkeypatch.setattr(transport.readchar, "readkey", lambda: "1")
+    monkeypatch.setattr(transport, "read_key", lambda: "1")
     transport.confirm_tool_execution(cli, "write_file", "write", {})
     assert cli._thinking_open is False
     assert screen.getvalue().index("weigh it") < screen.getvalue().index("Tool Confirmation")

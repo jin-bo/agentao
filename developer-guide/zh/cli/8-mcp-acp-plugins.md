@@ -356,12 +356,27 @@ Pending interactions: 1
 
 服务器可以请你批准它的某次工具调用，也可以向你要一段自由文本（[`_agentao.cn/ask_user`](/zh/appendix/c-acp-messages#c-11-agentao-cn-ask-user-⇠-请求-扩展) 扩展）。请求会成为一条**待处理交互**，CLI 内联地问你：`/acp send` 期间当场问，其他时候在下一个空闲点问。
 
-权限请求会显示工具、类型和最多六个参数。按一个键作答：
+权限请求会显示工具、类型，以及全部参数和文本。菜单只列出服务器提供的选项：
 
 ```text
- 1. Approve once  2. Approve all  3. Reject once  4. Reject all
- Press 1-4 · Esc to reject
+  1  Allow this call — Yes
+  2  Allow all future calls, as the server decides — Always allow
+  3  Reject this call — No
+
+Esc  Reject this call
 ```
+
+前半句说明该选项的效果，破折号后面是服务器给它取的名称。
+
+| 按键 | 回答 |
+|---|---|
+| `1` / `2` | 允许本次调用 / 允许以后所有调用 |
+| `3` / `4` | 拒绝本次调用 / 拒绝以后所有调用 |
+| `5`–`9` | 其他选项。`Scope not stated` 表示服务器没有说明有效范围 |
+| `Esc` | 拒绝本次调用。服务器没有提供这个选项时，取消该请求 |
+| `Ctrl+C` | 取消该请求。`/acp send` 期间还会取消这一轮 |
+
+没有提供的选项，按它的键没有反应。`Esc` 和 `Ctrl+C` 从不选择长期选项。长期答复由服务器保存，不会改变你本地的[权限模式](/zh/cli/3-permissions-modes)。
 
 输入请求则在 `>` 提示符后输入回复。空回复会取消该请求。
 

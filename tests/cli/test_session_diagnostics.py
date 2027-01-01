@@ -223,7 +223,7 @@ def test_in_session_switches_name_their_entry_path(tmp_path, printed):
     assert "Mode: read-only" in perm
     assert "Source: leaving plan mode" in perm
 
-    with patch("agentao.cli.transport.readchar.readkey", return_value="2"):
+    with patch("agentao.cli.transport.read_key", return_value="2"):
         cli._apply_mode(PermissionMode.WORKSPACE_WRITE)
         assert cli.confirm_tool_execution("write_file", "d", {"path": "x"}) is True
     perm = _permission_text(cli, printed)

@@ -210,7 +210,7 @@ def _report_withheld(trust: "TrustDecision", user_input: str, cli: "AgentaoCLI")
     return True
 
 
-def flush_acp_inbox(cli: "AgentaoCLI") -> None:
+def flush_acp_inbox(cli: "AgentaoCLI") -> bool:
     """Drain and render ACP inbox messages at a safe idle point.
 
     Called before the input prompt, after slash command dispatch, and
@@ -220,9 +220,13 @@ def flush_acp_inbox(cli: "AgentaoCLI") -> None:
     After rendering queued messages, checks for pending interactions
     (permission / input requests from ACP servers) and prints an
     actionable summary so the user knows how to respond.
+
+    Returns ``True`` when the user pressed Ctrl+C at a permission request. At
+    an idle prompt there is nothing to stop, but a ``/goal`` run must pause.
     """
+    interrupted = False
     if cli._acp_manager is None:
-        return
+        return interrupted
     messages = cli._acp_manager.flush_inbox()
     if messages:
         from ..acp_client.render import flush_to_console
@@ -232,6 +236,12 @@ def flush_acp_inbox(cli: "AgentaoCLI") -> None:
     if pending:
         from .commands_ext import _handle_inline_interaction
         for interaction in pending:
-            _handle_inline_interaction(
-                cli, cli._acp_manager, interaction.server, interaction
-            )
+            try:
+                _handle_inline_interaction(
+                    cli, cli._acp_manager, interaction.server, interaction
+                )
+            except KeyboardInterrupt:
+                # Answered ``cancelled``. Go on to the next request, and let
+                # the caller decide what else to stop.
+                interrupted = True
+    return interrupted

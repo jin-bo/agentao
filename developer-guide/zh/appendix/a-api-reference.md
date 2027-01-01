@@ -504,6 +504,7 @@ token 被取消时在 agent 循环里抛出。`chat()` 会捕获并返回 `[Canc
 | `send_prompt(name, text, timeout=?, interactive=True, cwd=?, mcp_servers=?, interaction_policy=?)` | `-> dict`（`session/prompt` 的结果） | 在长连会话上跑一轮。fail-fast：已有活跃 turn 时抛 `SERVER_BUSY`（public） |
 | `prompt_once(name, prompt, cwd=?, mcp_servers=?, timeout=?, interactive=False, stop_process=True)` | `-> PromptResult` | Fail-fast 一次性，自动清理（public） |
 | `send_prompt_nonblocking` / `finish_prompt_nonblocking` / `cancel_prompt_nonblocking` | | 底层异步版本（**internal / unstable**，不在 embedding contract 内） |
+| `answer_permission(name, request_id, option_id)` | `-> bool` | 用请求提供的某个选项答复待处理的权限请求；`option_id` 为 `None` 时答复 `cancelled`。ID 没有恰好对应一个选项时抛 `ValueError`；请求已不再待处理，或发出它的服务器进程已停止或重启时，返回 `False` |
 | `stop_all()` | | 停所有子进程 |
 | `get_status()` | `-> list[ServerStatus]` | 类型化 headless 快照（Week 1 核心字段冻结 + Week 2 增量字段） |
 | `readiness(name)` | `-> Literal["ready","busy","failed","not_ready"]` | 基于 state × active-turn 的类型化可用性分级（Week 2） |

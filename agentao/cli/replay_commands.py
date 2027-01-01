@@ -16,11 +16,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-import readchar
 from rich.markup import escape as markup_escape
 
 from ..embedding.sessions import strip_system_reminders
 from ._globals import console
+from ._keys import read_key
 from .replay_render import (
     _format_ts_local,
     _parse_show_flags,
@@ -287,7 +287,7 @@ def _handle_delete_all(cli: AgentaoCLI) -> None:
         f"\n[warning]Delete all {len(metas)} replay file(s)? "
         "Press 1 to confirm, any other key to cancel.[/warning]"
     )
-    if readchar.readkey() != "1":
+    if read_key() != "1":
         console.print("\n[info]Cancelled.[/info]\n")
         return
     active_path = _active_replay_path(cli)

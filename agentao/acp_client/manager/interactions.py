@@ -10,7 +10,7 @@ between ``send_prompt`` and ``prompt_once``.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from ..client import AcpInteractionRequiredError
 from ..inbox import InboxMessage, MessageKind
@@ -23,6 +23,7 @@ from ..models import (
 from .helpers import (
     _extract_display_text,
     _extract_options,
+    _opt_id,
     _select_approve_option,
     _select_option_by_kind,
     _select_reject_option,
@@ -34,6 +35,11 @@ from .turns import _TurnContext
 def _selected_outcome(option_id: str) -> Dict[str, Any]:
     """Build the ACP ``selected`` permission-response envelope for *option_id*."""
     return {"outcome": {"outcome": "selected", "optionId": option_id}}
+
+
+def _cancelled_outcome() -> Dict[str, Any]:
+    """Build the ACP ``cancelled`` permission-response envelope."""
+    return {"outcome": {"outcome": "cancelled"}}
 
 
 class InteractionsMixin:
@@ -219,6 +225,7 @@ class InteractionsMixin:
                 prompt=text,
                 details=params if isinstance(params, dict) else None,
                 rpc_request_id=request_id,
+                server_pid=self._server_pid(server_name),
             )
             self.interactions.register(interaction)
 
@@ -369,6 +376,18 @@ class InteractionsMixin:
             else ServerState.READY
         )
 
+    def _server_pid(self, name: str) -> Optional[int]:
+        """The pid of the server's current process, if it has one."""
+        handle = self._handles.get(name)
+        return handle.info.pid if handle is not None else None
+
+    def _asker_is_gone(self, interaction: PendingInteraction) -> bool:
+        """Whether the process that sent the request was stopped or replaced."""
+        return (
+            interaction.server_pid is not None
+            and interaction.server_pid != self._server_pid(interaction.server)
+        )
+
     def _send_interaction_response(
         self, interaction: PendingInteraction, result: Dict[str, Any]
     ) -> None:
@@ -378,6 +397,14 @@ class InteractionsMixin:
         notification rather than a request), this is a no-op.
         """
         if interaction.rpc_request_id is None:
+            return
+        if self._asker_is_gone(interaction):
+            logger.warning(
+                "acp: response for interaction %s not sent: '%s' was stopped or "
+                "restarted after it asked",
+                interaction.request_id,
+                interaction.server,
+            )
             return
         client = self._client_for(interaction.server)
         if client is None:
@@ -414,10 +441,58 @@ class InteractionsMixin:
         if resolved is None:
             return False
         self._send_interaction_response(resolved, response_result)
+        if self._asker_is_gone(resolved):
+            # The state is the new process's, which may have a request of its own.
+            return True
         handle = self._handles.get(name)
         if handle is not None and handle.state == ServerState.WAITING_FOR_USER:
             handle._set_state(self._post_interaction_state(name))
         return True
+
+    def answer_permission(
+        self, name: str, request_id: str, option_id: Optional[str]
+    ) -> bool:
+        """Answer a pending permission request with one option it offered.
+
+        Unlike :meth:`approve_interaction` and :meth:`reject_interaction`,
+        this never falls back to another option.
+
+        Args:
+            option_id: The id of the option to select, or ``None`` to answer
+                with ACP's ``cancelled`` outcome.
+
+        Returns ``False`` when the request is unknown, already settled, from
+        another server, or from a server process that was since stopped or
+        restarted (it is then settled, and nothing is sent). ``True`` means
+        that it is settled locally; a failed send is only logged.
+
+        Raises:
+            ValueError: The request is not a permission request, or
+                *option_id* does not name exactly one of its options. Nothing
+                is sent, and the request stays pending.
+        """
+        interaction = self.interactions.get(request_id)
+        if interaction is None or interaction.server != name or interaction.resolved:
+            return False
+        if interaction.kind != InteractionKind.PERMISSION:
+            raise ValueError(f"interaction {request_id} is not a permission request")
+        gone = self._asker_is_gone(interaction)
+        if option_id is None:
+            return self._resolve_and_respond(
+                name, request_id, {"outcome": "cancelled"}, _cancelled_outcome(),
+            ) and not gone
+        offered = [_opt_id(o) for o in _extract_options(interaction)]
+        if offered.count(option_id) != 1:
+            raise ValueError(
+                f"option {option_id!r} does not name exactly one option of "
+                f"interaction {request_id}"
+            )
+        return self._resolve_and_respond(
+            name,
+            request_id,
+            {"outcome": "selected", "optionId": option_id},
+            _selected_outcome(option_id),
+        ) and not gone
 
     def approve_interaction(
         self,
@@ -427,6 +502,10 @@ class InteractionsMixin:
         always: bool = False,
     ) -> bool:
         """Approve a pending permission interaction.
+
+        Falls back when the server did not offer the kind asked for: to
+        another allow option, **which can be a permanent one**, else to an id
+        the server never offered. :meth:`answer_permission` does not.
 
         Args:
             always: If ``True``, send ``allow_always`` so the server
@@ -461,6 +540,10 @@ class InteractionsMixin:
         always: bool = False,
     ) -> bool:
         """Reject a pending permission interaction.
+
+        Falls back like :meth:`approve_interaction`: to another reject
+        option, which can be a permanent one, else to an id the server never
+        offered. :meth:`answer_permission` does not.
 
         Args:
             always: If ``True``, send ``reject_always`` so the server

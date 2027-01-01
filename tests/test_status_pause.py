@@ -13,7 +13,7 @@ def test_status_paused_during_confirmation():
 
     with patch('agentao.cli.app.load_env_files'), patch('agentao.cli.subcommands._load_and_register_plugins'):
         with patch('agentao.cli.app.Agentao') as mock_agent_class:
-            with patch('agentao.cli.transport.readchar') as mock_readchar:
+            with patch('agentao.cli.transport.read_key') as mock_read_key:
                 # Mock the agent instance
                 mock_agent = Mock()
                 mock_agent_class.return_value = mock_agent
@@ -27,7 +27,7 @@ def test_status_paused_during_confirmation():
                 cli.current_status = mock_status
 
                 # Mock user pressing "1" (Yes)
-                mock_readchar.readkey.return_value = "1"
+                mock_read_key.return_value = "1"
 
                 # Call confirmation (should pause and resume status)
                 result = cli.confirm_tool_execution(
@@ -54,7 +54,7 @@ def test_status_resumed_on_cancel():
 
     with patch('agentao.cli.app.load_env_files'), patch('agentao.cli.subcommands._load_and_register_plugins'):
         with patch('agentao.cli.app.Agentao') as mock_agent_class:
-            with patch('agentao.cli.transport.readchar') as mock_readchar:
+            with patch('agentao.cli.transport.read_key') as mock_read_key:
                 mock_agent = Mock()
                 mock_agent_class.return_value = mock_agent
 
@@ -65,7 +65,7 @@ def test_status_resumed_on_cancel():
                 cli.current_status = mock_status
 
                 # Mock user pressing "3" (No/Cancel)
-                mock_readchar.readkey.return_value = "3"
+                mock_read_key.return_value = "3"
 
                 result = cli.confirm_tool_execution(
                     tool_name="test_tool",
@@ -85,7 +85,7 @@ def test_status_resumed_on_error():
 
     with patch('agentao.cli.app.load_env_files'), patch('agentao.cli.subcommands._load_and_register_plugins'):
         with patch('agentao.cli.app.Agentao') as mock_agent_class:
-            with patch('agentao.cli.transport.readchar') as mock_readchar:
+            with patch('agentao.cli.transport.read_key') as mock_read_key:
                 mock_agent = Mock()
                 mock_agent_class.return_value = mock_agent
 
@@ -96,7 +96,7 @@ def test_status_resumed_on_error():
                 cli.current_status = mock_status
 
                 # Mock readchar raising an exception
-                mock_readchar.readkey.side_effect = Exception("Test error")
+                mock_read_key.side_effect = Exception("Test error")
 
                 result = cli.confirm_tool_execution(
                     tool_name="test_tool",
@@ -148,7 +148,7 @@ def test_status_none_doesnt_crash():
 
     with patch('agentao.cli.app.load_env_files'), patch('agentao.cli.subcommands._load_and_register_plugins'):
         with patch('agentao.cli.app.Agentao') as mock_agent_class:
-            with patch('agentao.cli.transport.readchar') as mock_readchar:
+            with patch('agentao.cli.transport.read_key') as mock_read_key:
                 mock_agent = Mock()
                 mock_agent_class.return_value = mock_agent
 
@@ -157,7 +157,7 @@ def test_status_none_doesnt_crash():
                 cli = AgentaoCLI()
                 cli.current_status = None  # No active status
 
-                mock_readchar.readkey.return_value = "1"
+                mock_read_key.return_value = "1"
 
                 # Should not crash when status is None
                 result = cli.confirm_tool_execution(
