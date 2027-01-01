@@ -53,7 +53,7 @@ Model: gpt-5.4 · Mode: workspace-write
 > /help
 ```
 
-打印完整的 slash 命令参考 + agent 拥有的工具清单。第一次运行时通读一遍即可，不必记 — `/help` 永远只差一个键盘距离。
+在一屏内按组列出 slash 命令。`/help <命令>` 解释一个命令，例如 `/help mcp`。`/help all` 打印完整参考和 agent 拥有的工具清单。
 
 ## `/status` — 我现在是什么状态
 

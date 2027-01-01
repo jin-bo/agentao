@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING, Any
 
 from rich.markdown import Markdown
 
-from ._globals import console
-from .help_text import CLI_HELP_TEXT
+from ._globals import console, plain_text
+from .help_text import CLI_HELP_TEXT, HELP_SUMMARY, command_help
 
 if TYPE_CHECKING:
     from .app import AgentaoCLI
@@ -87,8 +87,20 @@ def _print_mcp_needs_login(cli: "AgentaoCLI") -> None:
         console.print()
 
 
-def print_help(cli: "AgentaoCLI") -> None:
-    console.print(Markdown(CLI_HELP_TEXT))
+def print_help(cli: "AgentaoCLI", args: str = "") -> None:
+    """``/help``, ``/help <command>`` or ``/help all``."""
+    topic = args.strip()
+    if not topic:
+        console.print(HELP_SUMMARY)
+    elif topic.lower() == "all":
+        console.print(Markdown(CLI_HELP_TEXT))
+    else:
+        text = command_help(topic)
+        if text:
+            console.print(Markdown(text))
+        else:
+            console.print(plain_text(
+                f"\nNo command '{topic}'. /help lists the commands.\n", "warning"))
 
 
 def _safe(text: Any) -> str:

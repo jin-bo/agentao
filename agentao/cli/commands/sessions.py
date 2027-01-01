@@ -12,9 +12,11 @@ from typing import TYPE_CHECKING, Optional
 from rich.text import Text
 
 from ...security.terminal_text import sanitize_terminal_text
-from .._globals import console, plain_text, split_subcommand, unknown_subcommand
+from .._globals import console, inert, plain_text, split_subcommand, unknown_subcommand
 from .._keys import read_key
+from ..list_picker import one_line
 from ..plan_mode import in_plan_mode
+from ._session_match import NoUniqueSession, match_session, session_key, shown_ids
 
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
@@ -72,9 +74,9 @@ def _clone_session(cli: AgentaoCLI, prefix: str) -> None:
         SessionLimitReached,
         clone_agent_session,
         clone_saved_session,
+        list_sessions,
     )
     from ..session import session_name
-    from ._session_match import NoUniqueSession, match_one_session
 
     root = cli.agent.working_directory
 
@@ -93,14 +95,15 @@ def _clone_session(cli: AgentaoCLI, prefix: str) -> None:
             source = "this session"
         else:
             try:
-                source_sid, info = match_one_session(root, prefix)
+                info = match_session(list_sessions(project_root=root), prefix)
             except NoUniqueSession as exc:
                 return refuse(str(exc))
+            source_sid = session_key(info)
             try:
                 path, sid = clone_saved_session(Path(info["path"]), project_root=root)
             except ValueError as exc:
                 return refuse(f"Not copied: session {source_sid[:8]}: {exc}.")
-            source = f"session {source_sid[:8]}"
+            source = f"session {inert(source_sid[:8])}"
     except SessionLimitReached as exc:
         return refuse(
             f"Not copied: {exc}, and a copy would push the oldest one out. "
@@ -116,6 +119,30 @@ def _clone_session(cli: AgentaoCLI, prefix: str) -> None:
     console.print()
 
 
+def session_choices(cli: AgentaoCLI) -> list[tuple[str, str]]:
+    """``(id, title)`` of each saved session, for completion.
+
+    Completion runs on every key, and the files can be large, so they are read
+    again only when one of them changed.
+    """
+    from ...embedding.sessions import _all_session_files, list_sessions
+
+    root = cli.agent.working_directory
+    key = [(f.name, f.stat().st_mtime_ns) for f in _all_session_files(root)]
+    cached = getattr(cli, "_session_choices", None)
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    newest: dict[str, dict] = {}
+    for s in list_sessions(project_root=root):
+        newest.setdefault(session_key(s), s)
+    choices = [
+        (shown, one_line(s.get("title")))
+        for shown, s in zip(shown_ids(newest.values()), newest.values())
+    ]
+    cli._session_choices = (key, choices)
+    return choices
+
+
 def handle_sessions_command(cli: AgentaoCLI, args: str) -> None:
     """Handle /sessions command."""
     from ...embedding.sessions import (
@@ -129,6 +156,28 @@ def handle_sessions_command(cli: AgentaoCLI, args: str) -> None:
 
     project_root = cli.agent.working_directory
 
+    if not args.strip():
+        from .skills import _interactive_terminal
+
+        sessions = list_sessions(project_root=project_root) if _interactive_terminal() else []
+        if sessions:
+            from pathlib import Path
+
+            from ..session import _checkpoint_file
+            from ..session_picker import pick_session
+
+            chosen = pick_session(sessions, cli.current_session_id)
+            if chosen is None:
+                return
+            live = _checkpoint_file(cli)
+            if live is not None and Path(chosen["path"]) == Path(live):
+                # The list opens on this row. Loading it again would only lose
+                # what the file does not hold: grants, active skills, agents.
+                console.print("\n[info]You are already in this session.[/info]\n")
+                return
+            resume_session(cli, chosen=chosen)
+            return
+
     sub, sub_arg = split_subcommand(args, default="list")
 
     if sub in ("", "list"):
@@ -137,21 +186,24 @@ def handle_sessions_command(cli: AgentaoCLI, args: str) -> None:
             console.print("\n[warning]No saved sessions found.[/warning]\n")
             return
         console.print(f"\n[info]Saved Sessions ({len(sessions)}):[/info]\n")
+        by_key = {session_key(s): s for s in sessions}
+        # Long enough to tell the sessions apart: resume refuses a shared prefix.
+        shown = dict(zip(by_key, shown_ids(by_key.values())))
         for s in sessions:
-            sid = s.get("session_id")
-            short_id = sid[:8] if sid else s["id"]
-            console.print(f"  • [cyan]{short_id}[/cyan]")
+            # Every value is from a session file, which is untrusted text.
+            console.print(Text("  • ").append_text(plain_text(shown[session_key(s)], "cyan")))
             if s.get("title"):
                 console.print(_shown("    ", s["title"], "bold"))
-            console.print(f"    Model: [dim]{s['model']}[/dim]  Messages: {s['message_count']}")
+            console.print(Text("    Model: ").append_text(plain_text(s["model"], "dim")).append(
+                f"  Messages: {s['message_count']}"))
             if s.get("created_at"):
                 created = format_session_time_local(s["created_at"])
                 updated = format_session_time_local(s.get("updated_at"))
-                console.print(f"    Created: {created}  Updated: {updated}")
+                console.print(plain_text(f"    Created: {created}  Updated: {updated}"))
             else:
-                console.print(f"    Saved: {format_session_time_local(s['timestamp'])}")
-            if s["active_skills"]:
-                console.print(f"    Skills: {', '.join(s['active_skills'])}")
+                console.print(plain_text(f"    Saved: {format_session_time_local(s['timestamp'])}"))
+            if isinstance(s["active_skills"], list) and s["active_skills"]:
+                console.print(plain_text(f"    Skills: {', '.join(map(str, s['active_skills']))}"))
             console.print()
         console.print("[info]Usage:[/info] /sessions resume <id>  or  /sessions rename <name>  or  /sessions clone [id]  or  /sessions delete <id>  or  /sessions delete all\n")
 
@@ -255,6 +307,7 @@ def resume_session(
     session_id: Optional[str] = None,
     *,
     at_launch: bool = False,
+    chosen: Optional[dict] = None,
 ) -> None:
     """Load a previously saved session into the current agent.
 
@@ -271,11 +324,18 @@ def resume_session(
       and a different one starts, so both events fire, in that order, carrying
       the **old** and **new** session ids respectively.
 
+    ``chosen`` is the ``list_sessions`` entry picked from a list. That exact
+    file is read: its name can also be the id of a newer session, when ACP
+    resumed a file without an id and saved it under its name.
+
     Every early return below is a failed load, and dispatches nothing.
     """
     import uuid as _uuid_mod
 
+    from pathlib import Path
+
     from ...embedding.sessions import (
+        _read_session_file,
         list_sessions,
         load_session,
         restore_agent_skills,
@@ -283,26 +343,27 @@ def resume_session(
     from ...runtime.model import purge_thinking_artifacts
 
     project_root = cli.agent.working_directory
-    sessions = list_sessions(project_root=project_root)
+    sessions = [chosen] if chosen else list_sessions(project_root=project_root)
     if not sessions:
         console.print("\n[error]No saved sessions found.[/error]\n")
         return
 
-    if session_id:
-        match = next(
-            (s for s in sessions
-             if (s.get("session_id") or "").startswith(session_id)
-             or s["id"].startswith(session_id)),
-            None,
-        )
-        if not match:
-            console.print(plain_text(f"\nSession '{session_id}' not found.\n", "error"))
+    if chosen:
+        match = chosen
+    elif session_id:
+        try:
+            match = match_session(sessions, session_id)
+        except NoUniqueSession as exc:
+            console.print(plain_text(f"\n{exc}\n", "error"))
             return
     else:
         match = sessions[0]  # newest
 
     try:
-        messages, model, active_skills = load_session(match["id"], project_root=project_root)
+        if chosen:
+            _sid, messages, model, active_skills = _read_session_file(Path(chosen["path"]))
+        else:
+            messages, model, active_skills = load_session(match["id"], project_root=project_root)
     except (OSError, ValueError) as e:
         # ``OSError`` (``FileNotFoundError`` is one) and ``ValueError`` — the
         # same pair ``acp/session_load.py::resume_session_on_new`` catches, and
@@ -393,11 +454,15 @@ def resume_session(
     restored_skills, not_restored = restore_agent_skills(
         cli.agent,
         active_skills,
-        session_id=match.get("session_id") or match["id"],
+        session_id=session_key(match),
         context="/sessions resume",
     )
 
-    cli.current_session_id = match.get("session_id") or str(_uuid_mod.uuid4())
+    # A file without a usable id (absent, or not a string) gets a new one.
+    saved_id = match.get("session_id")
+    cli.current_session_id = (
+        saved_id if isinstance(saved_id, str) and saved_id else str(_uuid_mod.uuid4())
+    )
     cli.agent._session_id = cli.current_session_id
     cli.agent.tool_runner._session_id = cli.current_session_id
     from ..session import set_session_name
@@ -406,8 +471,6 @@ def resume_session(
     # save replaces that file rather than adding a second one for this
     # session. The outgoing session's checkpoint is not this session's to
     # replace, and ``save_session`` refuses a file of another session id.
-    from pathlib import Path
-
     from ..session import reset_session_checkpoint
     reset_session_checkpoint(cli, Path(match["path"]) if match.get("path") else None)
 
@@ -447,7 +510,7 @@ def resume_session(
     sid_display = cli.current_session_id[:8]
     console.print()
     console.print(_shown(
-        f"↩ Resuming session {sid_display}" + (": " if match.get("title") else ""),
+        f"↩ Resuming session {inert(sid_display)}" + (": " if match.get("title") else ""),
         match.get("title") or "", "success",
     ))
     # ``loaded_count`` is snapshotted above the hook dispatch, not measured
@@ -458,17 +521,16 @@ def resume_session(
     current_model = cli.agent.get_current_model()
     console.print(f"[dim]Model: {current_model}[/dim]")
     if model and model != current_model:
-        console.print(
-            f"[dim](session was saved on {model}; keeping current model)[/dim]"
-        )
+        console.print(plain_text(
+            f"(session was saved on {model}; keeping current model)", "dim"))
     if restored_skills:
-        console.print(f"[dim]Active skills: {', '.join(restored_skills)}[/dim]")
+        console.print(plain_text(f"Active skills: {', '.join(restored_skills)}", "dim"))
     if not_restored:
-        console.print(
-            f"[warning]Not restored: {', '.join(not_restored)} "
+        console.print(plain_text(
+            f"Not restored: {', '.join(not_restored)} "
             f"(disabled, or no longer discoverable). "
-            f"Re-enable with /skills enable <name>.[/warning]"
-        )
+            f"Re-enable with /skills enable <name>.", "warning",
+        ))
     if detached_agents:
         console.print(
             f"[warning]{detached_agents} background agent(s) still running from the "

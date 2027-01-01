@@ -53,7 +53,7 @@ The bottom bar shows the model, the permission mode, the context usage, the dire
 > /help
 ```
 
-Prints the full slash-command reference plus the list of tools the agent has. Read it once on first run; you don't need to memorise it — `/help` is always one keystroke away.
+Shows the slash commands by group, on one screen. `/help <command>` explains one command, for example `/help mcp`. `/help all` prints the full reference and the list of tools the agent has.
 
 ## `/status` — what state am I in
 

@@ -4,7 +4,7 @@ status: proposal
 
 # 交互式 CLI：审批范围、终端输出与运行反馈
 
-**状态：** 提案，尚未实施。撰写于 2027-01-01。
+**状态：** 已实施，尚未发布。六个 PR 都以 0.6.5 为目标（§12）。撰写于 2027-01-01。
 **读者：** agentao 维护者；用 `agent_factory` 嵌入 `AgentaoCLI`，或直接使用 `ACPManager` 的宿主。
 **来源：** 本地评审报告 `agentao-cli-ui-improvement-lean.zh.md`（不在仓库中）。与它的差异见 §11。同日按一次设计评审修订。
 **基线：** agentao `main@90b76f4e`。下文“现在”指这个版本。
