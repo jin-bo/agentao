@@ -111,10 +111,14 @@ Press 1, 2, or 3 (single key, no Enter needed) · Esc to cancel
 | 键 | 效果 |
 |---|---|
 | `1` | 跑**这一次**调用，下一次危险调用还会再问。 |
-| `2` | 整个会话切到 `full-access`。**之后所有工具调用一律不再问**，直到你 `/mode workspace-write`、`/clear`、`/new`、`/sessions resume`（恢复你按 `2` 之前的模式）或重启。MCP Skills 闸门确认除外：它仍会询问，且不提供 `2`。 |
+| `2`，再按 `y` | 整个会话切到 `full-access`。**之后所有工具调用一律不再问**，直到你 `/mode workspace-write`、`/clear`、`/new`、`/sessions resume`（恢复你按 `2` 之前的模式）或重启。MCP Skills 闸门确认除外：它仍会询问，且不提供 `2`。 |
 | `3` | 取消本次调用。Agent 收到 `Tool execution declined` 的结果继续，通常会调整方向。 |
 | `Esc` / `Ctrl+C` | 同 `3`。 |
 | 其他键 | 静默忽略。 |
+
+按 `2` 后，CLI 会说明授权范围和结束方法，再等一次按键。`y` 执行本次调用并授予完全访问。`Esc` 或 `Ctrl+C` 取消本次调用。其他键回到菜单，不做任何改变。
+
+`replace` 调用显示为包含全部行的 diff，并注明 `first match`（第一处匹配）或 `all matches`（所有匹配）。它是拟做的改动：工具查找文本时，也接受空白和 Unicode 形式上的细微差异。
 
 ::: tip "取消" 是个真正的选项
 按 `3` 不会破坏对话。Agent 看到取消信号通常会换方向（"那我换个做法"），你继续聊。该用就用。

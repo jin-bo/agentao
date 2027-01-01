@@ -184,7 +184,9 @@ The prompt shows a diff in place of `old_text` and `new_text`, and lists every o
 
 - The diff contains all lines and folds no context. An approval must not leave out what will run.
 - The heading is `Proposed replacement`, with `first match` or `all matches`. The tool's matching can differ from the literal text, so this is a proposal and not the result.
-- A difference in the final newline is marked. When the diff is empty, both arguments are shown as text.
+- A line too long for the terminal continues on a row that starts with `↪`, so wrapped text is not taken for a diff line.
+- Control characters are removed from a line, and a row below it says how many.
+- A difference in the final newline is marked. A carriage return shows as `␍`, except in the line endings of a text where every line ends in CRLF. When the diff is empty, both arguments are shown as text.
 
 Other tools still show their full arguments.
 

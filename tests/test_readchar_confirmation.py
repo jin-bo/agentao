@@ -34,7 +34,7 @@ def test_single_key_confirmation_2():
 
     with patch('agentao.cli.app.load_env_files'), patch('agentao.cli.subcommands._load_and_register_plugins'):
         with patch('agentao.cli.app.Agentao') as mock_agent_class:
-            with patch('agentao.cli.transport.read_key', return_value='2'):
+            with patch('agentao.cli.transport.read_key', side_effect=["2", "y"]):
                 from agentao.cli import AgentaoCLI
 
                 cli = AgentaoCLI()

@@ -31,10 +31,12 @@ from pathlib import Path
 from time import monotonic
 from typing import Callable, Optional
 
+from rich.cells import cell_len
 from rich.console import Console
 from rich.markup import escape as markup_escape
 from rich.padding import Padding
 from rich.syntax import Syntax
+from rich.text import Text
 
 from ..security.terminal_text import sanitize_terminal_text
 from .transport import AgentEvent, EventType
@@ -272,33 +274,99 @@ def _lexer_for(path: str) -> str:
     }.get(suffix, "text")
 
 
+def _diff_lines(text: str) -> list[str]:
+    """Lines as ``replace`` sees them: split at ``\\n`` only, which is kept."""
+    return re.findall(r"[^\n]*\n|[^\n]+", text or "")
+
+
+def _diff_rows(
+    old: str, new: str, *, context: int = _DIFF_CONTEXT_LINES, name: str = "file",
+) -> list[tuple[str, str]]:
+    """The unified diff as ``(type, text)`` rows.
+
+    The first two lines of ``unified_diff`` are the file header, and each
+    other line says what it is in its first character. A test for ``---`` or
+    ``+++`` would take a deleted ``-- old`` for a header.
+    """
+    old_lines, new_lines = _diff_lines(old), _diff_lines(new)
+    # The sanitizer drops a CR, so each one is made visible: two different
+    # lines must not look equal, and a CR can end a comment. Only the CRLF
+    # endings of a text that uses no other ending are left out.
+    ended = [ln for ln in old_lines + new_lines if ln.endswith("\n")]
+    eol = "\r\n" if ended and all(ln.endswith("\r\n") for ln in ended) else "\n"
+    final_newline_differs = (old or "").endswith("\n") != (new or "").endswith("\n")
+    if old_lines and new_lines and not final_newline_differs and not old_lines[-1].endswith("\n"):
+        # Neither text ends its last line, so that is no difference. Without
+        # this, ``x`` -> ``x\ny`` would show ``x`` as deleted and added again.
+        old_lines[-1] += eol
+        new_lines[-1] += eol
+    rows: list[tuple[str, str]] = []
+    kinds = {"+": "add", "-": "del", "@": "hunk"}
+    for n, line in enumerate(difflib.unified_diff(
+        old_lines, new_lines, fromfile=f"a/{name}", tofile=f"b/{name}", n=context,
+    )):
+        kind = "header" if n < 2 else kinds.get(line[0], "context")
+        line_text = line.removesuffix(eol).removesuffix("\n").replace("\r", "␍")
+        # Only a file name in the header can still hold a line break.
+        rows.append((kind, line_text.replace("\n", "␊")))
+        if final_newline_differs and not line.endswith("\n"):
+            rows.append(("note", "\\ No newline at the end"))
+    return rows
+
+
+_DIFF_STYLES = {"header": "bold", "hunk": "cyan", "add": "green", "del": "red"}
+
+
+def _cut_to_width(text: str, width: int) -> list[str]:
+    """Cut by width, not at words: Rich's word wrap drops the spaces at a cut.
+
+    Not ``rich.cells.chop_cells``: it reverses the text in Rich 13.0.
+    """
+    parts, start, used = [], 0, 0
+    for n, ch in enumerate(text):
+        # U+FE0F makes the character before it wide, which ``cell_len`` of one
+        # character cannot see: the row would be too long, and Rich wraps it.
+        cells = 1 if ch == "\ufe0f" else cell_len(ch)
+        if used + cells > width and n > start:
+            parts.append(text[start:n])
+            start, used = n, 0
+        used += cells
+    return [*parts, text[start:]]
+
+
+def _print_diff_rows(console: Console, rows: list[tuple[str, str]]) -> None:
+    # ``Text``, not markup: the lines are file content, and ``x[i]`` would lose
+    # ``[i]`` as a tag while a stray ``[/b]`` raises and drops the rest of the
+    # diff. Wrapped here, because Rich continues a long line at column 0: an
+    # added ``… -v`` would show ``-v`` as a deleted line of its own.
+    width = max(console.width - 3, 2)
+    for kind, line in rows:
+        # Tab stops count from the edge of the screen: counted from the sign, a
+        # leading tab would look equal to the eight spaces that replace it.
+        shown = sanitize_terminal_text(line[1:])
+        body = ("   " + shown).expandtabs(8)[3:]
+        for n, part in enumerate(_cut_to_width(body, width)):
+            sign = "↪" if n else line[0]
+            console.print(Text("  ").append(sign + part, _DIFF_STYLES.get(kind, "dim")))
+        # Said, not dropped in silence: the file gets these characters, and
+        # without this row two different lines can look equal.
+        hidden = len(line) - 1 - len(shown)
+        if hidden:
+            console.print(Text(f"  \\ {hidden} hidden control character(s) in the line above", "yellow"))
+
+
 def _render_replace_diff(console: Console, path: str, old: str, new: str) -> None:
     """Print a colored unified diff for a replace operation."""
-    old_lines = (old or "").splitlines(keepends=True)
-    new_lines = (new or "").splitlines(keepends=True)
-    fname = Path(path).name if path else "file"
-    diff = list(difflib.unified_diff(
-        old_lines, new_lines,
-        fromfile=f"a/{fname}", tofile=f"b/{fname}",
-        n=_DIFF_CONTEXT_LINES,
-    ))
-    if not diff:
-        return
-    # Color each line manually (no Syntax block needed — diff is plain text).
-    # Escaped: the lines are file content, and ``x[i]`` would lose ``[i]`` as a
-    # tag while a stray ``[/b]`` raises and drops the rest of the diff.
-    for line in diff:
-        line_s = _inert(line.rstrip("\n"))
-        if line_s.startswith("+++") or line_s.startswith("---"):
-            console.print(f"  [bold]{line_s}[/bold]")
-        elif line_s.startswith("+"):
-            console.print(f"  [green]{line_s}[/green]")
-        elif line_s.startswith("-"):
-            console.print(f"  [red]{line_s}[/red]")
-        elif line_s.startswith("@@"):
-            console.print(f"  [cyan]{line_s}[/cyan]")
-        else:
-            console.print(f"  [dim]{line_s}[/dim]")
+    name = Path(path).name if path else "file"
+    _print_diff_rows(console, _diff_rows(old, new, name=name))
+
+
+def _render_proposed_replace(console: Console, old: str, new: str) -> bool:
+    """Print every line of a ``replace`` call for approval. ``False``: no change to show."""
+    context = len(_diff_lines(old)) + len(_diff_lines(new))
+    rows = [r for r in _diff_rows(old, new, context=context) if r[0] not in ("header", "hunk")]
+    _print_diff_rows(console, rows)
+    return bool(rows)
 
 
 def _render_write_preview(console: Console, path: str, content: str) -> None:
@@ -407,15 +475,8 @@ class _ToolState:
 
 def _diff_stats(old: str, new: str) -> tuple[int, int]:
     """Return (added_lines, removed_lines) for a replace operation."""
-    old_lines = (old or "").splitlines()
-    new_lines = (new or "").splitlines()
-    added = removed = 0
-    for ln in difflib.unified_diff(old_lines, new_lines):
-        if ln.startswith("+") and not ln.startswith("+++"):
-            added += 1
-        elif ln.startswith("-") and not ln.startswith("---"):
-            removed += 1
-    return added, removed
+    kinds = [kind for kind, _ in _diff_rows(old, new)]
+    return kinds.count("add"), kinds.count("del")
 
 
 def _save_full_output(lines: list[str]) -> str:

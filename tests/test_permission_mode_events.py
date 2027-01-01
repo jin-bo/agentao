@@ -226,7 +226,7 @@ def test_answering_yes_to_all_records_the_escalation(cli):
     """
     events = _record(cli.agent)
 
-    with patch("agentao.cli.transport.read_key", return_value="2"):
+    with patch("agentao.cli.transport.read_key", side_effect=["2", "y"]):
         assert cli.confirm_tool_execution("run_shell_command", "", {}) is True
 
     assert cli.allow_all_tools is True

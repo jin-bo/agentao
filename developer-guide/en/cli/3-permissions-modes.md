@@ -111,10 +111,14 @@ Single-key input. No Enter needed. Behavior:
 | Key | Effect |
 |-----|--------|
 | `1` | Run **this** tool call. Next risky call asks again. |
-| `2` | Switch session to `full-access`. **Every subsequent tool call runs without asking** until you `/mode workspace-write`, `/clear`, `/new`, `/sessions resume` (which restores the mode you had before pressing `2`) or restart — except an MCP Skills gated call, which still asks and does not offer `2`. |
+| `2`, then `y` | Switch session to `full-access`. **Every subsequent tool call runs without asking** until you `/mode workspace-write`, `/clear`, `/new`, `/sessions resume` (which restores the mode you had before pressing `2`) or restart — except an MCP Skills gated call, which still asks and does not offer `2`. |
 | `3` | Cancel this tool call. The agent gets `Tool execution declined` as the result and continues — usually it adapts. |
 | `Esc` / `Ctrl+C` | Same as `3`. |
 | Other keys | Silently ignored. |
+
+After `2`, the CLI says what the grant covers and how to end it, and waits for one more key. `y` runs this call and grants full access. `Esc` or `Ctrl+C` cancels the call. Any other key goes back to the menu and changes nothing.
+
+A `replace` call is shown as a diff of all its lines, marked `first match` or `all matches`. It is the proposed change: the tool also accepts small differences in whitespace and Unicode form when it looks for the text.
 
 ::: tip Cancellation is a real choice
 Picking `3` doesn't break the conversation. The agent sees the cancellation, often pivots ("OK, let me try a different approach"), and you keep going. Use it generously.
