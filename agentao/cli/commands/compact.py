@@ -24,6 +24,7 @@ from ...compaction.coordinator import CompactionRequest
 from ...context_manager import ContextManager
 from .._globals import console
 from .._utils import refuse_arguments
+from ..status_line import fmt_elapsed
 
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
@@ -68,16 +69,6 @@ _FAILURE_HINTS = {
 }
 
 
-def _fmt_elapsed(seconds: float) -> str:
-    """``0s``, ``59s``, ``1m 05s``, ``1h 02m 03s`` — codex's status-line form."""
-    secs = int(seconds)
-    if secs < 60:
-        return f"{secs}s"
-    if secs < 3600:
-        return f"{secs // 60}m {secs % 60:02d}s"
-    return f"{secs // 3600}h {secs % 3600 // 60:02d}m {secs % 60:02d}s"
-
-
 class _CompactingStatus:
     """The spinner's text, re-rendered on every refresh so the clock runs
     without a timer thread of its own."""
@@ -86,7 +77,7 @@ class _CompactingStatus:
         self._started = started
 
     def __rich__(self) -> Text:
-        elapsed = _fmt_elapsed(monotonic() - self._started)
+        elapsed = fmt_elapsed(monotonic() - self._started)
         return Text.assemble(
             ("Compacting context", "bold yellow"), (f" ({elapsed})", "dim"),
         )
@@ -126,7 +117,7 @@ def handle_compact_command(cli: AgentaoCLI, args: str) -> None:
         if cli.current_status:
             cli.current_status.stop()
         cli.current_status = None
-    took = _fmt_elapsed(monotonic() - started)
+    took = fmt_elapsed(monotonic() - started)
     outcome = run.outcome
 
     if outcome.status == "cancelled":

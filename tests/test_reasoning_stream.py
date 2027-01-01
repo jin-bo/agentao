@@ -398,11 +398,6 @@ def cli():
 
         app = AgentaoCLI()
         yield app
-        # A TOOL_START with no TOOL_COMPLETE leaves the display's progress
-        # timer re-arming itself until interpreter shutdown.
-        for state in list(app.display._states.values()):
-            app.display._cancel_progress_timer(state)
-        app.display._states.clear()
 
 
 @pytest.fixture

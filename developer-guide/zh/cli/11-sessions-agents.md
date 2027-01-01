@@ -68,7 +68,7 @@ agentao --resume a1b2c3   # 恢复指定前缀
 
 ## `/todos` — 当前任务列表
 
-Agent 处理复杂任务时会用 `todo_write` 工具维护任务列表。`/todos` 只是把这份列表打印出来。
+Agent 处理复杂任务时会用 `todo_write` 工具维护任务列表。agent 每次修改列表后都会显示它；超过 10 项时，只显示进行中的任务。`/todos` 打印完整列表。
 
 ```text
 > /todos

@@ -32,6 +32,21 @@ Type your message or /help for commands.
 
 That's the whole rule. Anything starting with `/` is a CLI command (session-level); anything else is a turn (agent-level).
 
+## While the agent works
+
+A spinner shows what the agent does now, and for how long:
+
+```text
+⠋ Thinking… 12s · Ctrl+C to interrupt
+⠹ $ pytest tests/ · 8s · 12 passed
+```
+
+`Thinking…` and `Writing…` show the time of the whole turn. A tool shows its own time, and a shell command also shows its last line of output. When tools run in parallel, the line shows the one that started first and `+N more`.
+
+A turn longer than 10 seconds ends with one line: `Done · 26s · 4 tool calls`, or `Stopped · 26s · <reason>` when there is no complete answer.
+
+The bottom bar shows the model, the permission mode, the context usage, the directory, background agents and pending ACP requests. In a narrow terminal it drops parts, the directory first. The permission mode always stays.
+
 ## `/help` — see every command
 
 ```text

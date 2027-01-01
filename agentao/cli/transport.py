@@ -14,6 +14,7 @@ from ._globals import console, plain_text
 from ._keys import ESC, read_key
 from .plain_stream import PlainStream
 from .plan_mode import in_plan_mode
+from .status_line import TurnStatus, fmt_elapsed, show_turn_status
 
 if TYPE_CHECKING:
     from .app import AgentaoCLI
@@ -140,7 +141,7 @@ def on_compaction_settled(cli: AgentaoCLI, data: object) -> None:
     """Report how the compaction went and give the spinner back to the turn."""
     from time import monotonic
 
-    from .commands.compact import _FAILURE_HINTS, _fmt_elapsed
+    from .commands.compact import _FAILURE_HINTS
 
     pending = getattr(cli, "_compaction_pending", None)
     cli._compaction_pending = None
@@ -149,10 +150,10 @@ def on_compaction_settled(cli: AgentaoCLI, data: object) -> None:
     status, started = pending
     if status is not cli.current_status:
         return
-    took = _fmt_elapsed(monotonic() - started)
+    took = fmt_elapsed(monotonic() - started)
     # Spinner first: printing first lets the live display redraw the old
     # "Compacting" text once more under the result line.
-    status.update("[bold yellow]Thinking…[/bold yellow]")
+    show_turn_status(cli, status)
     if data.get("status") == "success":
         pre, post = data.get("pre_msgs"), data.get("post_msgs")
         counts = (
@@ -206,15 +207,7 @@ def emit_event(cli: AgentaoCLI, event: AgentEvent) -> None:
             # A new LLM call: the last one's text was its final answer,
             # which the turn renders itself, or was shown before its tools.
             cli._pending_text = []
-            if cli.current_status:
-                cli.current_status.update("[bold yellow]Thinking…[/bold yellow]")
-        elif t == EventType.TOOL_CONFIRMATION:
-            if cli.current_status:
-                tool_name = event.data.get("tool", "")
-                cli.current_status.update(
-                    "[yellow]Waiting for confirmation…  "
-                    f"[dim]{_display(tool_name)}[/dim][/yellow]"
-                )
+            show_turn_status(cli)
         elif t == EventType.THINKING:
             on_llm_thinking(cli, event.data.get("text", ""))
         elif t == EventType.LLM_TEXT:
@@ -228,12 +221,25 @@ def emit_event(cli: AgentaoCLI, event: AgentEvent) -> None:
             cli._mode_source = mode_source_for_cause(event.data.get("cause", "unknown"))
         elif t == EventType.LLM_RETRY:
             on_llm_retry(event.data)
+            show_turn_status(cli)  # what the failed try wrote does not count
         elif t == EventType.COMPACTION_STARTED:
             on_compaction_started(cli, event.data)
         elif t == EventType.COMPACTION_SETTLED:
             on_compaction_settled(cli, event.data)
         else:
+            if t == EventType.TOOL_START:
+                show_turn_status(cli)
             cli.display.on_event(event)
+            # A sub-agent's list is not this session's. Its completion has the
+            # bare tool name, so only ``child_task_id`` tells the two apart.
+            if (
+                t == EventType.TOOL_COMPLETE
+                and event.data.get("child_task_id") is None
+                and event.data.get("tool") == "todo_write"
+                and event.data.get("status") == "ok"
+            ):
+                from .commands.planning import print_todos
+                print_todos(cli.agent.todo_tool.get_todos(), brief=True)
     except Exception:
         pass  # never let a UI error crash the runtime
 
@@ -513,6 +519,9 @@ def on_llm_text(cli: AgentaoCLI, chunk: str) -> None:
         # Batch-rendered: streaming raw markup is unreadable. Kept in case
         # a tool call follows (``show_pending_text``).
         cli._pending_text.append(chunk)
+        line = getattr(cli, "_turn_status", None)
+        if isinstance(line, TurnStatus) and chunk.strip():
+            line.writing = True
         return
     # Stopped, not dropped: ``close_stream`` starts it again for a tool.
     if cli.current_status and not cli._plain_stream.line_open:

@@ -237,7 +237,7 @@ One Rich renderable replaces the `threading.Timer` of each tool. It works like `
 ```
 
 - `Thinking` and `Writing` show the time of the whole turn; a tool shows its own. Markdown mode switches to `Writing` when the first text arrives, and still renders the answer whole at the end.
-- With parallel tools, the line shows the one that started first and still runs, plus `+N more`.
+- With parallel tools, the line shows the one that started first and still runs, plus `+N more`. While a sub-agent's tool runs, its `agent_*` tool is not counted: it started first and would hide the work.
 - A shell command shows its last non-empty line. `_OutputBuffer.feed` records that line as it goes, so a refresh does not read the whole buffer. The line is sanitized and cut to the display width.
 - Redrawing stops during a confirmation, a question, reasoning text and streamed text. Automatic compaction keeps its own status line and gives the spinner back when it ends.
 
@@ -255,7 +255,7 @@ The third row is needed because `last_turn` is not in the `agent_factory` contra
 
 ### 7.3 Task list
 
-After a successful `todo_write` in the main session, show the list with the renderer that `/todos` uses. Above 10 items, show the items in progress, the completed count and a pointer to `/todos`. A sub-agent's tool carries the `[name n/max]` label, and its list is not shown.
+After a successful `todo_write` in the main session, show the list with the renderer that `/todos` uses. Above 10 items, show the items in progress, the completed count and a pointer to `/todos`. A sub-agent's list is not shown: its events carry `child_task_id`. The `[name n/max]` label cannot tell them apart, because `TOOL_COMPLETE` does not carry it.
 
 ### 7.4 Toolbar width
 

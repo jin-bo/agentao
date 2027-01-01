@@ -350,10 +350,13 @@ def handle_agent_command(cli: AgentaoCLI, args: str) -> None:
         console.print(f"[info]Available: {available}[/info]\n")
         return
 
-    cli.current_status = console.status(
-        f"[bold cyan][{agent_name}] Thinking...[/bold cyan]", spinner="dots"
-    )
-    with cli.current_status:
+    from ..status_line import start_turn_status
+
+    start_turn_status(cli)
+    try:
         result = tool.execute(task=rest)
+    finally:
+        cli.current_status.stop()
+        cli.current_status = None
 
     console.print(Markdown(result))

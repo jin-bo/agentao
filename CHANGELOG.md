@@ -15,6 +15,10 @@ _Targeting 0.6.5. Add entries under the relevant heading as work lands._
 
 ### Changed
 
+- **The spinner shows what runs and for how long.** `Thinking…` and `Writing…` show the time of the turn, and a tool shows its own time and its last output line. With parallel tools, the line shows the oldest one and `+N more`.
+- **A turn longer than 10 seconds ends with a summary**, such as `Done · 26s · 4 tool calls` or `Stopped · 26s · max_iterations`.
+- **The task list is shown after each `todo_write`.** A list of more than 10 tasks shows only the work in progress; `/todos` shows all of it.
+- **The bottom bar fits the terminal.** When it is too narrow, the bar drops the directory first, then the model. The permission mode always stays.
 - **Full access from a tool confirmation needs a second key.** After `2`, the CLI says what the grant covers and how to end it. `y` grants it, `Esc` rejects the call, and any other key goes back to the menu.
 - **The confirmation for `replace` shows a diff** of all lines in place of `old_text` and `new_text`.
 - **The iteration-limit menu is in English**, and `1` names the real limit instead of always 100. An empty new instruction sends `Continue`.

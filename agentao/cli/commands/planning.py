@@ -28,17 +28,33 @@ def handle_todos_command(cli: AgentaoCLI, args: str = "") -> None:
         )
         return
 
+    print_todos(todos)
+
+
+#: ``todo_write`` shows a list up to this long whole.
+_BRIEF_TODOS = 10
+
+
+def print_todos(todos: list, *, brief: bool = False) -> None:
+    """Print the task list; ``brief`` shows only the work in progress of a long one."""
+    if not todos:
+        return
     done = sum(1 for t in todos if t["status"] == "completed")
     console.print(f"\n[info]Task List ({done}/{len(todos)} completed):[/info]\n")
+    shown = todos
+    if brief and len(todos) > _BRIEF_TODOS:
+        shown = [t for t in todos if t["status"] == "in_progress"][:_BRIEF_TODOS]
     _icons = {"pending": "○", "in_progress": "◉", "completed": "✓"}
     _colors = {"pending": "white", "in_progress": "yellow", "completed": "green"}
-    for todo in todos:
+    for todo in shown:
         status = todo["status"]
         icon = _icons.get(status, "○")
         color = _colors.get(status, "white")
         console.print(Text.assemble(
             "  ", (icon, color), " ", plain_text(todo["content"]), " ", (str(status), "dim"),
         ))
+    if shown is not todos:
+        console.print("  [dim]/todos shows the whole list[/dim]")
     console.print()
 
 

@@ -6,14 +6,18 @@ take the ``AgentaoCLI`` instance as their first argument.
 
 from __future__ import annotations
 
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 from pathlib import Path
+from time import monotonic
 from typing import TYPE_CHECKING, Callable, Dict, Optional
 
 from prompt_toolkit.formatted_text import ANSI
+from rich.cells import cell_len
 from rich.markdown import Markdown
 from rich.markup import escape as markup_escape
 
@@ -22,6 +26,7 @@ from ._globals import console, inert, plain_text, split_subcommand
 from .plain_stream import PlainStream
 from .plan_mode import active_mode, in_plan_mode
 from .session import checkpoint_session, refresh_ctx_pct
+from .status_line import fmt_elapsed, start_turn_status
 from .transport import close_stream, end_thinking
 
 if TYPE_CHECKING:
@@ -165,6 +170,19 @@ def get_user_input(cli: "AgentaoCLI") -> str:
         stop.set()
 
 
+_SGR_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _terminal_width() -> int:
+    """The prompt's own width; outside a prompt, the terminal's."""
+    from prompt_toolkit.application.current import get_app_or_none
+
+    app = get_app_or_none()
+    if app is not None:
+        return app.output.get_size().columns
+    return shutil.get_terminal_size().columns
+
+
 def get_status_toolbar(cli: "AgentaoCLI") -> ANSI:
     from ..context_manager import ContextManager
     from ..llm.thinking import sent_thinking
@@ -237,7 +255,7 @@ def get_status_toolbar(cli: "AgentaoCLI") -> ANSI:
                     tokens.append(f"\x1b[2m⊘ {name}\x1b[0m")
                 else:
                     tokens.append(f"\x1b[91m✗ {name}\x1b[0m")
-            agents_part = f"  {DIM}│{RST}  " + f"  {DIM}·{RST}  ".join(tokens)
+            agents_part = f"  {DIM}·{RST}  ".join(tokens)
         else:
             agents_part = ""
     except Exception:
@@ -248,24 +266,28 @@ def get_status_toolbar(cli: "AgentaoCLI") -> ANSI:
         if cli._acp_manager is not None:
             n_interact = cli._acp_manager.interactions.pending_count
             if n_interact:
-                acp_part = (
-                    f"  {DIM}│{RST}  "
-                    f"\x1b[93m⏳ {n_interact} ACP interaction(s)\x1b[0m"
-                )
+                acp_part = f"\x1b[93m⏳ {n_interact} ACP interaction(s)\x1b[0m"
     except Exception:
         pass
 
-    rule = "\x1b[34m" + "─" * 300 + RST
-    sep = f"  {DIM}│{RST}  "
     cwd = Path.cwd().name or str(Path.cwd())
-    status = (
-        f" {DIM}{model}{RST}{think_part}"
-        f"{sep}{mode_col}{mode_text}{RST}"
-        f"{sep}{ctx_col}{ctx_text}{RST}"
-        f"{sep}{DIM}{cwd}{RST}"
-        f"{agents_part}"
-        f"{acp_part}"
-    )
+    # In the order shown, with the order to drop in: the highest goes first.
+    parts = [
+        (5, f"{DIM}{model}{RST}{think_part}"),
+        (1, f"{mode_col}{mode_text}{RST}"),
+        (3, f"{ctx_col}{ctx_text}{RST}"),
+        (6, f"{DIM}{cwd}{RST}"),
+        (4, agents_part),
+        (2, acp_part),
+    ]
+    parts = [p for p in parts if p[1]]
+    width = _terminal_width()
+    sep = f"  {DIM}│{RST}  "
+    status = " " + sep.join(text for _, text in parts)
+    while len(parts) > 1 and cell_len(_SGR_RE.sub("", status)) > width:
+        parts.remove(max(parts))
+        status = " " + sep.join(text for _, text in parts)
+    rule = "\x1b[34m" + "─" * width + RST
     return ANSI(f"{rule}\n{status}")
 
 
@@ -729,10 +751,11 @@ def _run_agent_turn(
     """
     console.rule("[bold green]Assistant[/bold green]", style="green")
     cli._plain_stream = PlainStream()
-    cli.current_status = console.status("[bold yellow]Thinking…", spinner="dots")
-    cli.current_status.start()
+    before = getattr(cli.agent, "last_turn", None)
+    started = start_turn_status(cli).started
     try:
         response = cli.agent.chat(message, images=images)
+        seconds = monotonic() - started
         if consume_images:
             cli._staged_images = []
         cli.last_response = response
@@ -751,6 +774,7 @@ def _run_agent_turn(
     if unseen:
         console.print()
         _print_final_response(cli, unseen)
+    _print_turn_summary(cli, seconds, before)
 
     interrupted = cli._flush_acp_inbox()
     _report_memory_problems(cli)
@@ -763,6 +787,34 @@ def _run_agent_turn(
             cli._staged_images = []
         return _INTERRUPT_SENTINEL
     return response
+
+
+#: A shorter turn ends without a summary line.
+_SUMMARY_AFTER_S = 10
+
+
+def _print_turn_summary(cli: "AgentaoCLI", seconds: float, before: object) -> None:
+    """One line after a long turn: how it ended, and how long it took.
+
+    ``before`` is ``last_turn`` from before the turn. ``last_turn`` is not in
+    the agent-factory contract, so an agent without a new ``TurnOutcome`` gets
+    the time only, and no claim about the result.
+    """
+    from ..outcome import TurnOutcome
+
+    if seconds <= _SUMMARY_AFTER_S:
+        return
+    took = fmt_elapsed(seconds)
+    outcome = getattr(cli.agent, "last_turn", None)
+    if not isinstance(outcome, TurnOutcome) or outcome is before:
+        text = took
+    elif outcome.is_answer:
+        n = outcome.tool_count
+        calls = f" · {n} tool call{'' if n == 1 else 's'}" if n else ""
+        text = f"Done · {took}{calls}"
+    else:
+        text = f"Stopped · {took} · {outcome.incomplete_reason or outcome.status}"
+    console.print(plain_text(text, "dim"))
 
 
 def _report_memory_problems(cli: "AgentaoCLI") -> None:

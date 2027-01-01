@@ -68,7 +68,7 @@ When a background task finishes while the REPL is waiting at an empty prompt, th
 
 ## `/todos` — current task list
 
-For complex work, the agent may use the `todo_write` tool to maintain a task list. `/todos` prints that list.
+For complex work, the agent may use the `todo_write` tool to maintain a task list. The list is shown each time the agent changes it; a list of more than 10 tasks then shows only the tasks in progress. `/todos` prints the whole list.
 
 ```text
 > /todos
