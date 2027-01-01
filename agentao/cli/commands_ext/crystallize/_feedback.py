@@ -11,10 +11,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import readchar
 from rich.panel import Panel
 
 from ..._globals import console
+from ..._keys import ESC, read_key
 from ._evidence import render_crystallize_context
 
 if TYPE_CHECKING:
@@ -25,14 +25,17 @@ def _prompt_scope() -> str | None:
     console.print("\n[dim]Scope: [cyan]g[/cyan]lobal (~/.agentao/skills/) or [cyan]p[/cyan]roject (.agentao/skills/)?[/dim]")
     console.print("[dim]Press g or p[/dim]", end=" ")
     while True:
-        key = readchar.readkey()
+        try:
+            key = read_key()
+        except KeyboardInterrupt:
+            key = ESC
         if key == "g":
             console.print("\n")
             return "global"
         if key == "p":
             console.print("\n")
             return "project"
-        if key in (readchar.key.ESC, "\x03"):
+        if key == ESC:
             console.print("\n[warning]Cancelled.[/warning]\n")
             return None
 

@@ -58,6 +58,9 @@ class PendingInteraction:
     response: Optional[Dict[str, Any]] = None
     # The JSON-RPC request id from the server, needed to send back a response.
     rpc_request_id: Any = None
+    # The server process that sent the request. A restarted server numbers its
+    # requests again, so an old answer could approve a different request.
+    server_pid: Optional[int] = None
 
 
 class InteractionRegistry:

@@ -460,7 +460,7 @@ def test_sessions_delete_all_asks_about_every_file_it_deletes(
         path.write_bytes(b"\xff\xfe\x80")  # not in the session list, but deleted too
     out = io.StringIO()
     monkeypatch.setattr(command, "console", Console(file=out, width=200, theme=custom_theme))
-    monkeypatch.setattr(command.readchar, "readkey", lambda: key)
+    monkeypatch.setattr(command, "read_key", lambda: key)
     cli = SimpleNamespace(agent=SimpleNamespace(working_directory=tmp_path))
     command.handle_sessions_command(cli, "delete all")
     n = good + bad

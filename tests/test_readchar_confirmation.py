@@ -2,7 +2,7 @@
 
 from unittest.mock import patch
 import pytest
-import readchar
+from agentao.cli._keys import ESC
 
 # Agentao here writes to the process cwd: see ``isolated_cwd`` in conftest.py.
 pytestmark = pytest.mark.usefixtures("isolated_cwd")
@@ -13,7 +13,7 @@ def test_single_key_confirmation_1():
 
     with patch('agentao.cli.app.load_env_files'), patch('agentao.cli.subcommands._load_and_register_plugins'):
         with patch('agentao.cli.app.Agentao') as mock_agent_class:
-            with patch('agentao.cli.transport.readchar.readkey', return_value='1'):
+            with patch('agentao.cli.transport.read_key', return_value='1'):
                 from agentao.cli import AgentaoCLI
 
                 cli = AgentaoCLI()
@@ -34,7 +34,7 @@ def test_single_key_confirmation_2():
 
     with patch('agentao.cli.app.load_env_files'), patch('agentao.cli.subcommands._load_and_register_plugins'):
         with patch('agentao.cli.app.Agentao') as mock_agent_class:
-            with patch('agentao.cli.transport.readchar.readkey', return_value='2'):
+            with patch('agentao.cli.transport.read_key', return_value='2'):
                 from agentao.cli import AgentaoCLI
 
                 cli = AgentaoCLI()
@@ -55,7 +55,7 @@ def test_single_key_confirmation_3():
 
     with patch('agentao.cli.app.load_env_files'), patch('agentao.cli.subcommands._load_and_register_plugins'):
         with patch('agentao.cli.app.Agentao') as mock_agent_class:
-            with patch('agentao.cli.transport.readchar.readkey', return_value='3'):
+            with patch('agentao.cli.transport.read_key', return_value='3'):
                 from agentao.cli import AgentaoCLI
 
                 cli = AgentaoCLI()
@@ -76,7 +76,7 @@ def test_esc_key_cancels():
 
     with patch('agentao.cli.app.load_env_files'), patch('agentao.cli.subcommands._load_and_register_plugins'):
         with patch('agentao.cli.app.Agentao') as mock_agent_class:
-            with patch('agentao.cli.transport.readchar.readkey', return_value=readchar.key.ESC):
+            with patch('agentao.cli.transport.read_key', return_value=ESC):
                 from agentao.cli import AgentaoCLI
 
                 cli = AgentaoCLI()
@@ -96,7 +96,7 @@ def test_ctrl_c_cancels():
 
     with patch('agentao.cli.app.load_env_files'), patch('agentao.cli.subcommands._load_and_register_plugins'):
         with patch('agentao.cli.app.Agentao') as mock_agent_class:
-            with patch('agentao.cli.transport.readchar.readkey', return_value=readchar.key.CTRL_C):
+            with patch('agentao.cli.transport.read_key', side_effect=KeyboardInterrupt):
                 from agentao.cli import AgentaoCLI
 
                 cli = AgentaoCLI()
@@ -117,7 +117,7 @@ def test_ignore_invalid_keys():
     with patch('agentao.cli.app.load_env_files'), patch('agentao.cli.subcommands._load_and_register_plugins'):
         with patch('agentao.cli.app.Agentao') as mock_agent_class:
             # Simulate pressing 'a' (invalid), then '1' (valid)
-            with patch('agentao.cli.transport.readchar.readkey', side_effect=['a', 'b', '1']):
+            with patch('agentao.cli.transport.read_key', side_effect=['a', 'b', '1']):
                 from agentao.cli import AgentaoCLI
 
                 cli = AgentaoCLI()
@@ -138,7 +138,7 @@ def test_no_enter_required():
     with patch('agentao.cli.app.load_env_files'), patch('agentao.cli.subcommands._load_and_register_plugins'):
         with patch('agentao.cli.app.Agentao') as mock_agent_class:
             # Mock readkey to return '1' - no Enter simulation needed
-            with patch('agentao.cli.transport.readchar.readkey', return_value='1') as mock_readkey:
+            with patch('agentao.cli.transport.read_key', return_value='1') as mock_readkey:
                 from agentao.cli import AgentaoCLI
 
                 cli = AgentaoCLI()

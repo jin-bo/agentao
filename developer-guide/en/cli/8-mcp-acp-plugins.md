@@ -356,12 +356,27 @@ The state colors map to:
 
 A server can ask you to approve one of its tool calls, or ask for free text (the [`_agentao.cn/ask_user`](/en/appendix/c-acp-messages#c-11-agentao-cn-ask-user-⇠-request-extension) extension). The request becomes a **pending interaction**, and the CLI asks you inline. It asks during `/acp send`, and otherwise at the next idle point.
 
-A permission request shows the tool, its kind and up to six of its arguments. Answer with one key:
+A permission request shows the tool, its kind, and all of its arguments and text. The menu lists only the options that the server offered:
 
 ```text
- 1. Approve once  2. Approve all  3. Reject once  4. Reject all
- Press 1-4 · Esc to reject
+  1  Allow this call — Yes
+  2  Allow all future calls, as the server decides — Always allow
+  3  Reject this call — No
+
+Esc  Reject this call
 ```
+
+The first words say what the option does. The server's own name for it comes after the dash.
+
+| Key | Answer |
+|---|---|
+| `1` / `2` | Allow this call / allow all future calls |
+| `3` / `4` | Reject this call / reject all future calls |
+| `5`–`9` | Any other option. `Scope not stated` means that the server did not say how long it lasts |
+| `Esc` | Rejects this call. If the server offers no such option, cancels the request |
+| `Ctrl+C` | Cancels the request. During `/acp send`, also cancels the turn |
+
+A key for an option that was not offered does nothing. `Esc` and `Ctrl+C` never choose a permanent option. The server stores a permanent answer, and it does not change your local [permission mode](/en/cli/3-permissions-modes).
 
 For an input request, type a reply at the `>` prompt. An empty reply cancels the request.
 

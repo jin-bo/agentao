@@ -437,7 +437,7 @@ def test_the_cli_full_access_shortcut_does_not_approve_a_gated_call(capsys):
     from agentao.transport import confirmation
 
     note = "An MCP skill is loaded (mcp:docs:x)."
-    with patch("agentao.cli.transport.readchar.readkey", side_effect=readkey):
+    with patch("agentao.cli.transport.read_key", side_effect=readkey):
         cli = _cli()
         assert cli.confirm_tool_execution("run_shell_command", "d", {"command": "ls"}) is True
         assert keys == [], "an ungated call keeps full-access's shortcut"
@@ -750,7 +750,7 @@ def test_a_gated_cli_prompt_offers_no_standing_grant(capsys):
     keys = iter(["2", "1"])
     cli = _cli()
     cli.current_mode = None
-    with patch("agentao.cli.transport.readchar.readkey", side_effect=lambda: next(keys)), \
+    with patch("agentao.cli.transport.read_key", side_effect=lambda: next(keys)), \
             confirmation.gated("note"):
         assert cli.confirm_tool_execution("run_shell_command", "d", {"command": "ls"}) is True
     assert cli.allow_all_tools is False, "'2' was ignored; '1' answered this call only"

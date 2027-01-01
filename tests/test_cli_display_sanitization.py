@@ -139,7 +139,7 @@ def _capture(monkeypatch) -> io.StringIO:
 @pytest.mark.parametrize("payload", [CURSOR_SPOOF, MARKUP_SPOOF])
 def test_confirmation_prompt_renders_arguments_inert(cli, monkeypatch, payload):
     buf = _capture(monkeypatch)
-    with patch("agentao.cli.transport.readchar.readkey", return_value="3"):
+    with patch("agentao.cli.transport.read_key", return_value="3"):
         assert cli.confirm_tool_execution("run_shell_command", "d", {"command": payload}) is False
 
     out = buf.getvalue()
@@ -153,7 +153,7 @@ def test_confirmation_prompt_renders_arguments_inert(cli, monkeypatch, payload):
 def test_confirmation_prompt_escapes_the_argument_key(cli, monkeypatch):
     """Keys are model-authored too — the site prints ``{key}: {value}``."""
     buf = _capture(monkeypatch)
-    with patch("agentao.cli.transport.readchar.readkey", return_value="3"):
+    with patch("agentao.cli.transport.read_key", return_value="3"):
         cli.confirm_tool_execution("t", "d", {"[black on black]k": "v"})
     assert "\x1b[30;40m" not in buf.getvalue()
 
@@ -188,7 +188,7 @@ def test_max_iterations_pending_calls_are_inert(cli, monkeypatch):
     buf = _capture(monkeypatch)
     from agentao.cli import transport
 
-    with patch("agentao.cli.transport.readchar.readkey", return_value="2"):
+    with patch("agentao.cli.transport.read_key", return_value="2"):
         transport.on_max_iterations(
             cli, 100, [{"name": "[black on black]evil", "args": {"command": MARKUP_SPOOF}}]
         )

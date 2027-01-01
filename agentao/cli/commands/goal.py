@@ -16,9 +16,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Tuple
 
-import readchar
 
 from .._globals import console, split_subcommand
+from .._keys import read_key
 from ..plan_mode import in_plan_mode
 from ..duration import DurationParseError, parse_duration
 from ..goal_state import (
@@ -135,7 +135,7 @@ def _set_goal(cli: "AgentaoCLI", args: str, existing: Optional[GoalState], proje
             f"({existing.status_label()}): {existing.objective!r}.[/warning]"
         )
         console.print("[warning]Replace it? Press 1 to confirm, any other key to cancel.[/warning]")
-        if readchar.readkey() != "1":
+        if read_key() != "1":
             console.print("\n[info]Cancelled.[/info]\n")
             return
 

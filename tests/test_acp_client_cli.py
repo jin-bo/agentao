@@ -201,7 +201,7 @@ class TestInlineInteractionSanitized:
         )
         mock_mgr = MagicMock()
         with patch.object(acp_mod, "console", fake_console), patch.object(
-            acp_mod.readchar, "readkey", return_value="3"
+            acp_mod, "read_key", return_value="\x1b"
         ):
             acp_mod._handle_inline_interaction(None, mock_mgr, "srv", i)
         return buf.getvalue()

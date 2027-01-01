@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import time as _time
-from typing import TYPE_CHECKING
+from collections import Counter
+from typing import TYPE_CHECKING, NamedTuple
 
-import readchar
+from rich.markup import escape as markup_escape
+from rich.padding import Padding
+from rich.text import Text
 
+from ...security.terminal_text import sanitize_terminal_text
 from .._globals import console, split_subcommand, unknown_subcommand
+from .._keys import ESC, read_key
 
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
@@ -239,101 +244,210 @@ def _acp_restart(cli: AgentaoCLI, name: str) -> None:
         console.print(f"\n[error]Unknown ACP server: {name}[/error]\n")
 
 
+# ACP option kind → its fixed key and what it does. This text is the client's
+# own and comes first on the line: the server names an option freely, and may
+# call an ``allow_always`` one "Yes, once".
+_PERMISSION_KINDS = {
+    "allow_once": ("1", "Allow this call", "green"),
+    "allow_always": ("2", "Allow all future calls, as the server decides", "green"),
+    "reject_once": ("3", "Reject this call", "red"),
+    "reject_always": ("4", "Reject all future calls, as the server decides", "red"),
+}
+_OTHER_OPTION_KEYS = "56789"
+
+
+class _MenuOption(NamedTuple):
+    option_id: str
+    label: str
+    name: str
+    style: str
+
+
+def _inert(value: object) -> str:
+    """Server text that is safe to print.
+
+    JSON can carry half of a surrogate pair (an emoji cut in two). The terminal
+    cannot encode it, and the error would leave the request pending for ever.
+    """
+    return sanitize_terminal_text(str(value)).encode("utf-8", "replace").decode("utf-8")
+
+
+def _one_line(value: object) -> str:
+    """Server text for a one-line field: inert, with no line break or tab."""
+    # Split before sanitizing too: it drops ``\r`` and ``\v`` outright, which
+    # would join the words they separate.
+    return " ".join(_inert(" ".join(str(value).split())).split())
+
+
+def _permission_menu(options: list) -> tuple[dict[str, _MenuOption], list[str]]:
+    """``(key → option, notes)`` for the options a permission request offers.
+
+    A key never stands for an option of another kind: a standard kind that was
+    not offered has no key at all.
+    """
+    from ...acp_client.manager.helpers import _opt_id
+
+    offered = [(oid, o) for o in options if (oid := _opt_id(o)) is not None]
+    counts = Counter(oid for oid, _ in offered)
+    menu: dict[str, _MenuOption] = {}
+    other: list[_MenuOption] = []
+    for oid, option in offered:
+        if counts[oid] > 1:
+            continue
+        kind = option.get("kind")
+        name = _one_line(option.get("name") or option.get("label") or "") or _one_line(oid)
+        known = _PERMISSION_KINDS.get(kind) if isinstance(kind, str) else None
+        key, label, style = known or ("", "Scope not stated", "yellow")
+        entry = _MenuOption(oid, label, name, style)
+        if key and key not in menu:
+            menu[key] = entry
+        else:
+            other.append(entry)
+    menu = dict(sorted(menu.items()))
+    menu.update(zip(_OTHER_OPTION_KEYS, other))
+
+    notes = []
+    repeated = sum(n for n in counts.values() if n > 1)
+    if repeated:
+        notes.append(f"{repeated} options cannot be chosen: they share an ID.")
+    hidden = len(other) - len(_OTHER_OPTION_KEYS)
+    if hidden > 0:
+        notes.append(f"{hidden} more option(s) cannot be chosen here.")
+    return menu, notes
+
+
+def _print_server_block(text: Text) -> None:
+    """Print server text indented deeper than any menu line, wrapped lines too."""
+    # Rich measures a tab as no width, and would then wrap the line too early.
+    text.expand_tabs(8)
+    console.print(Padding(text, (0, 0, 0, 6), expand=False))
+
+
+def _print_server_field(name: object, value: object) -> None:
+    _print_server_block(Text.assemble(
+        (f"{_one_line(name)}: ", "cyan"), _inert(value),
+    ))
+
+
+def _print_permission_request(server_name: str, interaction) -> None:
+    """Show all of a permission request. Nothing is cut: the user answers for it."""
+    console.print()
+    console.print(Text(
+        f"Permission request from '{_one_line(server_name)}' (remote)",
+        style="bold yellow",
+    ))
+    details = interaction.details if isinstance(interaction.details, dict) else {}
+    tool_call = details.get("toolCall")
+    if not isinstance(tool_call, dict):
+        _print_server_block(Text(_inert(interaction.prompt or "(no description)")))
+        return
+
+    title = Text(_one_line(tool_call.get("title") or "unknown tool"), style="cyan")
+    if tool_call.get("kind"):
+        title.append(f" ({_one_line(tool_call['kind'])})", style="dim")
+    _print_server_block(title)
+    raw_input = tool_call.get("rawInput")
+    if isinstance(raw_input, dict):
+        for key, value in raw_input.items():
+            _print_server_field(key, value)
+    elif raw_input is not None:
+        _print_server_field("input", raw_input)
+    locations = tool_call.get("locations")
+    for place in locations if isinstance(locations, list) else []:
+        if isinstance(place, dict) and place.get("path"):
+            line = place.get("line")
+            place = place["path"] if line is None else f"{place['path']}:{line}"
+        _print_server_field("location", place)
+    content = tool_call.get("content")
+    if content is not None and not isinstance(content, list):
+        content = [content]
+    for entry in content or []:
+        if not isinstance(entry, dict):
+            _print_server_field("content", entry)
+            continue
+        block = entry.get("content")
+        if not isinstance(block, dict):
+            # A diff: path, oldText, newText.
+            for key, value in entry.items():
+                if key != "type":
+                    _print_server_field(key, value)
+        elif block.get("type", "text") == "text" and block.get("text"):
+            _print_server_block(Text(_inert(block["text"])))
+        else:
+            _print_server_block(Text(f"({_one_line(block.get('type') or 'unknown')} content)", style="dim"))
+            # A resource or a link: its URI and text, but no base64 payload.
+            resource = block.get("resource")
+            for part in (block, resource if isinstance(resource, dict) else {}):
+                for key, value in part.items():
+                    if key not in ("type", "resource", "data", "blob", "annotations", "_meta"):
+                        _print_server_field(key, value)
+
+
+def _ask_permission(mgr, server_name: str, interaction) -> None:
+    """Show a permission request and send the answer the user picks.
+
+    ``Esc`` and Ctrl+C never pick a permanent option. Ctrl+C answers
+    ``cancelled``, then raises, so that the caller can stop what it was doing.
+    """
+    from ...acp_client.manager.helpers import _extract_options
+
+    def answer(option: _MenuOption | None) -> None:
+        # Settle first, then say so: the text must not claim what did not happen.
+        if not mgr.answer_permission(
+            server_name, interaction.request_id, option.option_id if option else None,
+        ):
+            console.print("[warning]This request is no longer pending.[/warning]")
+        elif option is None:
+            console.print("[red]Request cancelled.[/red]")
+        else:
+            console.print(Text(f"Answered: {option.label} — {option.name}", style=option.style))
+
+    # The display too: it is as long as the server makes it, so Ctrl+C can come
+    # before the menu does.
+    try:
+        _print_permission_request(server_name, interaction)
+        menu, notes = _permission_menu(_extract_options(interaction))
+
+        console.print()
+        for key, option in menu.items():
+            console.print(
+                Text.assemble(
+                    "  ", (key, option.style), f"  {option.label}", (f" — {option.name}", "dim"),
+                ),
+                no_wrap=True, overflow="ellipsis",
+            )
+        for note in notes:
+            console.print(Text(f"  {note}", style="yellow"))
+        rejects = "3" in menu
+        console.print(Text(f"\nEsc  {'Reject this call' if rejects else 'Cancel the request'}", style="dim"))
+        while (key := read_key()) != ESC and key not in menu:
+            pass
+    except KeyboardInterrupt:
+        answer(None)
+        raise
+    answer(menu.get("3" if key == ESC else key))
+
+
 def _handle_inline_interaction(cli, mgr, server_name: str, interaction) -> None:
     """Display an interaction and prompt the user inline during an active send.
 
-    Uses readchar for single-key permission input and console.input() for
-    free-form text input.  Runs on the main thread.
+    One key for a permission request, a line of text for an input request.
+    Runs on the main thread. Ctrl+C at a permission request raises
+    ``KeyboardInterrupt`` once the request is answered.
     """
     from ...acp_client.interaction import InteractionKind
-    from ...acp_client.render import _sanitize_terminal_text as _san
 
     if interaction.kind == InteractionKind.PERMISSION:
-        console.print(
-            f"\n[bold yellow]Permission request from '{server_name}':[/bold yellow]"
-        )
-        # Extract structured tool call info if available.
-        tool_call = None
-        if interaction.details:
-            tool_call = interaction.details.get("toolCall")
-
-        if isinstance(tool_call, dict):
-            # All of title / rawInput / content / prompt below are
-            # server-controlled; sanitize terminal escapes before printing so a
-            # hostile server can't drive ANSI/OSC sequences into the terminal
-            # via the inline permission prompt (this path bypasses render.py).
-            title = _san(tool_call.get("title") or "unknown tool")
-            kind = tool_call.get("kind", "")
-            kind_str = f" [dim]({kind})[/dim]" if kind else ""
-            console.print(f"  [cyan]{title}[/cyan]{kind_str}")
-            raw_input = tool_call.get("rawInput")
-            if isinstance(raw_input, dict) and raw_input:
-                for k, v in list(raw_input.items())[:6]:
-                    val = _san(str(v))
-                    if len(val) > 80:
-                        val = val[:77] + "..."
-                    console.print(f"    {_san(str(k))}: [dim]{val}[/dim]")
-                if len(raw_input) > 6:
-                    console.print(f"    [dim]... +{len(raw_input) - 6} more[/dim]")
-            content = tool_call.get("content")
-            if isinstance(content, list):
-                for entry in content[:2]:
-                    if isinstance(entry, dict):
-                        c = entry.get("content")
-                        if isinstance(c, dict) and c.get("text"):
-                            console.print(f"    [dim]{_san(str(c['text']))[:100]}[/dim]")
-        else:
-            prompt_text = (
-                _san(interaction.prompt)[:120]
-                if interaction.prompt
-                else "(no description)"
-            )
-            console.print(f"  {prompt_text}")
-        console.print(
-            "\n [green]1[/green]. Approve once  "
-            "[green]2[/green]. Approve all  "
-            "[red]3[/red]. Reject once  "
-            "[red]4[/red]. Reject all"
-        )
-        console.print(
-            " [dim]Press 1-4 · Esc to reject[/dim]",
-            end=" ",
-        )
-        while True:
-            key = readchar.readkey()
-            if key == "1":
-                console.print("\n[green]Approved (once)[/green]")
-                mgr.approve_interaction(server_name, interaction.request_id)
-                return
-            elif key == "2":
-                console.print("\n[green]Approved (all future calls)[/green]")
-                mgr.approve_interaction(
-                    server_name, interaction.request_id, always=True
-                )
-                return
-            elif key == "3":
-                console.print("\n[red]Rejected (once)[/red]")
-                mgr.reject_interaction(server_name, interaction.request_id)
-                return
-            elif key == "4":
-                console.print("\n[red]Rejected (all future calls)[/red]")
-                mgr.reject_interaction(
-                    server_name, interaction.request_id, always=True
-                )
-                return
-            elif key in (readchar.key.ESC, readchar.key.CTRL_C):
-                console.print("\n[red]Rejected (cancelled)[/red]")
-                mgr.reject_interaction(server_name, interaction.request_id)
-                return
+        _ask_permission(mgr, server_name, interaction)
 
     elif interaction.kind == InteractionKind.INPUT:
         prompt_text = (
-            _san(interaction.prompt) if interaction.prompt else "(input requested)"
+            _inert(interaction.prompt) if interaction.prompt else "(input requested)"
         )
         console.print(
-            f"\n[bold magenta]Input request from '{server_name}':[/bold magenta]"
+            f"\n[bold magenta]Input request from '{markup_escape(server_name)}':[/bold magenta]"
         )
-        console.print(f"  {prompt_text}")
+        console.print(f"  {markup_escape(prompt_text)}")
         try:
             from prompt_toolkit import PromptSession as _PS
             from prompt_toolkit.formatted_text import ANSI as _ANSI
@@ -397,8 +511,12 @@ def run_acp_prompt_inline(cli: AgentaoCLI, name: str, message: str) -> None:
 
     # Handle any pending interactions before sending a new prompt.
     pending = mgr.interactions.list_pending(server=name)
-    for interaction in pending:
-        _handle_inline_interaction(cli, mgr, name, interaction)
+    try:
+        for interaction in pending:
+            _handle_inline_interaction(cli, mgr, name, interaction)
+    except KeyboardInterrupt:
+        console.print(f"\n[warning]Nothing sent to '{name}'.[/warning]\n")
+        return
 
     # Track interactions so we only react to NEW ones during this send.
     seen_ids = {

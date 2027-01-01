@@ -657,9 +657,9 @@ class AgentaoCLI:
         from .acp_inbox import try_acp_explicit_route
         return try_acp_explicit_route(self, user_input)
 
-    def _flush_acp_inbox(self) -> None:
+    def _flush_acp_inbox(self) -> bool:
         from .acp_inbox import flush_acp_inbox
-        flush_acp_inbox(self)
+        return flush_acp_inbox(self)
 
     # ── Transport protocol delegation ───────────────────────────────────
 

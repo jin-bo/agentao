@@ -85,7 +85,7 @@ def test_goal_is_refused(planning):
 
 def test_the_confirmation_prompt_always_asks_and_grants_nothing(planning):
     planning.allow_all_tools = True
-    with patch("agentao.cli.transport.readchar.readkey", side_effect=["2", "3"]):
+    with patch("agentao.cli.transport.read_key", side_effect=["2", "3"]):
         assert planning.confirm_tool_execution("web_fetch", "d", {}) is False
     assert _mode(planning) is PermissionMode.PLAN
 
@@ -139,7 +139,7 @@ def test_leaving_restores_the_mode_from_before(cli, mode, said):
 @pytest.mark.parametrize("mode", [READ_ONLY, WRITE])
 def test_leaving_says_that_a_held_grant_is_in_force_again(cli, mode, said):
     cli._apply_mode(mode)
-    with patch("agentao.cli.transport.readchar.readkey", return_value="2"):
+    with patch("agentao.cli.transport.read_key", return_value="2"):
         assert cli.confirm_tool_execution("web_fetch", "d", {}) is True
     handle_plan_command(cli, "")
     assert cli.allow_all_tools is False
@@ -186,7 +186,7 @@ def test_leaving_a_hosts_plan_mode_restores_the_sessions_own_mode(cli, mode):
 
 def test_leaving_a_hosts_plan_mode_ends_a_live_grant(cli):
     """The grant's own full access was never saved, so it is not restored."""
-    with patch("agentao.cli.transport.readchar.readkey", return_value="2"):
+    with patch("agentao.cli.transport.read_key", return_value="2"):
         assert cli.confirm_tool_execution("write_file", "d", {}) is True
     _by_host(cli)
     leave_plan_mode(cli)
@@ -244,7 +244,7 @@ def test_the_model_gets_the_short_prompt_and_no_plan_tools(planning):
 
 
 def _grant_then_plan_then_host_leaves(cli):
-    with patch("agentao.cli.transport.readchar.readkey", return_value="2"):
+    with patch("agentao.cli.transport.read_key", return_value="2"):
         assert cli.confirm_tool_execution("write_file", "d", {}) is True
     _by_command(cli)
     assert cli._plan_held_grant is True
@@ -276,7 +276,7 @@ def test_resume_ends_a_held_grant(cli):
 def test_a_held_grant_does_not_approve_after_a_host_ends_plan_mode(cli):
     """``current_mode`` said full-access, so the prompt was skipped."""
     _grant_then_plan_then_host_leaves(cli)
-    with patch("agentao.cli.transport.readchar.readkey", return_value="3"):
+    with patch("agentao.cli.transport.read_key", return_value="3"):
         assert cli.confirm_tool_execution("web_fetch", "d", {}) is False
 
 
@@ -288,5 +288,5 @@ def test_the_prompt_is_not_skipped_once_a_host_narrows_the_mode(cli, through_pla
     if through_plan:
         _by_command(cli)
     cli.agent.set_permission_mode("workspace-write")
-    with patch("agentao.cli.transport.readchar.readkey", return_value="3"):
+    with patch("agentao.cli.transport.read_key", return_value="3"):
         assert cli.confirm_tool_execution("run_shell_command", "d", {}) is False
