@@ -13,7 +13,7 @@ v2 features (this file):
                 shell always expanded; write/edit show diff instead
   - Diff 渲染 — replace: colored unified diff of old→new;
                 write_file: syntax-highlighted content preview (first N lines)
-  - 进度增强  — live elapsed counter on spinner for tools running > 0.5 s
+  - Status line — the running tool, its time and last output line (``status_line.py``)
 
 Design rules:
   - Never raises. All exceptions are swallowed.
@@ -39,6 +39,7 @@ from rich.syntax import Syntax
 from rich.text import Text
 
 from ..security.terminal_text import sanitize_terminal_text
+from .status_line import RunningTool
 from .transport import AgentEvent, EventType
 
 
@@ -80,10 +81,6 @@ _OUTPUT_TOOLS: frozenset[str] = frozenset({"run_shell_command"})
 
 # Tools rendered via diff / preview instead of raw output
 _DIFF_TOOLS: frozenset[str] = frozenset({"replace", "write_file"})
-
-# Progress timer thresholds
-_PROGRESS_DELAY    = 0.5   # seconds before first elapsed update
-_PROGRESS_INTERVAL = 0.3   # seconds between updates
 
 # Whole escape sequences: a string (OSC, DCS, …: a title, a clipboard write)
 # up to its terminator, a CSI sequence, and the short ones such as ``ESC c``.
@@ -400,6 +397,7 @@ _MAX_DISPLAY_CHARS = 1200
 class _OutputBuffer:
     _lines: list[str] = field(default_factory=list)
     _current: str = field(default="")
+    last_line: str = ""  # the latest that is not blank, cleaned, for the status line
 
     def feed(self, chunk: str) -> None:
         """Accept a raw output chunk.
@@ -412,6 +410,16 @@ class _OutputBuffer:
         # Normalize Windows CRLF → LF before bare-\r processing
         chunk = chunk.replace("\r\n", "\n")
         combined = self._current + chunk
+        # ``_current`` has no line break, so only the chunk is searched: a long
+        # line in small pieces must not be scanned again for each piece.
+        recent = re.split(r"[\r\n]", chunk)
+        recent[0] = self._current[:1000] + recent[0]
+        for line in reversed(recent):
+            # A status line shows far fewer characters than this.
+            line = sanitize_terminal_text(_strip_ansi(line[:1000])).strip()
+            if line:
+                self.last_line = line
+                break
         parts = combined.split("\n")
         for part in parts[:-1]:
             # Bare \r: carriage-return overwrite — keep only last segment
@@ -464,11 +472,12 @@ class _ToolState:
     tool: str
     call_id: str
     header: str
+    title: str = ""  # the header without markup, for the status line
+    parent: str = ""  # a sub-agent's row: the ``agent_*`` tool that runs it
     buffer: _OutputBuffer = field(default_factory=_OutputBuffer)
     start_ts: float = field(default_factory=monotonic)
     show_output: bool = True   # True → render buffered output at completion
     diff_context: dict = field(default_factory=dict)  # populated for replace/write_file
-    _timer: object = field(default=None, repr=False)  # threading.Timer | None
 
 
 # ── Output summary helpers ────────────────────────────────────────────────────
@@ -587,58 +596,29 @@ class DisplayController:
             except Exception:
                 pass
 
-    def _start_spinner(self, text: Optional[str] = None) -> None:
+    def _start_spinner(self) -> None:
         st = self._get_status()
         if st is not None:
             try:
-                if text:
-                    st.update(text)
                 st.start()
             except Exception:
                 pass
 
-    def _update_spinner(self, text: str) -> None:
-        st = self._get_status()
-        if st is not None:
-            try:
-                st.update(text)
-            except Exception:
-                pass
+    def running_tools(self) -> list[RunningTool]:
+        """The tools that run now, oldest first, for the status line.
 
-    # ── Progress timer ────────────────────────────────────────────────────────
+        An ``agent_*`` tool is left out while a tool of its sub-agent runs: it
+        started first, so it would hide the work for the whole run.
 
-    def _arm_progress_timer(self, call_id: str, header: str, start_ts: float) -> None:
-        """Start a daemon timer that updates the spinner with elapsed time."""
-        def _tick() -> None:
-            with self._lock:
-                if call_id not in self._states:
-                    return
-            elapsed = monotonic() - start_ts
-            self._update_spinner(f"[dim]{header}[/dim]  [dim]{elapsed:.1f}s[/dim]")
-            # Schedule next tick
-            t = threading.Timer(_PROGRESS_INTERVAL, _tick)
-            t.daemon = True
-            with self._lock:
-                state = self._states.get(call_id)
-                if state is not None:
-                    state._timer = t
-                    t.start()
-
-        t = threading.Timer(_PROGRESS_DELAY, _tick)
-        t.daemon = True
+        Called by Rich's refresh thread, which holds the console's lock: never
+        print while ``_lock`` is held.
+        """
         with self._lock:
-            state = self._states.get(call_id)
-            if state is not None:
-                state._timer = t
-        t.start()
-
-    def _cancel_progress_timer(self, state: _ToolState) -> None:
-        if state._timer is not None:
-            try:
-                state._timer.cancel()
-            except Exception:
-                pass
-            state._timer = None
+            parents = {s.parent for s in self._states.values()}
+            return [
+                RunningTool(s.title, s.start_ts, s.buffer.last_line)
+                for s in self._states.values() if s.tool not in parents
+            ]
 
     # ── Tool lifecycle ────────────────────────────────────────────────────────
 
@@ -653,7 +633,8 @@ class DisplayController:
         # label, either of which Rich would otherwise read as tags — dropping
         # text, or raising on a stray closing tag and losing the line.
         header = _build_header(tool, args)
-        header = _inert(f"{label} {header}" if label else header)
+        title = f"{label} {header}" if label else header
+        header = _inert(title)
         show_output = tool in _OUTPUT_TOOLS
 
         # Collect diff context for write/edit tools
@@ -674,6 +655,9 @@ class DisplayController:
 
         state = _ToolState(
             tool=tool, call_id=call_id, header=header,
+            title=sanitize_terminal_text(title),
+            # ``[name n/max]`` -> ``agent_name``, as ``AgentToolWrapper.name`` does.
+            parent="agent_" + label[1:].rsplit(" ", 1)[0].replace("-", "_") if label else "",
             show_output=show_output, diff_context=diff_ctx,
         )
 
@@ -688,10 +672,7 @@ class DisplayController:
             self._console.print(f"  [dim]+ {header}[/dim]")
         else:
             self._console.print(f"[bold yellow]{header}[/bold yellow]")
-        self._start_spinner(f"[dim]⚙ {header}[/dim]")
-
-        # Arm progress timer (fires after _PROGRESS_DELAY seconds)
-        self._arm_progress_timer(call_id, header, state.start_ts)
+        self._start_spinner()
 
     def _on_tool_output(self, chunk: str, call_id: str) -> None:
         # All output — including shell — is buffered and shown at completion.
@@ -716,10 +697,8 @@ class DisplayController:
 
         if state is None:
             if not still_active:
-                self._start_spinner("[bold yellow]Thinking…[/bold yellow]")
+                self._start_spinner()
             return
-
-        self._cancel_progress_timer(state)
 
         # ── Flush buffer and decide what to show ──────────────────────────────
         state.buffer.flush()
@@ -772,9 +751,9 @@ class DisplayController:
                 self._console.print(f"[red]✗[/red] [dim]{state.header}[/dim]{dur_str}{err_str}{summary_str}")
             self._console.print()
 
-        # Only restore "Thinking…" once the last tool in a parallel batch is done
+        # Only restore the spinner once the last tool in a parallel batch is done
         if not still_active:
-            self._start_spinner("[bold yellow]Thinking…[/bold yellow]")
+            self._start_spinner()
 
     # ── Sub-agent lifecycle ───────────────────────────────────────────────────
 
@@ -789,7 +768,7 @@ class DisplayController:
         task_preview = f": [dim]{_inert(_t)}[/dim]" if _t else ""
         self._stop_spinner()
         self._console.rule(f"[bold cyan]▶ {label}{task_preview}[/bold cyan]", style="cyan")
-        self._start_spinner(f"[bold cyan]{label} Running…[/bold cyan]")
+        self._start_spinner()
 
     def _on_agent_end(self, d: dict) -> None:
         label = _inert(f"[{d.get('agent', 'agent')}]")
@@ -823,4 +802,4 @@ class DisplayController:
             style = "red"
         self._stop_spinner()
         self._console.rule(f"[bold {style}]◀ {label}  {stats}[/bold {style}]", style=style)
-        self._start_spinner("[bold yellow]Thinking…[/bold yellow]")
+        self._start_spinner()

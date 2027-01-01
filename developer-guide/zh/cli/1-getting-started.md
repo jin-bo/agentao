@@ -32,6 +32,21 @@ Model: gpt-5.4 · Mode: workspace-write
 
 规则就这一条。以 `/` 开头的是 CLI 命令（会话级别）；其他都是 agent 的一轮对话（agent 级别）。
 
+## Agent 工作时的显示
+
+转圈行显示 agent 正在做什么，以及用了多久：
+
+```text
+⠋ Thinking… 12s · Ctrl+C to interrupt
+⠹ $ pytest tests/ · 8s · 12 passed
+```
+
+`Thinking…` 和 `Writing…` 显示整轮的用时。工具显示它自己的用时，shell 命令还会显示最后一行输出。多个工具并行时，显示最先开始的那个，并加上 `+N more`。
+
+超过 10 秒的一轮，结束时会多一行：`Done · 26s · 4 tool calls`；没有得到完整回答时是 `Stopped · 26s · <原因>`。
+
+底栏显示模型、权限模式、上下文用量、目录、后台 agent 和待处理的 ACP 请求。终端较窄时会省略一部分，最先省略目录。权限模式始终保留。
+
 ## `/help` — 列出所有命令
 
 ```text

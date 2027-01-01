@@ -176,7 +176,9 @@ def _clock(monkeypatch, *readings):
 
 
 def _cli():
-    return SimpleNamespace(current_status=_Status(), _compaction_pending=None)
+    from agentao.cli.status_line import TurnStatus
+    return SimpleNamespace(
+        current_status=_Status(), _compaction_pending=None, _turn_status=TurnStatus())
 
 
 def _send(cli, etype, data):
@@ -202,7 +204,7 @@ def test_an_automatic_compaction_takes_over_the_turns_spinner(monkeypatch, print
     _send(cli, EventType.COMPACTION_SETTLED,
           {**_AUTO, "status": "success", "pre_msgs": 24, "post_msgs": 5})
     assert printed == ["[dim]Context compacted · 24 → 5 messages · 1m 05s[/dim]"]
-    assert cli.current_status.updates[-1] == "[bold yellow]Thinking…[/bold yellow]"
+    assert cli.current_status.updates[-1] is cli._turn_status
     assert cli._compaction_pending is None
 
 
