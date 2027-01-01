@@ -13,8 +13,8 @@ from unittest.mock import patch
 import pytest
 
 import agentao.skills.manager as _mod
+from agentao.cli.list_picker import MAX_VISIBLE_ROWS
 from agentao.cli.skills_picker import (
-    MAX_VISIBLE_ROWS,
     SkillsPickerModel,
     build_skills_picker_app,
 )

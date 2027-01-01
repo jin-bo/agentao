@@ -8,6 +8,7 @@ The current session is saved under `.agentao/sessions/` after every turn, includ
 
 ```text
 > /sessions
+> /sessions list
 > /sessions resume a1b2c3
 > /sessions rename Payments refactor
 > /sessions clone
@@ -17,8 +18,9 @@ The current session is saved under `.agentao/sessions/` after every turn, includ
 
 | Command | Effect |
 |---------|--------|
-| `/sessions` or `/sessions list` | List saved sessions, newest first |
-| `/sessions resume <id>` | Resume by session-id prefix; model and active skills are restored too |
+| `/sessions` | Choose a saved session from a list: type to search by title or id, `Enter` resumes it, `Esc` closes. Choosing the session you are in changes nothing. Outside a terminal it prints the list |
+| `/sessions list` | List saved sessions, newest first |
+| `/sessions resume <id>` | Resume a session by its id, its file name, or a prefix. A prefix that matches more than one session resumes none and lists the matches. Active skills are restored; the current model is kept |
 | `/sessions rename <name>` | Name the current session. The name replaces the title derived from the first message in the list, and survives later saves, exit and resume. It is saved at once, even when no new message came; a session with no messages yet saves it with the first one. Whitespace and line breaks collapse to single spaces, and a name over 60 characters is cut |
 | `/sessions clone [id]` | Save a copy of this session, or of a saved one (an id prefix that matches exactly one session), under a new id. You stay in the current session; resume the copy with `/sessions resume <new id>`. Each continues on its own. A named session's copy is named `<name> (copy)` |
 | `/sessions delete <id>` | Delete one saved session. A prefix that matches more than one session deletes nothing and lists the matches |
@@ -28,10 +30,10 @@ You can also resume at launch:
 
 ```bash
 agentao --resume          # latest session
-agentao --resume a1b2c3   # matching prefix
+agentao --resume a1b2c3   # the session with this id or prefix
 ```
 
-A name belongs to one session: `/new`, `/clear` and resuming another session start without it. Session files saved before names existed have no `name` field and keep their derived title. Resume still matches the session-id prefix, not the name.
+A name belongs to one session: `/new`, `/clear` and resuming another session start without it. Session files saved before names existed have no `name` field and keep their derived title. `/sessions resume` matches the id or file name, not the session's name; the `/sessions` list finds it by name.
 
 A copy keeps the messages, compaction summaries, model, active skills and MCP skill origins. It shares the project's working directory and memory with the original, so it separates the conversation history only. Rotation keeps 10 session files. When 10 are saved, `/sessions clone` refuses rather than push the oldest one out; delete one first.
 

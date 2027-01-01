@@ -309,7 +309,7 @@ agentao --resume
 agentao --resume a1b2c3
 ```
 
-不带 id 恢复最近会话；带 id 时按前缀匹配。REPL 内同等命令是 `/sessions resume <id>`。
+不带 id 恢复最近会话；带 id 时恢复该会话；前缀只匹配一个会话时也可以。匹配多个或没有匹配时，CLI 会说明，并开始新会话。REPL 内同等命令是 `/sessions resume <id>`。
 
 与 `--acp` 同时使用时，`--resume` 改为在**第一个 `session/new`** 上恢复——见下方 [`--acp --stdio`](#acp-stdio-—-作为-acp-server)。
 

@@ -95,7 +95,7 @@ agentao
 First commands once the REPL is up:
 
 ```text
-/help       Every slash command + tools the agent has
+/help       The slash commands by group (/help all: full reference)
 /status     Model, mode, tokens, active skills
 /model      Switch model on the current provider
 /mode       Switch permission mode (read-only · workspace-write · full-access)

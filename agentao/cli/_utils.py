@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Callable, Mapping
+
 from prompt_toolkit.completion import Completer, Completion
 
 from ._globals import _TOOL_SUMMARY_KEYS, console
+from .help_text import COMMAND_SUMMARIES
 
 
 def project_config_root(agent):
@@ -79,7 +82,8 @@ _SLASH_COMMANDS = [
     '/plan',
     '/compact', '/context', '/context limit', '/diff', '/exit', '/export', '/help',
     '/image', '/image clear',
-    '/mcp', '/mcp add', '/mcp list', '/mcp reconnect', '/mcp remove', '/mcp verbose',
+    '/mcp', '/mcp add', '/mcp list', '/mcp login', '/mcp logout', '/mcp reconnect',
+    '/mcp remove', '/mcp resources', '/mcp verbose',
     '/markdown',
     '/memory', '/memory clear', '/memory import', '/memory import project', '/memory session', '/mode', '/model', '/permission', '/provider', '/quit',
     '/sandbox', '/sandbox off', '/sandbox on', '/sandbox profile',
@@ -132,7 +136,10 @@ _SLASH_COMMAND_HINTS = {
     '/sessions resume': '<session-id>',
     '/sessions delete': '<session-id>',
     '/mcp add': '<name> <command|url>',
+    '/mcp login': '<name> [--no-browser]',
+    '/mcp logout': '<name>',
     '/mcp remove': '<name>',
+    '/mcp resources': '[server]',
     '/mcp reconnect': '<name>',
     '/sandbox profile': '<name>',
     '/replay show': '<id>',
@@ -162,7 +169,39 @@ class _SlashCompleter(Completer):
       ``/goal`` and ``/image`` have that shape today, which is why the
       breakage was invisible next to ``/mcp`` and ``/replay`` (no hint
       entry, so they never took the early return).
+
+    ``values`` maps a command to a function that returns its possible values
+    as ``(value, description)``. It runs on every key, so it must not use the
+    network.
     """
+
+    def __init__(
+        self, values: Mapping[str, Callable[[], list[tuple[str, str]]]] | None = None,
+    ) -> None:
+        self._values = values or {}
+
+    def _value_completions(self, text_before: str, text_after: str):
+        for cmd, get_values in self._values.items():
+            typed = text_before[len(cmd) + 1:]
+            if not text_before.startswith(cmd + ' ') or ' ' in typed:
+                continue
+            try:
+                values = get_values()
+            except Exception:
+                return  # completion is a help: it must not break the prompt
+            space = ' ' if text_after and not text_after[0].isspace() else ''
+            for value, description in values:
+                # A value can come from a file that someone else wrote.
+                if (
+                    value.startswith(typed) and value != typed
+                    and value.isprintable() and ' ' not in value
+                ):
+                    yield Completion(
+                        text=value + space,
+                        start_position=-len(typed),
+                        display=value,
+                        display_meta=description[:60],
+                    )
 
     def get_completions(self, document, complete_event):
         text_before = document.text_before_cursor
@@ -200,4 +239,7 @@ class _SlashCompleter(Completer):
             yield Completion(
                 text=cmd + suffix,
                 start_position=-len(text_before),
+                display_meta=COMMAND_SUMMARIES.get(cmd),
             )
+
+        yield from self._value_completions(text_before, text_after)

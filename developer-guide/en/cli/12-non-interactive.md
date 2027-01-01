@@ -309,7 +309,7 @@ agentao --resume
 agentao --resume a1b2c3
 ```
 
-Without an id, this resumes the latest session. With an id, it matches by prefix. Inside the REPL, the equivalent is `/sessions resume <id>`.
+Without an id, this resumes the latest session. With an id, it resumes that session; a prefix works when only one session matches it. When several match, or none, the CLI says so and starts a new session. Inside the REPL, the equivalent is `/sessions resume <id>`.
 
 Combined with `--acp`, `--resume` resumes on the **first `session/new`** instead — see [`--acp --stdio`](#acp-stdio-—-run-as-an-acp-server) below.
 

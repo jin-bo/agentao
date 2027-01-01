@@ -99,6 +99,7 @@ def handle_provider_command(cli: AgentaoCLI, args: str) -> None:
             api_format=target_format,
         )
         cli.current_provider = args
+        cli._known_models = []  # the other provider's
         refresh_ctx_pct(cli)
 
         current_model = cli.agent.get_current_model()
@@ -185,6 +186,7 @@ def handle_model_command(cli: AgentaoCLI, args: str) -> None:
         try:
             with console.status("[dim]Fetching available models…[/dim]"):
                 available = cli.agent.list_available_models()
+                cli._known_models = available
         except RuntimeError as e:
             console.print(plain_text(f"Failed to list models: {e}\n", "error"))
             return

@@ -92,7 +92,7 @@ agentao
 REPL 起来后最先用的几个命令：
 
 ```text
-/help       全部 slash 命令 + agent 工具清单
+/help       按组列出 slash 命令（/help all：完整参考）
 /status     模型、模式、token 用量、激活的 skills
 /model      在当前 provider 下切换模型
 /mode       切换权限模式（read-only · workspace-write · full-access）

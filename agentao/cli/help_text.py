@@ -1,12 +1,18 @@
 """Shared CLI help text."""
 
+from __future__ import annotations
+
+import re
+
 CLI_HELP_TEXT = """
 # Agentao Help
 
 **Available Commands:**
 All commands start with `/`:
 
-- `/help` - Show this help message
+- `/help` - Show the commands by group
+  - `/help <command>` - Explain one command
+  - `/help all` - Show this full reference
 - `/model` - List available models or switch model
   - `/model` - Show current model and available models
   - `/model <name>` - Switch to specified model
@@ -22,8 +28,9 @@ All commands start with `/`:
 - `/status` - Show conversation status
 - `/diff` - Show the repo's staged changes, unstaged changes and untracked files (read-only, no model turn; long output is cut and says so)
 - `/sessions [subcommand]` - Manage saved sessions
-  - `/sessions` or `/sessions list` - List saved sessions
-  - `/sessions resume <id>` - Resume a saved session by id prefix
+  - `/sessions` - Choose a saved session to resume: type to search, Enter resumes, Esc closes (lists them when not on a terminal)
+  - `/sessions list` - List saved sessions
+  - `/sessions resume <id>` - Resume a saved session by id, file name, or a prefix that only one session has
   - `/sessions clone [id]` - Save a resumable copy of this session (or a saved one, by unique id prefix) under a new id, and stay here; resume it with `/sessions resume <new id>`. Both share the working directory and project memory. Refused when 10 sessions are saved, so a copy never evicts one
   - `/sessions rename <name>` - Name the current session; the name replaces the derived title in the list and survives saves, exit and resume
   - `/sessions delete <id>` - Delete a saved session
@@ -72,7 +79,7 @@ All commands start with `/`:
 - `/image <path>` - Attach an image to your next message (vision models)
   - `/image` - List images staged for the next message
   - `/image clear` - Discard all staged images
-- `/plugins` - List plugins found on disk, with diagnostics
+- `/plugins` or `/plugin` - List plugins found on disk, with diagnostics
 - `/plugins hooks` - Show the hooks this session loaded at startup, and why any were skipped
 - `/trust` - Whether this project is trusted, and what it provides that is loaded or withheld
 - `/trust allow` / `/trust revoke` - Trust the project (MCP servers, plugins, ACP servers, skills), or forget the decision
@@ -151,3 +158,78 @@ Type `/skills list` to see available skills, `/skills` to turn them on or off, o
 
 **Note:** Regular messages (without `/`) are sent to the AI agent.
 """
+
+#: ``/help``: at most 16 lines of 80 columns. Rich markup.
+HELP_SUMMARY = """
+Type a message to talk to the agent. Type / to complete a command.
+
+  [bold]Session[/bold]   /new  /sessions  /export  /copy  /exit
+  [bold]Model[/bold]     /model  /provider  /thinking  /temperature
+  [bold]Context[/bold]   /context  /compact  /memory  /image
+  [bold]Work[/bold]      /goal  /plan  /todos  /agent  /diff
+  [bold]Safety[/bold]    /mode  /permission  /sandbox  /trust
+  [bold]Extend[/bold]    /skills  /crystallize  /mcp  /acp  /plugins  /tools
+  [bold]Display[/bold]   /status  /markdown  /replay
+
+/help <command> explains one command. /help all shows the full reference.
+"""
+
+#: One line for each top-level command, shown while it is completed.
+COMMAND_SUMMARIES = {
+    "/acp": "Manage ACP servers",
+    "/agent": "List or run sub-agents",
+    "/agents": "Show the background-agent dashboard",
+    "/clear": "Save this session and start a new one",
+    "/compact": "Summarize older history now",
+    "/context": "Show context usage, or set the limit",
+    "/copy": "Copy the last answer",
+    "/crystallize": "Draft a skill from this session",
+    "/diff": "Show what changed in the repo",
+    "/exit": "Save the session and leave",
+    "/export": "Save the conversation as Markdown",
+    "/goal": "Work on a goal within a time or turn budget",
+    "/help": "Show the commands, or explain one",
+    "/image": "Attach an image to the next message",
+    "/markdown": "Turn Markdown rendering on or off",
+    "/mcp": "Manage MCP servers",
+    "/memory": "Show, import or clear the memory files",
+    "/mode": "Show or set the permission mode",
+    "/model": "List or switch models",
+    "/new": "Save this session and start a new one",
+    "/permission": "Show the permission rules in force",
+    "/plan": "Turn plan mode on or off",
+    "/plugins": "List plugins and hooks",
+    "/provider": "List or switch providers",
+    "/quit": "Save the session and leave",
+    "/replay": "Record and inspect session replays",
+    "/sandbox": "Control the macOS shell sandbox",
+    "/sessions": "Resume or manage saved sessions",
+    "/skills": "Turn skills on or off",
+    "/status": "Show the state of this session",
+    "/temperature": "Show or set the temperature",
+    "/thinking": "Show or set the thinking depth",
+    "/todos": "Show the task list",
+    "/tools": "List tools, or show one tool's schema",
+    "/trust": "Show or change trust in this project",
+}
+
+
+def command_help(topic: str) -> str:
+    """The part of ``CLI_HELP_TEXT`` about one command, or ``""``.
+
+    ``topic`` may have the slash or not, and a subcommand after it.
+    """
+    words = topic.split()
+    name = words[0].lstrip("/").lower() if words else ""
+    wanted = re.compile(rf"`/{re.escape(name)}(?=[ `])") if name else None
+    kept: list[str] = []
+    keep = False
+    for line in CLI_HELP_TEXT.splitlines():
+        if line.startswith("- "):
+            # The names are before the dash that starts the description.
+            keep = wanted is not None and bool(wanted.search(line.split(" - ")[0]))
+        elif not line.startswith("  "):
+            keep = False
+        if keep:
+            kept.append(line)
+    return "\n".join(kept)

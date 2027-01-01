@@ -15,6 +15,10 @@ _Targeting 0.6.5. Add entries under the relevant heading as work lands._
 
 ### Changed
 
+- **`/help` shows the commands by group on one screen.** `/help <command>` explains one command, and `/help all` shows the full reference that `/help` used to print.
+- **`/sessions` opens a list to choose from.** Type to search, `Enter` resumes, `Esc` closes. `/sessions list`, or `/sessions` outside a terminal, still prints the list.
+- **A session prefix that matches more than one session no longer resumes the newest.** `/sessions resume ab` and `agentao --resume ab` name the matches and resume none; at launch, a new session starts. A full session id or file name always wins over a prefix. `agentao --acp --resume` does not change.
+- **Completion says more.** Commands have a description, `/sessions resume`, `/skills activate` and `/model` complete their values (`/model` after it has listed the models once), and `/mcp login`, `/mcp logout` and `/mcp resources` are offered.
 - **The spinner shows what runs and for how long.** `Thinking…` and `Writing…` show the time of the turn, and a tool shows its own time and its last output line. With parallel tools, the line shows the oldest one and `+N more`.
 - **A turn longer than 10 seconds ends with a summary**, such as `Done · 26s · 4 tool calls` or `Stopped · 26s · max_iterations`.
 - **The task list is shown after each `todo_write`.** A list of more than 10 tasks shows only the work in progress; `/todos` shows all of it.
@@ -27,6 +31,8 @@ _Targeting 0.6.5. Add entries under the relevant heading as work lands._
 
 ### Fixed
 
+- **`/sessions list`, `/sessions resume` and `/sessions clone` print what a session file holds as plain text.** A model name, skill name, id or date with terminal control characters or `[/…]` reached the terminal, or stopped the command with an error.
+- **`/export --session` exports the file that you name.** When a session had two files and you gave the name of the older one, the newer one was exported.
 - **The bottom bar shows the state that is in force.** `ctx` was 0% after a resume and kept the old value after `/context limit`, `/model` and `/provider`; it shows `—` when the usage cannot be estimated, and its colours change at the two compaction thresholds. The thinking level was missing on the `anthropic-messages` and `openai-responses` wires. The prompt, the bar and `/mode` now read the permission mode from the engine, so `/mode` says `plan` while planning.
 - **A diff no longer takes a changed line for a file header.** Deleting `-- old` or adding `++ new` was drawn as a header and left out of `+N −M`.
 - **An error message that contains `[/…]` no longer ends the CLI.** Rich read it as markup, so the error handler itself raised. Typing `/[/x]` was enough. `/` alone now prints a hint.

@@ -429,6 +429,8 @@ class AgentaoCLI:
         self._pre_grant_mode = None
         self.readonly_mode = False
         self._cached_ctx_pct: Optional[float] = 0.0
+        #: The list that ``/model`` fetched last, for completion.
+        self._known_models: list = []
         self._plain_stream = PlainStream()
         # A stretch of streamed reasoning is open (``cli/transport.py``).
         self._thinking_open: bool = False
@@ -565,7 +567,7 @@ class AgentaoCLI:
             key_bindings=_kb,
             multiline=True,
             prompt_continuation='',
-            completer=_SlashCompleter(),
+            completer=_SlashCompleter(self._completion_values()),
             bottom_toolbar=self._get_status_toolbar,
             style=Style.from_dict({"bottom-toolbar": "noreverse bg:default"}),
         )
@@ -726,9 +728,29 @@ class AgentaoCLI:
         from .ui import print_welcome
         print_welcome(self)
 
-    def print_help(self):
+    def print_help(self, args: str = ""):
         from .ui import print_help
-        print_help(self)
+        print_help(self, args)
+
+    def _completion_values(self) -> dict:
+        """What can follow a command, from data this process already has."""
+        from .commands.sessions import session_choices
+        from .list_picker import one_line
+
+        def skills() -> list:
+            manager = self.agent.skill_manager
+            return [
+                (name, one_line((manager.get_skill_info(name) or {}).get("description")))
+                for name in sorted(manager.list_available_skills())
+                if name not in manager.active_skills
+            ]
+
+        return {
+            "/sessions resume": lambda: session_choices(self),
+            "/skills activate": skills,
+            # Only what ``/model`` fetched: a key press never asks the network.
+            "/model": lambda: [(name, "") for name in self._known_models],
+        }
 
     def list_skills(self):
         from .ui import list_skills

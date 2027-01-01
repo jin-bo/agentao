@@ -299,7 +299,7 @@ def get_status_toolbar(cli: "AgentaoCLI") -> ANSI:
 # tracebacks name the command.
 
 def _handle_help_command(cli: "AgentaoCLI", args: str) -> None:
-    cli.print_help()
+    cli.print_help(args)
 
 
 def _handle_status_command(cli: "AgentaoCLI", args: str) -> None:

@@ -912,8 +912,11 @@ def load_session_record(
             standing between a bad file and ``agentao --resume`` starting the
             CLI at all.
     """
-    session_file = _resolve_session_file(session_id, project_root=project_root)
+    return _read_session_file(_resolve_session_file(session_id, project_root=project_root))
 
+
+def _read_session_file(session_file: Path) -> Tuple[str, List[Dict[str, Any]], str, List[str]]:
+    """What :func:`load_session_record` returns, for a file already chosen."""
     with open(session_file, "r", encoding="utf-8") as f:
         data = json_parse.load(f)
 

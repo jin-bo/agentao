@@ -62,16 +62,18 @@ def _parse(args: str) -> Tuple[str, Optional[str], bool, bool]:
 
 def _saved_session(cli: AgentaoCLI, prefix: str) -> Tuple[List[Dict[str, Any]], str, str, str]:
     """``(messages, session_id, model, title)`` of the one saved session ``prefix`` names."""
-    from ...embedding.sessions import load_session_record
-    from ._session_match import NoUniqueSession, match_one_session
+    from ...embedding.sessions import list_sessions, load_session_record
+    from ._session_match import NoUniqueSession, match_session, session_key
 
     root = cli.agent.working_directory
     try:
-        sid, info = match_one_session(root, prefix)
+        info = match_session(list_sessions(project_root=root), prefix)
     except NoUniqueSession as exc:
         raise _Refused(str(exc)) from exc
+    sid = session_key(info)
     try:
-        loaded_sid, messages, model, _skills = load_session_record(sid, project_root=root)
+        # By file name: the id would read the newest file of the session.
+        loaded_sid, messages, model, _skills = load_session_record(info["id"], project_root=root)
     except (OSError, ValueError) as exc:
         raise _Refused(f"Could not read session {sid[:8]}: {exc}") from exc
     return messages, loaded_sid, model, info.get("title") or ""

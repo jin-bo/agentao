@@ -13,9 +13,7 @@ goes back to its old state and shows the message.
 No model request runs while the picker is open, so saving per toggle costs
 at most one rebuild of the cached prompt prefix, on the next turn.
 
-The state lives in :class:`SkillsPickerModel`, which has no prompt_toolkit
-import, so tests drive it without a terminal. :func:`run_skills_picker`
-wraps it in a small inline prompt_toolkit ``Application``.
+The list itself (filter, cursor, keys) is ``list_picker.py``.
 """
 
 from __future__ import annotations
@@ -23,10 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from ..security.terminal_text import sanitize_terminal_text
-
-#: Rows shown at once; the window scrolls to keep the cursor in view.
-MAX_VISIBLE_ROWS = 12
+from .list_picker import ListPickerModel, build_list_picker_app, one_line
 
 #: Characters of a description shown on one row.
 _DESC_CHARS = 80
@@ -44,27 +39,17 @@ class PickerRow:
     note: str = ""
 
 
-def _one_line(text: Any) -> str:
-    """Untrusted text (SKILL.md, an MCP server) as one clean display line."""
-    text = sanitize_terminal_text(str(text or ""))
-    return " ".join(text.split())
-
-
-class SkillsPickerModel:
+class SkillsPickerModel(ListPickerModel):
     """Rows, filter, cursor and toggles of the picker; no terminal I/O."""
 
     def __init__(self, manager: Any) -> None:
         self.manager = manager
-        self.rows: List[PickerRow] = self._build_rows()
+        super().__init__(self._build_rows())
         self.initial: Dict[str, bool] = {r.name: r.enabled for r in self.rows}
         #: Names this picker toggled. The summary counts only these, so a
         #: change another process wrote (adopted on resync) is not reported
         #: as one made here.
         self.touched: set = set()
-        self.query = ""
-        self.cursor = 0
-        self.scroll = 0
-        self.filtered: List[int] = list(range(len(self.rows)))
 
     # -- construction ---------------------------------------------------
 
@@ -96,63 +81,26 @@ class SkillsPickerModel:
                 kind = "missing"
             rows.append(PickerRow(
                 name=name,
-                description=_one_line(info.get("description", "")),
+                description=one_line(info.get("description", "")),
                 enabled=name not in disabled,
                 active=name in active,
                 kind=kind,
             ))
         return rows
 
-    # -- filter and cursor ----------------------------------------------
-
-    def set_query(self, query: str) -> None:
-        current = self.current_row()
-        self.query = query
-        needle = query.strip().lower()
-        if not needle:
-            self.filtered = list(range(len(self.rows)))
-        else:
-            name_hits = [i for i, r in enumerate(self.rows) if needle in r.name.lower()]
-            desc_hits = [
-                i for i, r in enumerate(self.rows)
-                if i not in name_hits and needle in r.description.lower()
-            ]
-            self.filtered = name_hits + desc_hits
-        # Keep the cursor on the same skill when it survives the filter.
-        if current is not None and self.rows.index(current) in self.filtered:
-            self.cursor = self.filtered.index(self.rows.index(current))
-        else:
-            self.cursor = 0
-        self._clamp()
-
-    def type_char(self, ch: str) -> None:
-        self.set_query(self.query + ch)
-
-    def backspace(self) -> None:
-        if self.query:
-            self.set_query(self.query[:-1])
-
-    def move(self, delta: int) -> None:
-        if not self.filtered:
-            return
-        self.cursor = (self.cursor + delta) % len(self.filtered)
-        self._clamp()
-
-    def _clamp(self) -> None:
-        n = len(self.filtered)
-        self.cursor = max(0, min(self.cursor, n - 1)) if n else 0
-        if self.cursor < self.scroll:
-            self.scroll = self.cursor
-        elif self.cursor >= self.scroll + MAX_VISIBLE_ROWS:
-            self.scroll = self.cursor - MAX_VISIBLE_ROWS + 1
-        self.scroll = max(0, min(self.scroll, max(0, n - MAX_VISIBLE_ROWS)))
-
-    def current_row(self) -> Optional[PickerRow]:
-        if not self.filtered:
-            return None
-        return self.rows[self.filtered[self.cursor]]
+    def matches(self, needle: str) -> List[int]:
+        name_hits = [i for i, r in enumerate(self.rows) if needle in r.name.lower()]
+        desc_hits = [
+            i for i, r in enumerate(self.rows)
+            if i not in name_hits and needle in r.description.lower()
+        ]
+        return name_hits + desc_hits
 
     # -- toggle ---------------------------------------------------------
+
+    def enter(self) -> bool:
+        self.toggle()
+        return False
 
     def toggle(self) -> None:
         row = self.current_row()
@@ -172,7 +120,7 @@ class SkillsPickerModel:
             result = f"Error: {type(exc).__name__}: {exc}"
         result = str(result)
         if result.startswith("Error"):
-            row.note = _one_line(result)
+            row.note = one_line(result)
             return
         row.note = ""
         self.touched.add(row.name)
@@ -232,14 +180,14 @@ class SkillsPickerModel:
 
         if not self.filtered:
             out.append(("class:dim", "  no matches\n"))
-        window = self.filtered[self.scroll:self.scroll + MAX_VISIBLE_ROWS]
+        window = self.window()
         for pos, idx in enumerate(window, start=self.scroll):
             r = self.rows[idx]
             selected = pos == self.cursor
             style = "class:selected" if selected else ""
             prefix = "›" if selected else " "
             mark = "x" if r.enabled else " "
-            out.append((style, f"{prefix} [{mark}] {_one_line(r.name)}"))
+            out.append((style, f"{prefix} [{mark}] {one_line(r.name)}"))
             tags = []
             if r.active:
                 tags.append("active")
@@ -267,65 +215,7 @@ class SkillsPickerModel:
 
 
 def build_skills_picker_app(model: SkillsPickerModel, **app_kwargs: Any):
-    """The inline prompt_toolkit ``Application`` around ``model``.
-
-    ``app_kwargs`` passes ``input=`` / ``output=`` through, for tests.
-    """
-    from prompt_toolkit.application import Application
-    from prompt_toolkit.key_binding import KeyBindings
-    from prompt_toolkit.keys import Keys
-    from prompt_toolkit.layout import Layout
-    from prompt_toolkit.layout.containers import Window
-    from prompt_toolkit.layout.controls import FormattedTextControl
-    from prompt_toolkit.styles import Style
-
-    kb = KeyBindings()
-
-    @kb.add("up")
-    @kb.add("c-p")
-    def _up(event):
-        model.move(-1)
-
-    @kb.add("down")
-    @kb.add("c-n")
-    def _down(event):
-        model.move(1)
-
-    @kb.add("space")
-    @kb.add("enter")
-    def _toggle(event):
-        model.toggle()
-
-    @kb.add("backspace")
-    def _back(event):
-        model.backspace()
-
-    @kb.add("escape", eager=True)
-    @kb.add("c-c")
-    def _close(event):
-        event.app.exit()
-
-    @kb.add(Keys.Any)
-    def _type(event):
-        ch = event.data
-        if ch and ch.isprintable() and not ch.isspace():
-            model.type_char(ch)
-
-    style = Style.from_dict({
-        "dim": "#888888",
-        "selected": "bold #00afff",
-        "tag": "#5f87af",
-        "error": "#ff5f5f",
-    })
-    control = FormattedTextControl(model.fragments, show_cursor=False)
-    return Application(
-        layout=Layout(Window(content=control, dont_extend_height=True)),
-        key_bindings=kb,
-        style=style,
-        full_screen=False,
-        erase_when_done=True,
-        **app_kwargs,
-    )
+    return build_list_picker_app(model, space_enters=True, **app_kwargs)
 
 
 def run_skills_picker(manager: Any) -> SkillsPickerModel:

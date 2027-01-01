@@ -4,7 +4,7 @@ status: proposal
 
 # Interactive CLI: approval scope, terminal output and run feedback
 
-**Status:** proposal, not built. Written 2027-01-01.
+**Status:** built, not released. All six PRs target 0.6.5 (§12). Written 2027-01-01.
 **Audience:** agentao maintainers; hosts that embed `AgentaoCLI` through `agent_factory`, or use `ACPManager` directly.
 **Origin:** the local review report `agentao-cli-ui-improvement-lean.zh.md` (not in the repository). §11 lists where this design differs from it. Revised the same day after a design review.
 **Baseline:** agentao `main@90b76f4e`. "Today" below means that version.
