@@ -20,8 +20,8 @@ from rich.markup import escape as markup_escape
 from ..capabilities.process import build_child_env, kill_process_tree
 from ._globals import console, inert, plain_text, split_subcommand
 from .plain_stream import PlainStream
-from .plan_mode import in_plan_mode
-from .session import checkpoint_session
+from .plan_mode import active_mode, in_plan_mode
+from .session import checkpoint_session, refresh_ctx_pct
 from .transport import close_stream, end_thinking
 
 if TYPE_CHECKING:
@@ -130,7 +130,7 @@ def get_user_input(cli: "AgentaoCLI") -> str:
 
     if in_plan_mode(cli):
         prompt = ANSI("\n\033[1;35m[plan]\033[0m \033[1;36m❯\033[0m ")
-    elif cli.current_mode == PermissionMode.READ_ONLY:
+    elif active_mode(cli) == PermissionMode.READ_ONLY:
         prompt = ANSI("\n\033[1;31m[read-only]\033[0m \033[1;36m❯\033[0m ")
     else:
         prompt = ANSI("\n\033[1;36m❯\033[0m ")
@@ -166,6 +166,8 @@ def get_user_input(cli: "AgentaoCLI") -> str:
 
 
 def get_status_toolbar(cli: "AgentaoCLI") -> ANSI:
+    from ..context_manager import ContextManager
+    from ..llm.thinking import sent_thinking
     from ..permissions import PermissionMode
 
     RST = "\x1b[0m"
@@ -178,28 +180,33 @@ def get_status_toolbar(cli: "AgentaoCLI") -> ANSI:
     except Exception:
         model = "—"
 
-    # Thinking depth (``reasoning_effort``, set via /thinking) trails the model
+    # Thinking depth (set via /thinking, or by the host) trails the model
     # as a dim " (<level>)" suffix — only when set, so the bar stays clean at the
     # provider default, matching how agents_part/acp_part omit when empty.
     try:
-        effort = (getattr(cli.agent.llm, "extra_body", None) or {}).get("reasoning_effort")
+        effort = sent_thinking(cli.agent.llm)
     except Exception:
         effort = None
     think_part = f"{DIM} ({effort}){RST}" if effort else ""
 
-    if in_plan_mode(cli):
+    mode = active_mode(cli)
+    if mode == PermissionMode.PLAN:
         mode_col, mode_text = "\x1b[95m", "plan"
-    elif cli.current_mode == PermissionMode.READ_ONLY:
+    elif mode == PermissionMode.READ_ONLY:
         mode_col, mode_text = "\x1b[91m", "read-only"
-    elif cli.current_mode == PermissionMode.FULL_ACCESS:
+    elif mode == PermissionMode.FULL_ACCESS:
         mode_col, mode_text = "\x1b[92m", "full-access"
     else:
         mode_col, mode_text = "\x1b[96m", "workspace-write"
 
     pct = cli._cached_ctx_pct
-    if pct >= 80:
+    ctx_text = "ctx —" if pct is None else f"ctx {pct:.0f}%"
+    # The two compaction tiers, as ``/context`` colours them.
+    if pct is None:
+        ctx_col = DIM
+    elif pct >= ContextManager.COMPRESSION_THRESHOLD * 100:
         ctx_col = "\x1b[91m"
-    elif pct >= 50:
+    elif pct >= ContextManager.MICROCOMPACT_THRESHOLD * 100:
         ctx_col = "\x1b[93m"
     else:
         ctx_col = "\x1b[37m"
@@ -254,7 +261,7 @@ def get_status_toolbar(cli: "AgentaoCLI") -> ANSI:
     status = (
         f" {DIM}{model}{RST}{think_part}"
         f"{sep}{mode_col}{mode_text}{RST}"
-        f"{sep}{ctx_col}ctx {pct:.0f}%{RST}"
+        f"{sep}{ctx_col}{ctx_text}{RST}"
         f"{sep}{DIM}{cwd}{RST}"
         f"{agents_part}"
         f"{acp_part}"
@@ -729,11 +736,6 @@ def _run_agent_turn(
         if consume_images:
             cli._staged_images = []
         cli.last_response = response
-        try:
-            stats = cli.agent.context_manager.get_usage_stats(cli.agent.messages)
-            cli._cached_ctx_pct = stats.get("usage_percent", 0.0)
-        except Exception:
-            pass
     finally:
         close_stream(cli, restart_status=False)
         end_thinking(cli, restart_status=False)
@@ -742,6 +744,8 @@ def _run_agent_turn(
         cli.current_status = None
         # A failed or interrupted turn still has the prompt in history.
         checkpoint_session(cli)
+        # After the save: a Ctrl+C while it counts must not skip the save.
+        refresh_ctx_pct(cli)
 
     unseen = response if cli.markdown_mode else cli._plain_stream.rest_of(response)
     if unseen:

@@ -31,7 +31,7 @@ Permission mode: workspace-write
 切换会作为 `mode` 保存到你为这个项目保存的设置里（`~/.agentao/project_settings.json`，在你这一侧，从不在仓库里）；下一次从同一项目启动会沿用这个模式。项目自己的 `.agentao/settings.json` 不会被读取，所以提交进仓库的 `"mode": "full-access"` 不起作用（见 [10. 配置文件参考](./10-config-reference#project-settings)）。权限规则本身只从用户级 `~/.agentao/permissions.json` 读取 — 见 [10. 配置文件参考](./10-config-reference)。
 
 ::: warning 与 plan 模式的互斥
-plan 模式激活时不能 `/mode` — 先用 `/plan` 退出 plan 模式，再切。`/mode` 会拒绝并提示。
+plan 模式激活时不能 `/mode` — 先用 `/plan` 退出 plan 模式，再切。`/mode` 会拒绝并提示。不带参数的 `/mode` 显示 `plan`，以及退出后恢复的模式。
 :::
 
 ## 各模式具体拦什么

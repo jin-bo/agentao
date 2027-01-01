@@ -84,6 +84,17 @@ def test_a_turn_sends_the_images_once_and_saves_before_the_next_prompt(capsys):
     assert capsys.readouterr().out.count("the answer") == 2
 
 
+def test_a_ctrl_c_while_the_usage_is_counted_does_not_skip_the_save():
+    def interrupt(messages):
+        raise KeyboardInterrupt
+
+    cli = _Cli(lambda c: "the answer")
+    cli.agent.context_manager.get_usage_stats = interrupt
+    with pytest.raises(KeyboardInterrupt):
+        input_loop._run_agent_turn(cli, "hello")
+    assert cli.events == ["chat", "checkpoint"]
+
+
 def test_an_interrupted_turn_consumes_the_images():
     cli = _Cli(lambda c: "[Interrupted by user]")
     input_loop.run_loop(cli)

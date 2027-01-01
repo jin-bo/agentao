@@ -31,7 +31,7 @@ Permission mode: workspace-write
 The change is saved as `mode` in your settings for this project (`~/.agentao/project_settings.json`, kept on your side, never in the repository); the next launch from the same project uses it. A project's own `.agentao/settings.json` is not read, so a checked-in `"mode": "full-access"` has no effect (see [10. Configuration Reference](./10-config-reference#project-settings)). Permission rules themselves are read only from user-level `~/.agentao/permissions.json` — see [10. Configuration Reference](./10-config-reference).
 
 ::: warning Plan-mode interaction
-You can't change `/mode` while plan mode is active. Leave plan mode first with `/plan`. `/mode` will refuse and tell you so.
+You can't change `/mode` while plan mode is active. Leave plan mode first with `/plan`. `/mode` will refuse and tell you so. `/mode` with no argument shows `plan` and the mode that leaving it restores.
 :::
 
 ## What each mode actually blocks

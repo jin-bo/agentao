@@ -8,6 +8,7 @@ from rich.markup import escape
 
 from ...prompts.helpers import PROJECT_INSTRUCTION_FILES, ProjectInstructionsOrigin
 from .._globals import console
+from ..session import refresh_ctx_pct
 
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
@@ -179,6 +180,7 @@ def handle_context_command(cli: AgentaoCLI, args: str) -> None:
                 console.print("\n[error]Context limit must be at least 1,000 tokens[/error]\n")
                 return
             cm.max_tokens = new_limit
+            refresh_ctx_pct(cli)
             console.print(f"\n[success]Context limit set to {new_limit:,} tokens[/success]\n")
         except ValueError:
             console.print(f"\n[error]Invalid number: {limit_str}[/error]\n")

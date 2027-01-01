@@ -442,10 +442,10 @@ def on_max_iterations(cli: AgentaoCLI, max_iterations: int, pending_tools: list)
     if cli.current_status:
         cli.current_status.stop()
     try:
-        console.print(f"\n[bold yellow]⚠️  已达到最大工具调用次数 ({max_iterations})[/bold yellow]")
+        console.print(f"\n[bold yellow]⚠️  Reached the limit of {max_iterations} tool-call iterations[/bold yellow]")
 
         if pending_tools:
-            console.print("[dim]待执行的工具调用：[/dim]")
+            console.print("[dim]Pending tool calls:[/dim]")
             for tc in pending_tools:
                 try:
                     args = json.loads(tc["args"]) if isinstance(tc["args"], str) else tc["args"]
@@ -456,33 +456,33 @@ def on_max_iterations(cli: AgentaoCLI, max_iterations: int, pending_tools: list)
                     f"  • [cyan]{_display(tc['name'])}[/cyan]({_display(args_str)})"
                 )
         else:
-            console.print("[dim]无待执行的工具调用。[/dim]")
+            console.print("[dim]No pending tool calls.[/dim]")
 
-        console.print("\n[bold]选择操作：[/bold]")
-        console.print(" [green]1[/green]. 继续（重置计数器，再执行 100 次）")
-        console.print(" [red]2[/red]. 停止")
-        console.print(" [yellow]3[/yellow]. 输入新的工作指令后继续")
-        console.print("\n[dim]按 1、2 或 3（单键，无需回车）· Esc 停止[/dim]", end=" ")
+        console.print("\n[bold]Choose an option:[/bold]")
+        console.print(f" [green]1[/green]. Continue for up to {max_iterations} more iterations")
+        console.print(" [red]2[/red]. Stop")
+        console.print(" [yellow]3[/yellow]. Give a new instruction and continue")
+        console.print("\n[dim]Press 1, 2, or 3 (single key, no Enter needed) · Esc to stop[/dim]", end=" ")
 
         while True:
             try:
                 key = read_key()
                 if key == "1":
-                    console.print("\n[green]✓ 继续执行[/green]")
+                    console.print("\n[green]✓ Continuing[/green]")
                     return {"action": "continue"}
                 elif key in ("2", ESC):
-                    console.print("\n[red]✗ 停止[/red]")
+                    console.print("\n[red]✗ Stopped[/red]")
                     return {"action": "stop"}
                 elif key == "3":
                     console.print()
-                    new_msg = console.input("[bold yellow]▶ 新指令：[/bold yellow]").strip()
+                    new_msg = console.input("[bold yellow]▶ New instruction: [/bold yellow]").strip()
                     if not new_msg:
-                        new_msg = "继续"
+                        new_msg = "Continue"
                     return {"action": "new_instruction", "message": new_msg}
                 else:
                     continue
             except KeyboardInterrupt:
-                console.print("\n[red]✗ 停止[/red]")
+                console.print("\n[red]✗ Stopped[/red]")
                 return {"action": "stop"}
     finally:
         if cli.current_status:

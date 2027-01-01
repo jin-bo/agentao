@@ -26,7 +26,7 @@ Context Window Status:
 | Estimated tokens | One of two quantities, and the line says which. `(last request, as the API counted it)` — the exact size of the last request sent, one step behind: the reply and any tool results appended since are not in it. `(local estimate)` — a local estimate of the history as it stands, shown before the first response and right after a compaction. The compaction thresholds use neither alone: they take the API count for what was already sent and estimate only what was appended since |
 | Max tokens | Configured upper bound (default 256,000) |
 | Effective | Shown only when the provider has said something about the window: `min(configured, observed, reported)`, with each input named — `provider asserted N` (learned from an overflow error) and `Models API reports N` (the model's `max_input_tokens`; today only the `anthropic-messages` wire asks). Yellow when it is below Max tokens — that is why compaction fires earlier than the configured number suggests |
-| Usage | `Estimated / Effective` (`Effective` is `Max` when the line is absent). Color: green (<55%), yellow (<65%), red (>=65%) |
+| Usage | `Estimated / Effective` (`Effective` is `Max` when the line is absent). Color: green (<55%), yellow (<80%), red (>=80%) |
 | Messages | Number of messages in `agent.messages` |
 | Instructions | Where the project instructions in the system prompt came from. Agentao reads the first of `AGENTAO.md`, `AGENTS.md` in the working directory, once, at session start; the line names that file, its size, and any other instruction file present but not read. `set by the host` — a host passed `project_instructions=` (for `agentao run`, the spec's instructions). `could not be read` — the file exists but reading it failed; the reason is in `agentao.log`, and Agentao does not fall back to the next file. `none` — no instruction file. An edit to the file takes effect in a new session, not in this one |
 | Project trust | Whether this session loaded the project's MCP servers, plugins, ACP servers and skills ([project trust](/en/cli/10-config-reference#project-trust)): the session's decision (`trusted for this session only`, or the saved decision it follows), then what is out of line with it: MCP servers and plugins that need a restart, skills that need `/skills reload`, or what is withheld with a pointer to `/trust`. `nothing in the project needs trust` when nothing is gated |
@@ -35,8 +35,10 @@ Context Window Status:
 | Re-injected files | The last 5 of the files listed by path after the compaction, latest read last. The list holds the paths, not the contents |
 
 ::: tip Why the color thresholds are below 100%
-The bar isn't "you crashed at 100%". Auto-compaction triggers well before the model's hard limit because part of the budget is reserved for the next response and tool outputs. By the time you're at 65%+ red, compaction is imminent.
+The bar isn't "you crashed at 100%". Auto-compaction triggers well before the model's hard limit because part of the budget is reserved for the next response and tool outputs. By the time you're at 80%+ red, compaction is imminent.
 :::
+
+The bottom bar shows the same percentage as `ctx 18%`. It turns yellow at 55% and red at 80%. It is updated when a turn ends, when a session starts or is resumed, and after `/compact`, `/context limit`, `/model` and `/provider`. `ctx —` means that the usage could not be estimated.
 
 ## `/context limit <n>` — change the budget
 
@@ -104,7 +106,7 @@ What happens:
 
 - Calls `context_manager.compress_messages(..., is_auto=False)` — summarize an older block into a `[Conversation Summary]`, keep recent messages + the in-progress tool loop, re-inject recently-read files.
 - Fires the same `CONTEXT_COMPRESSED` and session-summary observability events as auto-compaction, and dispatches matching `PreCompact` plugin hooks (with `trigger="manual"`), so replay and hooks see manual `/compact` the same way they see the threshold-driven path.
-- Refreshes the context-usage % shown in the prompt.
+- Refreshes the context-usage % shown in the bottom bar.
 
 When to use it:
 

@@ -428,7 +428,7 @@ class AgentaoCLI:
         # The mode in force when "2" granted full access for the session.
         self._pre_grant_mode = None
         self.readonly_mode = False
-        self._cached_ctx_pct: float = 0.0
+        self._cached_ctx_pct: Optional[float] = 0.0
         self._plain_stream = PlainStream()
         # A stretch of streamed reasoning is open (``cli/transport.py``).
         self._thinking_open: bool = False

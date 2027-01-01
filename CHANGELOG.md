@@ -17,11 +17,13 @@ _Targeting 0.6.5. Add entries under the relevant heading as work lands._
 
 - **Full access from a tool confirmation needs a second key.** After `2`, the CLI says what the grant covers and how to end it. `y` grants it, `Esc` rejects the call, and any other key goes back to the menu.
 - **The confirmation for `replace` shows a diff** of all lines in place of `old_text` and `new_text`.
+- **The iteration-limit menu is in English**, and `1` names the real limit instead of always 100. An empty new instruction sends `Continue`.
 - **The ACP permission menu lists only the options the server offered.** Each line starts with what the option does, and the request is shown in full. `Esc` and `Ctrl+C` never choose a permanent option; without a one-time rejection, `Esc` cancels the request.
 - **`delete_session()` raises `AmbiguousSessionId` when the id matches more than one session.** It is a `ValueError`, exported from `agentao.embedding`. A host that passes full ids sees no change, unless one session's id is also the file name of another session. An empty id now deletes nothing and returns `False`. When a file cannot be removed, it tries the session's other files and then raises the `OSError`; for a UUID it used to ignore the error.
 
 ### Fixed
 
+- **The bottom bar shows the state that is in force.** `ctx` was 0% after a resume and kept the old value after `/context limit`, `/model` and `/provider`; it shows `—` when the usage cannot be estimated, and its colours change at the two compaction thresholds. The thinking level was missing on the `anthropic-messages` and `openai-responses` wires. The prompt, the bar and `/mode` now read the permission mode from the engine, so `/mode` says `plan` while planning.
 - **A diff no longer takes a changed line for a file header.** Deleting `-- old` or adding `++ new` was drawn as a header and left out of `+N −M`.
 - **An error message that contains `[/…]` no longer ends the CLI.** Rich read it as markup, so the error handler itself raised. Typing `/[/x]` was enough. `/` alone now prints a hint.
 - **Shell output, answers and ACP server text can no longer control the terminal.** Shell output kept `ESC c` (reset) and OSC sequences (title, clipboard). With Markdown off, model text was printed as it came. `/acp status` and `/acp logs` printed a server's stderr the same way.

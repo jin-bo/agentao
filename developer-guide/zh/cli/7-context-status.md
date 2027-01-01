@@ -26,7 +26,7 @@ Context Window Status:
 | Estimated tokens | 两种口径之一，行尾会写明是哪一种。`(last request, as the API counted it)` —— 上一次请求的真实大小，滞后一步：之后追加的回复和工具结果不在里面。`(local estimate)` —— 对当前历史的本地估算，出现在第一次响应之前和刚压缩完之后。压缩阈值两者都不单独用：已发送的部分取 API 计数，只估算之后新增的部分 |
 | Max tokens | 配置的上限（默认 256,000） |
 | Effective | 仅当 provider 对窗口有过说法时才显示：`min(配置值, 观测值, 报告值)`，并逐项写明来源 —— `provider asserted N`（从溢出错误里学到）和 `Models API reports N`（模型的 `max_input_tokens`；目前只有 `anthropic-messages` 线路会查）。低于 Max tokens 时为黄色 —— 这就是压缩比配置值所暗示的更早触发的原因 |
-| Usage | `Estimated / Effective`（没有 Effective 行时即 `Max`）。颜色：绿（<55%）、黄（<65%）、红（≥65%） |
+| Usage | `Estimated / Effective`（没有 Effective 行时即 `Max`）。颜色：绿（<55%）、黄（<80%）、红（≥80%） |
 | Messages | `agent.messages` 里的消息数 |
 | Instructions | 系统提示里的项目指令从哪来。Agentao 在会话开始时读一次工作目录下 `AGENTAO.md`、`AGENTS.md` 中第一个存在的文件；这一行写出该文件名、大小，以及存在但没被读取的其它指令文件。`set by the host` —— 宿主传了 `project_instructions=`（`agentao run` 即 spec 里的 instructions）。`could not be read` —— 文件存在但读取失败，原因见 `agentao.log`，且不会退而读下一个文件。`none` —— 没有指令文件。修改文件要到新会话才生效，当前会话不会重新读取 |
 | Project trust | 本次会话是否加载了项目的 MCP 服务器、插件、ACP 服务器和 skill（[项目信任](/zh/cli/10-config-reference#project-trust)）：本次会话的决定（`trusted for this session only`，或所跟随的已保存决定），以及与之不一致的部分：需要重启才能加载的 MCP 服务器和插件、需要 `/skills reload` 的 skill，或被暂缓的内容并提示 `/trust`。没有受约束的内容时显示 `nothing in the project needs trust` |
@@ -35,8 +35,10 @@ Context Window Status:
 | Re-injected files | 压缩后按路径列出的文件中的最后 5 个，最近读取的排在最后。列表只有路径，没有文件内容 |
 
 ::: tip 为什么颜色阈值都低于 100%
-不是说"到 100% 才崩"。自动压缩在远未到模型硬上限时就触发了 — 因为预算的一部分要留给下一轮回答和工具输出。看到红色 65%+ 时压缩快来了。
+不是说"到 100% 才崩"。自动压缩在远未到模型硬上限时就触发了 — 因为预算的一部分要留给下一轮回答和工具输出。看到红色 80%+ 时压缩快来了。
 :::
+
+底栏以 `ctx 18%` 显示同一个百分比，55% 起变黄，80% 起变红。每轮结束、会话开始或恢复时更新，`/compact`、`/context limit`、`/model` 和 `/provider` 之后也会更新。`ctx —` 表示无法估算用量。
 
 ## `/context limit <n>` — 改预算
 
@@ -104,7 +106,7 @@ Compacted history: 54 → 19 messages, ~47,231 → ~12,880 tokens (6.4% of windo
 
 - 调用 `context_manager.compress_messages(..., is_auto=False)` — 把较老的一块消息摘要成 `[Conversation Summary]`，保留最近的消息 + 正在进行的工具循环，重新挂回最近读过的文件。
 - 触发和自动压缩相同的 `CONTEXT_COMPRESSED`、session-summary 可观测事件，并派发匹配的 `PreCompact` 插件 hook（`trigger="manual"`）—— 所以 replay 和 hook 看到手动 `/compact` 和看到阈值触发的路径是一样的。
-- 刷新 prompt 里显示的上下文用量百分比。
+- 刷新底栏里显示的上下文用量百分比。
 
 什么时候用：
 

@@ -23,6 +23,16 @@ def in_plan_mode(cli: AgentaoCLI) -> bool:
     return is_plan_mode(getattr(cli, "permission_engine", None))
 
 
+def active_mode(cli: AgentaoCLI) -> PermissionMode:
+    """The mode in force, read from the permission engine.
+
+    What the user is shown. ``cli.current_mode`` is the mode to go back to,
+    and a host can move the engine without it.
+    """
+    mode = getattr(getattr(cli, "permission_engine", None), "active_mode", None)
+    return mode if isinstance(mode, PermissionMode) else cli.current_mode
+
+
 def enter_plan_mode(cli: AgentaoCLI) -> None:
     """Switch to the PLAN preset; hold a live grant until plan mode ends.
 
@@ -30,7 +40,7 @@ def enter_plan_mode(cli: AgentaoCLI) -> None:
     """
     from ..runtime.permission_mode import apply_permission_mode
 
-    mode = _mode_to_restore(cli)
+    mode = mode_to_restore(cli)
     cli._plan_held_grant = cli.allow_all_tools is True
     cli.allow_all_tools = False
     cli.current_mode = mode
@@ -44,7 +54,7 @@ def leave_plan_mode(cli: AgentaoCLI) -> PermissionMode:
     A grant still live here was not held by ``/plan`` (a host switched the
     engine to PLAN), and it ends.
     """
-    restored = _mode_to_restore(cli)
+    restored = mode_to_restore(cli)
     held = getattr(cli, "_plan_held_grant", False) is True
     # Its own cause: this is not a ``/mode`` switch, and ``/permission`` says
     # where the mode came from. It also drops the grant, put back below.
@@ -56,7 +66,7 @@ def leave_plan_mode(cli: AgentaoCLI) -> PermissionMode:
     return restored
 
 
-def _mode_to_restore(cli: AgentaoCLI) -> PermissionMode:
+def mode_to_restore(cli: AgentaoCLI) -> PermissionMode:
     """The session's mode without a live grant's full access. Never PLAN.
 
     Not the saved mode: another session of the project may have saved a wider
