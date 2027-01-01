@@ -140,6 +140,7 @@ def flush_to_console(
 
     from rich.markdown import Markdown as RichMarkdown
     from rich.markup import escape
+    from rich.text import Text
 
     rendered = 0
     # Accumulate agent_message_chunk text for Markdown rendering.
@@ -165,7 +166,7 @@ def flush_to_console(
         if markdown_mode:
             console.print(RichMarkdown(full_text))
         else:
-            console.print(full_text)
+            console.print(Text(full_text))
         console.print()
         return 1
 

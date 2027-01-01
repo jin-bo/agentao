@@ -131,7 +131,7 @@ All server text goes through `sanitize_terminal_text` and is printed as `rich.te
 
 ### 4.1 One way to print plain text
 
-Add `print_plain(text, style=None)` to `cli/_globals.py`. It applies `sanitize_terminal_text`, then prints a `rich.text.Text`, so no markup is parsed.
+Add `plain_text(value, style)` to `cli/_globals.py`. It applies `sanitize_terminal_text`, replaces half of a cut emoji, which the terminal cannot encode, and returns a `rich.text.Text`, so no markup is parsed.
 
 **First users:** the unknown-command line and both exception branches of `run_loop`, the error line of `confirm_tool_execution`, `resume_session`, the `/model` list error, the task text of `/todos`, errors and server text in `commands_ext/acp.py`, and the final answer in plain mode.
 
@@ -149,21 +149,21 @@ The file that keeps the full output of a truncated result does not change.
 
 `_streaming_started` means two things today: "the current line is still open" and "the final answer has been shown". Resetting it when a tool starts would make a turn print the same sentence twice: the model writes a sentence and calls a tool, the turn then reaches the iteration limit, and `chat()` returns the sentence that was already streamed (reproduced).
 
-Split it in two:
+Split it in two, held by `cli/plain_stream.py::PlainStream`, one per turn:
 
 | State | Meaning | Changes when |
 |---|---|---|
-| `_stream_line_open` | The cursor is at the end of a line of streamed text | `LLM_TEXT` opens it; `close_stream` below closes it |
-| `_streamed_text` | The text shown for the latest model call | The first `LLM_TEXT` of a call starts it again; `LLM_CALL_COMPLETED` marks the end of a call |
+| `line_open` | The cursor is at the end of a line of streamed text | `LLM_TEXT` opens it; `close_stream` below closes it |
+| `_shown` | The text shown for the latest model call | The first `LLM_TEXT` of a call starts it again; `LLM_CALL_COMPLETED` marks the end of a call |
 
-**`close_stream`** prints the tail that the sanitizer holds back, prints a newline and closes the line. `emit_event` calls it before it handles any event except `LLM_TEXT` and `LLM_RETRY`, and the end of the turn calls it once more. Hook notices, reasoning, approvals and tool headers then all start on their own line, without a list of event types.
+**`close_stream`** prints the tail that the sanitizer holds back, prints a newline and closes the line. `emit_event` calls it before it handles any event except `LLM_TEXT`, `LLM_RETRY` and blank reasoning, and the end of the turn calls it once more. Hook notices, reasoning, approvals and tool headers then all start on their own line, without a list of event types.
 
 `LLM_RETRY` drops the held-back tail. A retry happens only while no text has been shown, so there is no line to close.
 
-**At the end of the turn**, compare the return value of `chat()` with `_streamed_text`, both sanitized the same way and stripped:
+**At the end of the turn**, compare the return value of `chat()` with `_shown`, both sanitized the same way and stripped:
 
 - Equal: print nothing more.
-- The return value starts with the shown text: print only the rest.
+- The return value starts with the shown text, and whitespace follows: print only the rest. The whitespace matters, because a rewrite of `No` to `Notable` starts with it too.
 - Anything else (a Stop hook's rewrite, an interrupt notice, an error): print the whole return value.
 
 The third case also fixes an omission: today, once any text has streamed, neither `[Interrupted by user]` nor a rewritten answer is shown.

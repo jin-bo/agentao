@@ -131,7 +131,7 @@ CLI 改用它。`approve_interaction` 和 `reject_interaction` 保持原样，�
 
 ### 4.1 一个纯文本出口
 
-在 `cli/_globals.py` 增加 `print_plain(text, style=None)`：先经过 `sanitize_terminal_text`，再用 `rich.text.Text` 打印，不解析标记。
+在 `cli/_globals.py` 增加 `plain_text(value, style)`：先经过 `sanitize_terminal_text`，并替换终端无法编码的半个 emoji，再返回 `rich.text.Text`，所以不解析标记。
 
 **第一批使用它的地方：** `run_loop` 的未知命令和两个异常分支、`confirm_tool_execution` 的错误行、`resume_session`、`/model` 的列表错误、`/todos` 的正文、`commands_ext/acp.py` 中的错误和服务端文本、纯文本模式的最终回答。
 
@@ -149,21 +149,21 @@ Markdown 的最终回答和中断残片先净化，再交给 `Markdown`。`/copy
 
 `_streaming_started` 现在同时表示“当前行未结束”和“最终回答已显示”。工具启动前若只把它重置，回合可能把同一句话打印两遍：模型说一句话并调用工具，随后到达迭代上限，`chat()` 返回的就是那句已经流过的话（已复现）。
 
-改为两个状态：
+改为两个状态，放在每回合新建一次的 `cli/plain_stream.py::PlainStream` 里：
 
 | 状态 | 含义 | 何时改变 |
 |---|---|---|
-| `_stream_line_open` | 光标停在流式正文的行尾 | `LLM_TEXT` 打开；下面的 `close_stream` 关闭 |
-| `_streamed_text` | 最近一次模型调用已显示的正文 | 一次调用的首个 `LLM_TEXT` 重新开始；`LLM_CALL_COMPLETED` 标记调用结束 |
+| `line_open` | 光标停在流式正文的行尾 | `LLM_TEXT` 打开；下面的 `close_stream` 关闭 |
+| `_shown` | 最近一次模型调用已显示的正文 | 一次调用的首个 `LLM_TEXT` 重新开始；`LLM_CALL_COMPLETED` 标记调用结束 |
 
-**`close_stream`** 输出净化器暂存的尾部，换行，关闭该行。`emit_event` 在处理除 `LLM_TEXT` 和 `LLM_RETRY` 以外的任何事件前调用它，回合结束时再调用一次。这样 hook 通知、推理文本、审批和工具标题都会另起一行，不必逐个列举事件。
+**`close_stream`** 输出净化器暂存的尾部，换行，关闭该行。`emit_event` 在处理除 `LLM_TEXT`、`LLM_RETRY` 和空白推理以外的任何事件前调用它，回合结束时再调用一次。这样 hook 通知、推理文本、审批和工具标题都会另起一行，不必逐个列举事件。
 
 `LLM_RETRY` 丢弃暂存的尾部。重试只发生在正文尚未显示时，没有需要结束的行。
 
-**回合结束时**比较 `chat()` 的返回值与 `_streamed_text`，两者先做相同的净化并去掉首尾空白：
+**回合结束时**比较 `chat()` 的返回值与 `_shown`，两者先做相同的净化并去掉首尾空白：
 
 - 相同：不再打印。
-- 返回值以已显示的正文开头：只打印剩余部分。
+- 返回值以已显示的正文开头，并且后面是空白：只打印剩余部分。要求空白，是因为把 `No` 改写成 `Notable` 也以它开头。
 - 其他情况（Stop hook 改写、中断提示、错误）：打印完整的返回值。
 
 第三种情况也修正了一个遗漏：现在只要流过正文，`[Interrupted by user]` 和被改写的回答就不会显示。

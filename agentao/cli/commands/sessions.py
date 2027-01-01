@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Optional
 from rich.text import Text
 
 from ...security.terminal_text import sanitize_terminal_text
-from .._globals import console, split_subcommand, unknown_subcommand
+from .._globals import console, plain_text, split_subcommand, unknown_subcommand
 from .._keys import read_key
 from ..plan_mode import in_plan_mode
 
@@ -296,7 +296,7 @@ def resume_session(
             None,
         )
         if not match:
-            console.print(f"\n[error]Session '{session_id}' not found.[/error]\n")
+            console.print(plain_text(f"\nSession '{session_id}' not found.\n", "error"))
             return
     else:
         match = sessions[0]  # newest
@@ -317,7 +317,7 @@ def resume_session(
         # CLI at all". The documented contract is that a failed startup resume
         # starts a normal session and reports ``startup``
         # (``docs/reference/configuration.md`` §11).
-        console.print(f"\n[error]Could not resume session: {e}[/error]\n")
+        console.print(plain_text(f"\nCould not resume session: {e}\n", "error"))
         return
 
     # A session-only project trust grant does not pass to another session

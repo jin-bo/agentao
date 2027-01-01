@@ -312,7 +312,7 @@ def test_plain_mode_does_not_repeat_what_it_streamed(recorder):
 
     cli = _cli(False, interrupted_content("The answer is forty-"))
     _print_final_response(cli, "[Interrupted by user]")
-    assert recorder.printed == ["[Interrupted by user]"]
+    assert [str(x) for x in recorder.printed] == ["[Interrupted by user]"]
 
 
 def test_an_ordinary_answer_renders_as_before(recorder):

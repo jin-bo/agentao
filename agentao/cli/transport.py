@@ -10,8 +10,9 @@ from rich.markup import escape as markup_escape
 from ..security.terminal_text import sanitize_terminal_text
 from ..transport import AgentEvent, EventType
 from ..transport import confirmation as _confirmation
-from ._globals import console
+from ._globals import console, plain_text
 from ._keys import ESC, read_key
+from .plain_stream import PlainStream
 from .plan_mode import in_plan_mode
 
 if TYPE_CHECKING:
@@ -181,6 +182,15 @@ def emit_event(cli: AgentaoCLI, event: AgentEvent) -> None:
     """Dispatch a runtime event to the appropriate handler."""
     try:
         t = event.type
+        if t == EventType.LLM_RETRY:
+            _end_stream_call(cli)
+        elif t != EventType.LLM_TEXT and not (
+            # Blank reasoning prints nothing, so it must not break the line.
+            t == EventType.THINKING and not event.data.get("text", "").strip()
+        ):
+            close_stream(cli)
+        if t == EventType.LLM_CALL_COMPLETED:
+            _end_stream_call(cli)
         if t != EventType.THINKING:
             # Streamed text drops the spinner itself (``on_llm_text``), so a
             # restart here would only flash it for one frame.
@@ -321,7 +331,7 @@ def confirm_tool_execution(cli: AgentaoCLI, tool_name: str, tool_description: st
                 console.print("\n[red]✗ Cancelled[/red]")
                 return False
             except Exception as e:
-                console.print(f"\n[red]✗ Cancelled (error: {e})[/red]")
+                console.print(plain_text(f"\n✗ Cancelled (error: {e})", "red"))
                 return False
 
     finally:
@@ -347,12 +357,6 @@ def on_llm_thinking(cli: AgentaoCLI, reasoning: str) -> None:
             return
         if cli.current_status:
             cli.current_status.stop()
-        # Streamed text ends without a newline, and interleaved thinking can
-        # follow it, so start on a fresh line.
-        if getattr(cli, "_streaming_started", False) is True:
-            import sys
-            sys.stdout.write("\n")
-            sys.stdout.flush()
         console.rule("[dim]Thinking[/dim]", style="dim blue")
         console.print("  ", end="", soft_wrap=True)
         cli._thinking_open = True
@@ -457,16 +461,28 @@ def on_llm_text(cli: AgentaoCLI, chunk: str) -> None:
         # a tool call follows (``show_pending_text``).
         cli._pending_text.append(chunk)
         return
-    import sys
-    if not cli._streaming_started:
-        if cli.current_status:
-            cli.current_status.stop()
-            cli.current_status = None
-        sys.stdout.write("\n")
-        sys.stdout.flush()
-        cli._streaming_started = True
-    sys.stdout.write(chunk)
-    sys.stdout.flush()
+    # Stopped, not dropped: ``close_stream`` starts it again for a tool.
+    if cli.current_status and not cli._plain_stream.line_open:
+        cli.current_status.stop()
+    cli._plain_stream.write(chunk)
+
+
+def _plain_stream(cli: AgentaoCLI) -> PlainStream | None:
+    stream = getattr(cli, "_plain_stream", None)
+    return stream if isinstance(stream, PlainStream) else None
+
+
+def close_stream(cli: AgentaoCLI, *, restart_status: bool = True) -> None:
+    """End the line of streamed text, so that what comes next has its own."""
+    stream = _plain_stream(cli)
+    if stream is not None and stream.close_line() and restart_status and cli.current_status:
+        cli.current_status.start()
+
+
+def _end_stream_call(cli: AgentaoCLI) -> None:
+    stream = _plain_stream(cli)
+    if stream is not None:
+        stream.end_call()
 
 
 def _resolve_option_selection(

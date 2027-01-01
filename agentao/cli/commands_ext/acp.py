@@ -10,9 +10,9 @@ from rich.markup import escape as markup_escape
 from rich.padding import Padding
 from rich.text import Text
 
-from ...security.terminal_text import sanitize_terminal_text
-from .._globals import console, split_subcommand, unknown_subcommand
+from .._globals import console, inert, plain_text, split_subcommand, unknown_subcommand
 from .._keys import ESC, read_key
+from ..display import _strip_ansi
 
 if TYPE_CHECKING:
     from ..app import AgentaoCLI
@@ -50,7 +50,7 @@ def _ensure_acp_manager(cli: AgentaoCLI):
         # orphaning the servers ``/acp start`` / ``/acp send`` launched.
         cli._acp_config_mtime = loaded_mtime
     except Exception as exc:
-        console.print(f"\n[error]Failed to load ACP config: {exc}[/error]\n")
+        console.print(plain_text(f"\nFailed to load ACP config: {exc}\n", "error"))
         return None
     return cli._acp_manager
 
@@ -163,9 +163,9 @@ def _acp_list(cli: AgentaoCLI) -> None:
 
         state = _state_label(mgr, s.server, s.state)
         color = _STATE_COLORS.get(state, "dim")
-        desc = f"  [dim]{description}[/dim]" if description else ""
+        desc = f"  [dim]{markup_escape(inert(description))}[/dim]" if description else ""
         pid_str = f" pid={s.pid}" if s.pid else ""
-        err = f"  [red]{last_error}[/red]" if last_error else ""
+        err = f"  [red]{markup_escape(inert(last_error))}[/red]" if last_error else ""
         interact_str = ""
         if interactions_pending:
             interact_str = f"  [magenta]⏳ {interactions_pending} interaction(s)[/magenta]"
@@ -210,7 +210,7 @@ def _acp_start(cli: AgentaoCLI, name: str) -> None:
     except KeyError:
         console.print(f"\n[error]Unknown ACP server: {name}[/error]\n")
     except RuntimeError as exc:
-        console.print(f"\n[error]Failed to start '{name}': {exc}[/error]\n")
+        console.print(plain_text(f"\nFailed to start '{name}': {exc}\n", "error"))
 
 
 def _acp_stop(cli: AgentaoCLI, name: str) -> None:
@@ -263,20 +263,11 @@ class _MenuOption(NamedTuple):
     style: str
 
 
-def _inert(value: object) -> str:
-    """Server text that is safe to print.
-
-    JSON can carry half of a surrogate pair (an emoji cut in two). The terminal
-    cannot encode it, and the error would leave the request pending for ever.
-    """
-    return sanitize_terminal_text(str(value)).encode("utf-8", "replace").decode("utf-8")
-
-
 def _one_line(value: object) -> str:
     """Server text for a one-line field: inert, with no line break or tab."""
     # Split before sanitizing too: it drops ``\r`` and ``\v`` outright, which
     # would join the words they separate.
-    return " ".join(_inert(" ".join(str(value).split())).split())
+    return " ".join(inert(" ".join(str(value).split())).split())
 
 
 def _permission_menu(options: list) -> tuple[dict[str, _MenuOption], list[str]]:
@@ -325,7 +316,7 @@ def _print_server_block(text: Text) -> None:
 
 def _print_server_field(name: object, value: object) -> None:
     _print_server_block(Text.assemble(
-        (f"{_one_line(name)}: ", "cyan"), _inert(value),
+        (f"{_one_line(name)}: ", "cyan"), inert(value),
     ))
 
 
@@ -339,7 +330,7 @@ def _print_permission_request(server_name: str, interaction) -> None:
     details = interaction.details if isinstance(interaction.details, dict) else {}
     tool_call = details.get("toolCall")
     if not isinstance(tool_call, dict):
-        _print_server_block(Text(_inert(interaction.prompt or "(no description)")))
+        _print_server_block(Text(inert(interaction.prompt or "(no description)")))
         return
 
     title = Text(_one_line(tool_call.get("title") or "unknown tool"), style="cyan")
@@ -372,7 +363,7 @@ def _print_permission_request(server_name: str, interaction) -> None:
                 if key != "type":
                     _print_server_field(key, value)
         elif block.get("type", "text") == "text" and block.get("text"):
-            _print_server_block(Text(_inert(block["text"])))
+            _print_server_block(Text(inert(block["text"])))
         else:
             _print_server_block(Text(f"({_one_line(block.get('type') or 'unknown')} content)", style="dim"))
             # A resource or a link: its URI and text, but no base64 payload.
@@ -442,7 +433,7 @@ def _handle_inline_interaction(cli, mgr, server_name: str, interaction) -> None:
 
     elif interaction.kind == InteractionKind.INPUT:
         prompt_text = (
-            _inert(interaction.prompt) if interaction.prompt else "(input requested)"
+            inert(interaction.prompt) if interaction.prompt else "(input requested)"
         )
         console.print(
             f"\n[bold magenta]Input request from '{markup_escape(server_name)}':[/bold magenta]"
@@ -537,12 +528,12 @@ def run_acp_prompt_inline(cli: AgentaoCLI, name: str, message: str) -> None:
             try:
                 client, rid, slot = mgr.send_prompt_nonblocking(name, message)
             except Exception as exc2:
-                console.print(f"\n[error]Send failed after cancel: {exc2}[/error]\n")
+                console.print(plain_text(f"\nSend failed after cancel: {exc2}\n", "error"))
                 return
         elif _print_auth_required(mgr, name, exc):
             return
         else:
-            console.print(f"\n[error]Send failed: {exc}[/error]\n")
+            console.print(plain_text(f"\nSend failed: {exc}\n", "error"))
             return
 
     timeout = client._handle.config.request_timeout_ms / 1000.0
@@ -577,7 +568,7 @@ def run_acp_prompt_inline(cli: AgentaoCLI, name: str, message: str) -> None:
                     result = mgr.finish_prompt_nonblocking(name, client, rid, slot)
                 except Exception as exc:
                     if not _print_auth_required(mgr, name, exc):
-                        console.print(f"\n[error]Prompt failed: {exc}[/error]\n")
+                        console.print(plain_text(f"\nPrompt failed: {exc}\n", "error"))
                     return
                 stop_reason = (
                     result.get("stopReason", "unknown")
@@ -645,7 +636,7 @@ def run_acp_prompt_inline(cli: AgentaoCLI, name: str, message: str) -> None:
             mgr.cancel_prompt_nonblocking(name, client, rid)
         except Exception:
             pass
-        console.print(f"\n[error]Send failed: {exc}[/error]\n")
+        console.print(plain_text(f"\nSend failed: {exc}\n", "error"))
 
 
 def _acp_cancel(cli: AgentaoCLI, name: str) -> None:
@@ -659,7 +650,7 @@ def _acp_cancel(cli: AgentaoCLI, name: str) -> None:
         mgr.cancel_turn(name)
         console.print(f"\n[success]Cancel sent to '{name}'.[/success]\n")
     except Exception as exc:
-        console.print(f"\n[error]Cancel failed: {exc}[/error]\n")
+        console.print(plain_text(f"\nCancel failed: {exc}\n", "error"))
 
 
 def _acp_status(cli: AgentaoCLI, name: str) -> None:
@@ -690,9 +681,9 @@ def _acp_status(cli: AgentaoCLI, name: str) -> None:
     else:
         console.print(f"  State:        {state}")
     console.print(f"  PID:          {pid or '—'}")
-    console.print(f"  Description:  {handle.config.description or '—'}")
+    console.print(plain_text(f"  Description:  {handle.config.description or '—'}"))
     if last_error:
-        console.print(f"  [red]Last error:  {last_error}[/red]")
+        console.print(plain_text(f"  Last error:  {last_error}", "red"))
     if info.last_activity:
         elapsed = _time.time() - info.last_activity
         console.print(f"  Last activity: {elapsed:.0f}s ago")
@@ -700,8 +691,8 @@ def _acp_status(cli: AgentaoCLI, name: str) -> None:
     client = mgr.get_client(name)
     if client is not None:
         ci = client.connection_info
-        console.print(f"  Session ID:   {ci.session_id or '—'}")
-        console.print(f"  Protocol:     v{ci.protocol_version or '?'}")
+        console.print(plain_text(f"  Session ID:   {ci.session_id or '—'}"))
+        console.print(plain_text(f"  Protocol:     v{ci.protocol_version or '?'}"))
         console.print(f"  Busy:         {client.is_busy}")
 
     # Pending interactions for this server
@@ -709,16 +700,16 @@ def _acp_status(cli: AgentaoCLI, name: str) -> None:
     if pending:
         console.print(f"\n  [warning]Pending interactions ({len(pending)}):[/warning]")
         for p in pending:
-            console.print(
-                f"    [{p.request_id}] {p.kind.value}: {p.prompt[:60]}"
-            )
+            console.print(plain_text(
+                f"    [{p.request_id}] {p.kind.value}: {_one_line(p.prompt)[:60]}"
+            ))
 
     # Recent stderr
     stderr_lines = handle.get_stderr_tail(5)
     if stderr_lines:
         console.print(f"\n  [dim]Recent stderr ({len(stderr_lines)} of last 5):[/dim]")
         for line in stderr_lines:
-            console.print(f"    [dim]{line}[/dim]")
+            console.print(plain_text(f"    {_strip_ansi(line)}", "dim"))
     console.print()
 
 
@@ -753,5 +744,5 @@ def _acp_logs(cli: AgentaoCLI, rest: str) -> None:
 
     console.print(f"\n[info]Stderr log for '{name}' (last {len(lines)} lines):[/info]\n")
     for line in lines:
-        console.print(f"  [dim]{line}[/dim]")
+        console.print(plain_text(f"  {_strip_ansi(line)}", "dim"))
     console.print()
