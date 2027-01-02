@@ -259,7 +259,7 @@ After a successful `todo_write` in the main session, show the list with the rend
 
 ### 7.4 Toolbar width
 
-The rule is as wide as the terminal, not a fixed 300 columns. When the content does not fit, drop parts from the end of this order: permission mode, pending ACP requests, context usage, background agents, model, directory. Width is measured in display columns; a Chinese character takes two.
+The rule is as wide as the terminal, not a fixed 300 columns. When the content does not fit, first shorten the background agents and ACP requests (`bg 3`, `ACP 1`). Then drop parts from the end of this order: permission mode, pending ACP requests, context usage, background agents, model, directory. Width is measured in display columns; a Chinese character takes two.
 
 ## 8. PR 6: help, completion and sessions
 

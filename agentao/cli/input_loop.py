@@ -224,12 +224,13 @@ def get_status_toolbar(cli: "AgentaoCLI") -> ANSI:
     bg_text = toolbar_text(cli)
     agents_part = f"\x1b[93m{bg_text}{RST}" if bg_text else ""
 
-    acp_part = ""
+    acp_part = acp_short = ""
     try:
         if cli._acp_manager is not None:
             n_interact = cli._acp_manager.interactions.pending_count
             if n_interact:
                 acp_part = f"\x1b[93m⏳ {n_interact} ACP interaction(s)\x1b[0m"
+                acp_short = f"\x1b[93mACP {n_interact}{RST}"
     except Exception:
         pass
 
@@ -246,10 +247,20 @@ def get_status_toolbar(cli: "AgentaoCLI") -> ANSI:
     parts = [p for p in parts if p[1]]
     width = _terminal_width()
     sep = f"  {DIM}│{RST}  "
-    status = " " + sep.join(text for _, text in parts)
-    while len(parts) > 1 and cell_len(_SGR_RE.sub("", status)) > width:
+
+    def joined() -> str:
+        return " " + sep.join(text for _, text in parts)
+
+    def too_wide() -> bool:
+        return cell_len(_SGR_RE.sub("", joined())) > width
+
+    if too_wide():
+        # Shorten before anything is dropped.
+        short = {4: agents_part.replace(" running", ""), 2: acp_short}
+        parts = [(order, short.get(order, text)) for order, text in parts]
+    while len(parts) > 1 and too_wide():
         parts.remove(max(parts))
-        status = " " + sep.join(text for _, text in parts)
+    status = joined()
     rule = "\x1b[34m" + "─" * width + RST
     return ANSI(f"{rule}\n{status}")
 

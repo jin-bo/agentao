@@ -45,7 +45,7 @@ A spinner shows what the agent does now, and for how long:
 
 A turn longer than 10 seconds ends with one line: `Done · 26s · 4 tool calls`, or `Stopped · 26s · <reason>` when there is no complete answer.
 
-The bottom bar shows the model, the permission mode, the context usage, the directory, the number of background agents and pending ACP requests. In a narrow terminal it drops parts, the directory first. The permission mode always stays.
+The bottom bar shows the model, the permission mode, the context usage, the directory, the number of background agents and pending ACP requests. In a narrow terminal it first shortens the last two, to `bg 3` and `ACP 1`. Then it drops parts, the directory first. The permission mode always stays.
 
 ## `/help` — see every command
 
