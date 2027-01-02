@@ -20,9 +20,11 @@ from prompt_toolkit.formatted_text import ANSI
 from rich.cells import cell_len
 from rich.markdown import Markdown
 from rich.markup import escape as markup_escape
+from rich.text import Text
 
 from ..capabilities.process import build_child_env, kill_process_tree
 from ._globals import console, inert, plain_text, split_subcommand
+from .bg_tasks import finished_line, notice_snapshot, print_line, toolbar_text
 from .plain_stream import PlainStream
 from .plan_mode import active_mode, in_plan_mode
 from .session import checkpoint_session, refresh_ctx_pct
@@ -91,20 +93,10 @@ def _bg_wake_sequence(cli: "AgentaoCLI") -> Optional[int]:
         return None
     if in_plan_mode(cli) or cli._staged_images:
         return None
-    snapshot = getattr(getattr(cli.agent, "bg_store", None), "_notification_snapshot", None)
-    if snapshot is None:
+    notices = notice_snapshot(cli)
+    if notices is None or not notices[0]:
         return None
-    try:
-        answer = snapshot()
-    except Exception:
-        return None
-    # Check the answer, not the attribute: a store that merely *has* the
-    # method must also return the documented shape before it can wake anyone.
-    if not (isinstance(answer, tuple) and len(answer) == 2):
-        return None
-    pending, sequence = answer
-    if pending is not True or type(sequence) is not int:
-        return None
+    sequence = notices[1]
     if sequence <= cli._bg_last_wake_sequence:
         return None
     return sequence
@@ -229,37 +221,8 @@ def get_status_toolbar(cli: "AgentaoCLI") -> ANSI:
     else:
         ctx_col = "\x1b[37m"
 
-    try:
-        # This conversation's tasks and any still running — not the history
-        # ``list()`` returns (earlier conversations, records reloaded from
-        # disk at startup), which ``/agent status`` shows instead.
-        list_current = getattr(cli.agent.bg_store, "list_current", None)
-        tasks = list_current() if list_current is not None else []
-        if not isinstance(tasks, list):
-            tasks = []
-        if tasks:
-            import time as _time
-            tokens = []
-            for t in tasks:
-                name = t.get("agent_name", "agent").replace("_", "-")
-                st = t.get("status", "running")
-                if st == "pending":
-                    tokens.append(f"\x1b[2m⏳ {name} queued\x1b[0m")
-                elif st == "running":
-                    started = t.get("started_at")
-                    elapsed = int(_time.time() - started) if started else 0
-                    tokens.append(f"\x1b[93m⚙ {name} {elapsed}s\x1b[0m")
-                elif st == "completed":
-                    tokens.append(f"\x1b[32m✓ {name}\x1b[0m")
-                elif st == "cancelled":
-                    tokens.append(f"\x1b[2m⊘ {name}\x1b[0m")
-                else:
-                    tokens.append(f"\x1b[91m✗ {name}\x1b[0m")
-            agents_part = f"  {DIM}·{RST}  ".join(tokens)
-        else:
-            agents_part = ""
-    except Exception:
-        agents_part = ""
+    bg_text = toolbar_text(cli)
+    agents_part = f"\x1b[93m{bg_text}{RST}" if bg_text else ""
 
     acp_part = ""
     try:
@@ -446,7 +409,8 @@ def run_loop(cli: "AgentaoCLI") -> None:
                 # the interrupt as text; one that escapes it is caught by the
                 # loop's ``KeyboardInterrupt`` handler below.
                 try:
-                    console.print("[dim]⟳ background agent finished — continuing[/dim]")
+                    line = finished_line(cli) or Text("⟳ background update", style="dim")
+                    print_line(line.append(" — continuing", style="dim"))
                     response = _run_agent_turn(cli, _BG_WAKE_MESSAGE)
                 except KeyboardInterrupt:
                     _pause_bg_wake_after_interrupt(cli)

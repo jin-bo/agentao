@@ -304,7 +304,8 @@ def test_cli_agent_bg_past_the_cap_prints_a_refusal(tmp_path, monkeypatch):
     finally:
         release.set()
 
-    assert "started" in printed[0]
-    assert "Not started: 1 background agents are already running" in printed[1]
-    assert "/agent cancel" in printed[1]
+    # The receipt of the first comes from ``bg_tasks.watch_launches``.
+    (refusal,) = printed
+    assert "Not started: 1 background agents are already running" in refusal
+    assert "/agent cancel" in refusal
     assert len(store.list()) == 1

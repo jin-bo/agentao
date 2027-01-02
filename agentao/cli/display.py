@@ -661,6 +661,13 @@ class DisplayController:
             show_output=show_output, diff_context=diff_ctx,
         )
 
+        if tool.startswith("agent_") and args.get("run_in_background"):
+            # It returns at once, and the receipt with the id is its line
+            # (``bg_tasks.watch_launches``). A refused launch still prints.
+            with self._lock:
+                self._states[call_id] = state
+            return
+
         with self._lock:
             is_parallel = len(self._active_calls) > 0
             self._active_calls.add(call_id)

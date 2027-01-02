@@ -58,15 +58,15 @@ agentao --resume a1b2c3   # 恢复该 id 或前缀的会话
 |---|---|
 | `/agent` 或 `/agent list` | 列出可用子 agent |
 | `/agent <name> <task>` | 前台运行；当前 REPL 等结果 |
-| `/agent bg <name> <task>` | 后台运行；状态显示在底部 toolbar。toolbar 只显示本次对话的任务和仍在运行的任务（`/new`、`/clear` 之前已结束的、以及之前几次启动 CLI 留下的记录都不显示）。同时最多运行 6 个；超出时拒绝启动并打印提示，不会排队 |
+| `/agent bg <name> <task>` | 后台运行；启动时打印 `↗ Started bg <id>`，模型启动后台任务时也一样。之后底栏显示 `bg 3 running`；agent 还没读到结果时显示 `update`。同时最多运行 6 个；超出时拒绝启动并打印提示，不会排队 |
 | `/agent status` | 列出本次对话的后台任务和仍在运行的任务 |
 | `/agent status --all` | 连同之前的对话和之前几次启动 CLI 的任务一起列出（已结束的最多保留最新 50 条） |
-| `/agent status <id>` | 查看一个后台任务的结果或失败原因。跑起来但没跑完的任务（预算耗尽、无输出）会显示 *Did not finish*，**并且照样打印它的部分结果** |
-| `/agent dashboard` 或 `/agents` | 打开实时刷新面板（范围同 `/agent status`；加 `--all` 看之前的） |
+| `/agent status <id>` | 查看一个后台任务的结果或失败原因。跑起来但没跑完的任务（预算耗尽、无输出）状态为 `unfinished`，会显示 *Did not finish*，**并且照样打印它的运行记录（Run record）**，其中可能有部分结果 |
+| `/agent dashboard` 或 `/agents` | 打开实时看板：活动任务在最前，其余按结束时间从新到旧。`Ctrl+C` 返回输入框，任务继续运行。范围同 `/agent status`；加 `--all` 可看更早的 |
 | `/agent cancel <id>` | 取消后台任务 |
 | `/agent delete <id>` | 从后台任务列表删除记录 |
 
-后台任务结束时，如果 REPL 正停在空提示符上，CLI 会打印 `⟳ background agent finished — continuing` 并自动跑一轮，让主 agent 读到结果——无论任务是模型启动的，还是你用 `/agent bg` 启动的。你正在输入、有暂存的图片、或处于 plan 模式时，它会等着；连续唤醒 3 次后，或你在唤醒轮次中按下 Ctrl+C 后，会暂停，直到你输入内容。在 `~/.agentao/project_settings.json` 中该项目的 `settings` 里写 `"background_agents": {"auto_wake": false}` 可以关闭；关闭后，结果会随你的下一条消息交给 agent。
+后台任务结束时，如果 REPL 正停在空提示符上，CLI 会写明是哪个任务，例如 `⟳ 249de63c done · <任务> — continuing`，并自动跑一轮，让主 agent 读到结果——无论任务是模型启动的，还是你用 `/agent bg` 启动的。你正在输入、有暂存的图片、或处于 plan 模式时，它会等着；连续唤醒 3 次后，或你在唤醒轮次中按下 Ctrl+C 后，会暂停，直到你输入内容。在 `~/.agentao/project_settings.json` 中该项目的 `settings` 里写 `"background_agents": {"auto_wake": false}` 可以关闭；关闭后，结果会随你的下一条消息交给 agent。
 
 ## `/todos` — 当前任务列表
 

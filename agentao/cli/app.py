@@ -574,6 +574,9 @@ class AgentaoCLI:
 
         self.display = DisplayController(console, lambda: self.current_status)
 
+        from .bg_tasks import watch_launches
+        watch_launches(self)
+
         # ACP client manager — lazy-initialized on first use or /acp command.
         self._acp_manager = None
         self._acp_load_error_shown = False
