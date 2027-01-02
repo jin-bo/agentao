@@ -256,7 +256,7 @@ def bar(monkeypatch, tmp_path):
 
 
 def test_the_bar_drops_parts_in_order(bar):
-    order = ["目录目录", "model", "worker", "ctx", "ACP"]  # first to go, first
+    order = ["目录目录", "model", "bg 1", "ctx", "ACP"]  # first to go, first
     full = cell_len(bar(300)[1])
     dropped = []
     for width in range(full, 0, -1):

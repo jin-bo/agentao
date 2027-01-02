@@ -226,6 +226,11 @@ def emit_event(cli: AgentaoCLI, event: AgentEvent) -> None:
             on_compaction_started(cli, event.data)
         elif t == EventType.COMPACTION_SETTLED:
             on_compaction_settled(cli, event.data)
+        elif t == EventType.BACKGROUND_NOTIFICATION_INJECTED:
+            from .bg_tasks import finished_line, print_line
+            line = finished_line(cli)
+            if line is not None:  # else the idle wake named them
+                print_line(line)
         else:
             if t == EventType.TOOL_START:
                 show_turn_status(cli)

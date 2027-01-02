@@ -23,6 +23,8 @@ _Targeting 0.6.5. Add entries under the relevant heading as work lands._
 - **A turn longer than 10 seconds ends with a summary**, such as `Done · 26s · 4 tool calls` or `Stopped · 26s · max_iterations`.
 - **The task list is shown after each `todo_write`.** A list of more than 10 tasks shows only the work in progress; `/todos` shows all of it.
 - **The bottom bar fits the terminal.** When it is too narrow, the bar drops the directory first, then the model. The permission mode always stays.
+- **Background sub-agents are easier to follow.** Each start prints `↗ Started bg <id>` with the agent and the task, also when the model starts it. The bottom bar shows `bg 3 running` in place of one entry for each task, and `update` while the agent has not read a result; the spinner shows `bg 3`. When a task ends, the notice names it: `⟳ 249de63c done · <task>`.
+- **`/agents` shows the active tasks first**, and the id, state and task in any width. All views use the same words for a state: `starting`, `running`, `done`, `unfinished`, `failed` and `cancelled`. A task that stopped short is `unfinished`, no longer `failed`. Its text in `/agent status <id>` is now called `Run record`.
 - **Full access from a tool confirmation needs a second key.** After `2`, the CLI says what the grant covers and how to end it. `y` grants it, `Esc` rejects the call, and any other key goes back to the menu.
 - **The confirmation for `replace` shows a diff** of all lines in place of `old_text` and `new_text`.
 - **The iteration-limit menu is in English**, and `1` names the real limit instead of always 100. An empty new instruction sends `Continue`.
@@ -31,6 +33,7 @@ _Targeting 0.6.5. Add entries under the relevant heading as work lands._
 
 ### Fixed
 
+- **`/agent` prints task text, ids and results as plain text.** `/agent bg` with `[/x]` in the task started the sub-agent and then showed an error. An unknown id such as `[abc]` was left out of the message, and a result could send control characters to the terminal.
 - **`/sessions list`, `/sessions resume` and `/sessions clone` print what a session file holds as plain text.** A model name, skill name, id or date with terminal control characters or `[/…]` reached the terminal, or stopped the command with an error.
 - **`/export --session` exports the file that you name.** When a session had two files and you gave the name of the older one, the newer one was exported.
 - **The bottom bar shows the state that is in force.** `ctx` was 0% after a resume and kept the old value after `/context limit`, `/model` and `/provider`; it shows `—` when the usage cannot be estimated, and its colours change at the two compaction thresholds. The thinking level was missing on the `anthropic-messages` and `openai-responses` wires. The prompt, the bar and `/mode` now read the permission mode from the engine, so `/mode` says `plan` while planning.

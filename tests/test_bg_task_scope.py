@@ -135,13 +135,13 @@ def test_toolbar_drops_a_finished_task_after_new():
     store.register("a1", "summarizer", "task")
     store.mark_running("a1")
     store.update("a1", status="completed", result="done")
-    assert "summarizer" in _toolbar(store)
+    assert "bg update" in _toolbar(store)
     store.start_new_conversation()
-    assert "summarizer" not in _toolbar(store)
+    assert "bg" not in _toolbar(store)
 
 
 def test_toolbar_without_a_store_shows_no_agents():
-    assert "⚙" not in _toolbar(None)
+    assert "bg" not in _toolbar(None)
 
 
 # ---------------------------------------------------------------------------
@@ -205,7 +205,7 @@ def test_agent_status_all_includes_earlier_ones(monkeypatch):
 
 def test_agent_status_by_id_still_reads_an_earlier_one(monkeypatch):
     out = _run_agent_command(monkeypatch, _store_with_history(), "status earlier1")
-    assert "completed" in out
+    assert "done" in out
 
 
 def test_agent_status_points_at_all_when_this_conversation_has_none(monkeypatch):

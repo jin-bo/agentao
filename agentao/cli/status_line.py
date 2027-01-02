@@ -49,10 +49,15 @@ def _cut(text: str, width: int) -> str:
 class TurnStatus:
     """``Thinking… 12s``, ``Writing… 14s`` or the tool that runs."""
 
-    def __init__(self, running: Callable[[], Sequence[RunningTool]] = list) -> None:
+    def __init__(
+        self,
+        running: Callable[[], Sequence[RunningTool]] = list,
+        background: Callable[[], int] = int,
+    ) -> None:
         self.started = monotonic()
         self.writing = False
         self._running = running
+        self._background = background
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         yield self.line(options.max_width)
@@ -60,16 +65,19 @@ class TurnStatus:
     def line(self, width: int) -> Text:
         # Oldest first. One left by an earlier turn that was cut off is not ours.
         tools = [t for t in self._running() if t.started >= self.started]
+        background = self._background()
+        bg = f" · bg {background}" if background else ""
         if not tools:
             line = Text.assemble(
                 ("Writing…" if self.writing else "Thinking…", "bold yellow"),
-                (f" {fmt_elapsed(monotonic() - self.started)} · Ctrl+C to interrupt", "dim"),
+                (f" {fmt_elapsed(monotonic() - self.started)} · Ctrl+C to interrupt{bg}", "dim"),
             )
         else:
             first = tools[0]
             clock = f" · {fmt_elapsed(monotonic() - first.started)}"
             if len(tools) > 1:
                 clock += f" · +{len(tools) - 1} more"
+            clock += bg
             # The clock always fits; a long command leaves the output half.
             room = width - cell_len(clock)
             output = " ".join(first.last_line.split())
@@ -86,9 +94,12 @@ class TurnStatus:
 def start_turn_status(cli: AgentaoCLI) -> TurnStatus:
     """Start the spinner of a new turn."""
     from ._globals import console
+    from .bg_tasks import active_count
 
     display = getattr(cli, "display", None)
-    line = TurnStatus() if display is None else TurnStatus(display.running_tools)
+    line = TurnStatus(
+        list if display is None else display.running_tools, lambda: active_count(cli),
+    )
     cli._turn_status = line
     cli.current_status = console.status(line, spinner="dots")
     cli.current_status.start()

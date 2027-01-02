@@ -58,15 +58,15 @@ A project can define its own in `.agentao/agents/*.md`: frontmatter `name`, `des
 |---------|--------|
 | `/agent` or `/agent list` | List available sub-agents |
 | `/agent <name> <task>` | Run in the foreground; the REPL waits for the result |
-| `/agent bg <name> <task>` | Run in the background; status appears in the bottom toolbar, which shows this conversation's tasks and any still running (not ones finished before `/new` / `/clear`, nor records from earlier CLI runs). At most 6 run at once; past that the launch is refused with a message, and nothing is queued |
+| `/agent bg <name> <task>` | Run in the background; prints `↗ Started bg <id>`, as does a background start by the model. The bottom bar then shows `bg 3 running`, and `update` while the agent has not read a result. At most 6 run at once; past that the launch is refused with a message, and nothing is queued |
 | `/agent status` | List this conversation's background tasks and any still running |
 | `/agent status --all` | Also list earlier conversations and earlier CLI runs (the newest 50 finished ones are kept) |
-| `/agent status <id>` | Show one background task's result, or its failure. A task that ran but stopped short (budget exhausted, no output) reports *Did not finish* **and still prints its partial result** |
-| `/agent dashboard` or `/agents` | Open the live dashboard (same scope as `/agent status`; add `--all` for earlier ones) |
+| `/agent status <id>` | Show one background task's result, or its failure. A task that ran but stopped short (budget exhausted, no output) is `unfinished`: it reports *Did not finish* **and still prints its run record**, which can hold a partial result |
+| `/agent dashboard` or `/agents` | Open the live dashboard: active tasks first, then the last finished. `Ctrl+C` goes back to the prompt and the tasks keep running. Same scope as `/agent status`; add `--all` for earlier ones |
 | `/agent cancel <id>` | Cancel a background task |
 | `/agent delete <id>` | Remove a background-task record |
 
-When a background task finishes while the REPL is waiting at an empty prompt, the CLI prints `⟳ background agent finished — continuing` and runs one turn so the main agent reads the result — whether the model launched the task or you did with `/agent bg`. It waits while you are typing, have images staged, or are in plan mode, and it pauses until you enter something after 3 wakes in a row, or as soon as you press Ctrl+C during a wake turn. Turn it off with `"background_agents": {"auto_wake": false}` in this project's `settings` in `~/.agentao/project_settings.json`; the result then reaches the agent with your next message.
+When a background task finishes while the REPL is waiting at an empty prompt, the CLI names the task, as in `⟳ 249de63c done · <task> — continuing`, and runs one turn so the main agent reads the result — whether the model launched the task or you did with `/agent bg`. It waits while you are typing, have images staged, or are in plan mode, and it pauses until you enter something after 3 wakes in a row, or as soon as you press Ctrl+C during a wake turn. Turn it off with `"background_agents": {"auto_wake": false}` in this project's `settings` in `~/.agentao/project_settings.json`; the result then reaches the agent with your next message.
 
 ## `/todos` — current task list
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, List, Optional
 
-from ..security.terminal_text import sanitize_terminal_text
+from ._globals import inert
 
 #: Rows shown at once; the window scrolls to keep the cursor in view.
 MAX_VISIBLE_ROWS = 12
@@ -17,7 +17,7 @@ MAX_VISIBLE_ROWS = 12
 
 def one_line(text: Any) -> str:
     """Untrusted text (SKILL.md, a session file) as one clean display line."""
-    return " ".join(sanitize_terminal_text(str(text or "")).split())
+    return " ".join(inert(text or "").split())
 
 
 class ListPickerModel:
