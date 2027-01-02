@@ -152,7 +152,14 @@ def watch_launches(cli: AgentaoCLI) -> None:
 
     The event comes on the launching thread, after the record is made, so the
     id leads to the record. It covers ``/agent bg`` and the model's calls.
+
+    A host's runtime may have no observer method: it is not in the
+    ``agent_factory`` contract (``app.py::_REQUIRED_AGENT_ATTRS``). The CLI
+    then starts without receipts.
     """
+    observe = getattr(cli.agent, "add_host_event_observer", None)
+    if not callable(observe):
+        return
 
     def on_host_event(event: Any) -> None:
         if getattr(event, "event_type", None) != "subagent_lifecycle" or event.phase != "spawned":
@@ -166,4 +173,4 @@ def watch_launches(cli: AgentaoCLI) -> None:
                 (f"  {one_line(task.get('task'))}", "dim"),
             ))
 
-    cli.agent.add_host_event_observer(on_host_event)
+    observe(on_host_event)

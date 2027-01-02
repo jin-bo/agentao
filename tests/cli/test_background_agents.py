@@ -90,7 +90,23 @@ def test_the_bar_keeps_the_count_in_any_width(cli, store, monkeypatch, width):
     for i in range(6):
         start(store, f"t{i}", name="codebase-investigator")
     bar = re.sub(r"\x1b\[[0-9;]*m", "", input_loop.get_status_toolbar(cli).value).split("\n")[1]
-    assert "bg 6 running" in bar and "ctx 18%" in bar and cell_len(bar) <= width
+    assert ("bg 6" if width == 48 else "bg 6 running") in bar
+    assert "ctx 18%" in bar and cell_len(bar) <= width
+
+
+@pytest.mark.parametrize("width, shown", [
+    (48, "workspace-write │ ctx 18% │ bg 3 │ ACP 1"),
+    (120, "ctx 18% │ agentao │ bg 3 running │ ⏳ 1 ACP interaction(s)"),
+])
+def test_the_bar_shortens_before_it_drops(cli, store, monkeypatch, tmp_path, width, shown):
+    (tmp_path / "agentao").mkdir()
+    monkeypatch.chdir(tmp_path / "agentao")
+    monkeypatch.setattr(input_loop, "_terminal_width", lambda: width)
+    cli._acp_manager = SimpleNamespace(interactions=SimpleNamespace(pending_count=1))
+    for i in range(3):
+        start(store, f"t{i}")
+    bar = re.sub(r"\x1b\[[0-9;]*m", "", input_loop.get_status_toolbar(cli).value).split("\n")[1]
+    assert shown in " ".join(bar.split()) and cell_len(bar) <= width
 
 
 def test_the_bar_says_when_an_update_waits(cli, store):
@@ -252,6 +268,11 @@ def test_each_launch_prints_one_receipt_with_its_id(launched, screen):
         f"↗ Started bg {ids[0]}  codebase-investigator  核对入口路由",
         f"↗ Started bg {ids[1]}  codebase-investigator  检查 [/x] 隔离",
     ]
+
+
+def test_a_host_runtime_without_observers_still_starts():
+    """The method is not in the ``agent_factory`` contract."""
+    bg_tasks.watch_launches(SimpleNamespace(agent=SimpleNamespace()))
 
 
 def event(kind, **data):

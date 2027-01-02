@@ -267,4 +267,4 @@ def test_the_bar_drops_parts_in_order(bar):
         assert gone == order[:len(gone)]
         assert cell_len(status) <= width or gone == order
         dropped.append(len(gone))
-    assert dropped[0] == 0 and dropped[1] == 1 and dropped[-1] == 5
+    assert dropped[0] == 0 and dropped[1] == 0 and dropped[-1] == 5  # it shortens first
